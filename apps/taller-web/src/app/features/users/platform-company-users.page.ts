@@ -19,6 +19,7 @@ import { debounceTime, distinctUntilChanged, finalize, forkJoin } from "rxjs";
 import { TimezoneCatalogItem } from "../../core/catalogs/catalog.models";
 import { CatalogsService } from "../../core/catalogs/catalogs.service";
 import { formatShortDate } from "../../core/dates/date-format";
+import { newPasswordValidators } from "../../core/auth/new-password.validators";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { ThemeService } from "../../core/theme/theme.service";
 import { CompanyResponse } from "../companies/company.models";
@@ -198,23 +199,13 @@ export class PlatformCompanyUsersPage implements OnInit {
     }),
     password: new FormControl("", {
       nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.minLength(6),
-        Validators.maxLength(10),
-        Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-      ],
+      validators: newPasswordValidators,
     }),
   });
   readonly passwordForm = new FormGroup({
     password: new FormControl("", {
       nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.minLength(6),
-        Validators.maxLength(10),
-        Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-      ],
+      validators: newPasswordValidators,
     }),
     confirmation: new FormControl("", {
       nonNullable: true,
@@ -704,16 +695,7 @@ export class PlatformCompanyUsersPage implements OnInit {
 
   private setPasswordRequired(required: boolean): void {
     const control = this.form.controls.password;
-    control.setValidators(
-      required
-        ? [
-            Validators.required,
-            Validators.minLength(6),
-            Validators.maxLength(10),
-            Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-          ]
-        : [],
-    );
+    control.setValidators(required ? newPasswordValidators : []);
     control.updateValueAndValidity({ emitEvent: false });
   }
 

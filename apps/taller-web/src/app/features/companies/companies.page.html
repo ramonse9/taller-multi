@@ -434,11 +434,11 @@
                 type="password"
                 formControlName="password"
                 autocomplete="new-password"
-                placeholder="Entre 6 y 10 caracteres"
+                placeholder="7 a 14 caracteres, con mayúscula y número"
               />@if (form.controls.admin.controls.password.touched &&
               form.controls.admin.controls.password.invalid) {
               <small class="field-error"
-                >Usa de 6 a 10 caracteres, con una letra y un número.</small
+                >Usa de 7 a 14 caracteres, con al menos una mayúscula y un número.</small
               >
               } @else {
               <span class="field-hint"
@@ -572,11 +572,11 @@
           type="password"
           formControlName="password"
           autocomplete="new-password"
-          placeholder="Entre 6 y 10 caracteres"
+          placeholder="7 a 14 caracteres, con mayúscula y número"
         />@if (passwordForm.controls.password.touched &&
         passwordForm.controls.password.invalid) {
         <small class="field-error"
-          >Usa de 6 a 10 caracteres, con una letra y un número.</small
+          >Usa de 7 a 14 caracteres, con al menos una mayúscula y un número.</small
         >
         }
       </div>

@@ -21,6 +21,7 @@ import {
   TimezoneCatalogItem,
 } from "../../core/catalogs/catalog.models";
 import { CatalogsService } from "../../core/catalogs/catalogs.service";
+import { newPasswordValidators } from "../../core/auth/new-password.validators";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { ThemeService } from "../../core/theme/theme.service";
 import {
@@ -138,12 +139,7 @@ export class CompaniesPage implements OnInit {
       }),
       password: new FormControl("", {
         nonNullable: true,
-        validators: [
-          Validators.required,
-          Validators.minLength(6),
-          Validators.maxLength(10),
-          Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-        ],
+        validators: newPasswordValidators,
       }),
       confirmPassword: new FormControl("", {
         nonNullable: true,
@@ -158,12 +154,7 @@ export class CompaniesPage implements OnInit {
   readonly passwordForm = new FormGroup({
     password: new FormControl("", {
       nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.minLength(6),
-        Validators.maxLength(10),
-        Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-      ],
+      validators: newPasswordValidators,
     }),
     confirmation: new FormControl("", {
       nonNullable: true,

@@ -14,6 +14,7 @@ import {
 } from "@angular/forms";
 import { finalize } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { newPasswordValidators } from "../../core/auth/new-password.validators";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { ThemeService } from "../../core/theme/theme.service";
 import { UsersService } from "../users/users.service";
@@ -46,12 +47,7 @@ export class AccountPage {
     }),
     newPassword: new FormControl("", {
       nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.minLength(6),
-        Validators.maxLength(10),
-        Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-      ],
+      validators: newPasswordValidators,
     }),
     confirmation: new FormControl("", {
       nonNullable: true,

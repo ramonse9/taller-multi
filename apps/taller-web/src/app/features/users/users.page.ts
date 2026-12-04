@@ -26,6 +26,7 @@ import {
 import { AuthService } from "../../core/auth/auth.service";
 import { TimezoneCatalogItem } from "../../core/catalogs/catalog.models";
 import { CatalogsService } from "../../core/catalogs/catalogs.service";
+import { newPasswordValidators } from "../../core/auth/new-password.validators";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { formatShortDate } from "../../core/dates/date-format";
 import { ThemeService } from "../../core/theme/theme.service";
@@ -210,12 +211,7 @@ export class UsersPage implements OnInit {
   readonly passwordForm = new FormGroup({
     password: new FormControl("", {
       nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.minLength(6),
-        Validators.maxLength(10),
-        Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-      ],
+      validators: newPasswordValidators,
     }),
     confirmation: new FormControl("", {
       nonNullable: true,
@@ -324,12 +320,7 @@ export class UsersPage implements OnInit {
     if (this.canAssignRoles()) this.form.controls.role.enable();
     else this.form.controls.role.disable();
     this.form.controls.isActive.enable();
-    this.form.controls.password.setValidators([
-      Validators.required,
-      Validators.minLength(6),
-      Validators.maxLength(10),
-      Validators.pattern(/^(?=.*[A-Za-z])(?=.*\d).+$/),
-    ]);
+    this.form.controls.password.setValidators(newPasswordValidators);
     this.form.controls.password.updateValueAndValidity();
     this.form.reset({
       fullName: "",

@@ -278,9 +278,9 @@
           type="password"
           formControlName="password"
           autocomplete="new-password"
-          placeholder="Entre 6 y 10 caracteres"
+          placeholder="7 a 14 caracteres, con mayúscula y número"
         />@if (form.controls.password.touched && form.controls.password.invalid) {
-        <small>Usa de 6 a 10 caracteres, con una letra y un número.</small> }
+        <small>Usa de 7 a 14 caracteres, con al menos una mayúscula y un número.</small> }
         <p class="temporary-password-help">
           El usuario deberá reemplazarla al iniciar sesión antes de acceder al resto del sistema.
         </p>
@@ -427,7 +427,7 @@
         <label for="reset-password">Contraseña temporal <b>*</b></label
         ><input id="reset-password" type="password" formControlName="password" autocomplete="new-password" />@if
         (passwordForm.controls.password.touched && passwordForm.controls.password.invalid) {
-        <small>Usa de 6 a 10 caracteres, con una letra y un número.</small> }
+        <small>Usa de 7 a 14 caracteres, con al menos una mayúscula y un número.</small> }
       </div>
       <div class="field">
         <label for="reset-confirmation">Confirmar <b>*</b></label
