@@ -128,7 +128,7 @@ async function companyContext(
               FILTER (WHERE feature.feature_code IS NOT NULL), '{}') AS features
      FROM public.company_subscriptions subscription
      LEFT JOIN public.subscription_plan_features feature
-       ON feature.plan_code = subscription.plan_code
+       ON feature.plan_code = subscription.plan_code AND NOT feature.read_only
      WHERE subscription.company_id = $1
      GROUP BY subscription.plan_code, subscription.status`,
     [company.id],

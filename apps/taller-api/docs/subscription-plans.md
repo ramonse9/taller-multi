@@ -1,7 +1,7 @@
 # Planes y capacidades de Multiservicios 24/7
 
 Este documento es la matriz canónica de los paquetes. La base de datos utiliza los códigos
-`essential`, `control` e `invoicing`; `basic` queda reservado exclusivamente para la migración
+`history`, `essential`, `control` e `invoicing`; `basic` queda reservado exclusivamente para la migración
 histórica que lo convierte en `essential`.
 
 ## Regla de autorización
@@ -19,22 +19,31 @@ reducción oculta y bloquea el módulo, pero no borra permisos ni información.
 
 ## Matriz funcional
 
-| Funcionalidad                   | Capacidad técnica  | Esencial | Control | Facturación |
-| ------------------------------- | ------------------ | :------: | :-----: | :---------: |
-| Tablero operativo               | `dashboard`        |    Sí    |   Sí    |     Sí      |
-| Clientes y empresas             | `customer_history` |    Sí    |   Sí    |     Sí      |
-| Vehículos                       | `vehicle_history`  |    Sí    |   Sí    |     Sí      |
-| Marcas y modelos                | `vehicle_catalog`  |    Sí    |   Sí    |     Sí      |
-| Órdenes de servicio             | `service_orders`   |    Sí    |   Sí    |     Sí      |
-| Conceptos libres                | `free_order_items` |    Sí    |   Sí    |     Sí      |
-| Gastos                          | `expenses`         |    Sí    |   Sí    |     Sí      |
-| Utilidad, gráficas y Excel      | `profitability`    |    Sí    |   Sí    |     Sí      |
-| Usuarios, roles y permisos      | `user_management`  |    Sí    |   Sí    |     Sí      |
-| Productos, servicios y unidades | `item_catalog`     |    No    |   Sí    |     Sí      |
-| Proveedores                     | `suppliers`        |    No    |   Sí    |     Sí      |
-| Compras                         | `purchases`        |    No    |   Sí    |     Sí      |
-| Inventario, lotes y FIFO        | `inventory`        |    No    |   Sí    |     Sí      |
-| Preparación y simulación fiscal | `invoicing`        |    No    |   No    |     Sí      |
+| Funcionalidad                   | Capacidad técnica  | Historial | Esencial | Control | Facturación |
+| ------------------------------- | ------------------ | :-------: | :------: | :-----: | :---------: |
+| Tablero operativo               | `dashboard`        |    No     |    Sí    |   Sí    |     Sí      |
+| Clientes y empresas             | `customer_history` |    Sí     |    Sí    |   Sí    |     Sí      |
+| Vehículos                       | `vehicle_history`  |    Sí     |    Sí    |   Sí    |     Sí      |
+| Marcas y modelos                | `vehicle_catalog`  | Consulta  |    Sí    |   Sí    |     Sí      |
+| Órdenes de historial            | `history_orders`   |    Sí     |    No    |   No    |     No      |
+| Órdenes de servicio             | `service_orders`   |    No     |    Sí    |   Sí    |     Sí      |
+| Conceptos libres                | `free_order_items` |    No     |    Sí    |   Sí    |     Sí      |
+| Gastos                          | `expenses`         |    No     |    Sí    |   Sí    |     Sí      |
+| Utilidad, gráficas y Excel      | `profitability`    |    No     |    Sí    |   Sí    |     Sí      |
+| Usuarios, roles y permisos      | `user_management`  |    Sí     |    Sí    |   Sí    |     Sí      |
+| Productos, servicios y unidades | `item_catalog`     |    No     |    No    |   Sí    |     Sí      |
+| Proveedores                     | `suppliers`        |    No     |    No    |   Sí    |     Sí      |
+| Compras                         | `purchases`        |    No     |    No    |   Sí    |     Sí      |
+| Inventario, lotes y FIFO        | `inventory`        |    No     |    No    |   Sí    |     Sí      |
+| Preparación y simulación fiscal | `invoicing`        |    No     |    No    |   No    |     Sí      |
+
+## Historial
+
+Plataforma selecciona `history` explícitamente. El alta de compañía sigue usando Esencial
+cuando se omite `planCode`. Para consultar marcas y modelos, el catálogo de planes y el
+resumen de suscripción devuelven `vehicle_catalog` en `readOnlyFeatures`.
+La capacidad `history_orders` identifica la modalidad simple. B1 registra el contrato;
+B2 implementa las órdenes y B3 completa las restricciones financieras antes del lanzamiento.
 
 ## Esencial
 
@@ -60,11 +69,11 @@ de pago, por lo que el producto no debe anunciarse como facturación electrónic
 
 ## Límites actuales
 
-| Límite                  | Esencial | Control | Facturación |
-| ----------------------- | -------: | ------: | ----------: |
-| Usuarios activos        |        3 |      10 |          25 |
-| Sucursales configuradas |        1 |       3 |           5 |
-| Facturas mensuales      |        0 |       0 |         100 |
+| Límite                  | Historial | Esencial | Control | Facturación |
+| ----------------------- | :-------: | -------: | ------: | ----------: |
+| Usuarios activos        |     3     |        3 |      10 |          25 |
+| Sucursales configuradas |     1     |        1 |       3 |           5 |
+| Facturas mensuales      |     0     |        0 |       0 |         100 |
 
 Los valores se conservan por compatibilidad hasta tomar una decisión comercial. El sistema todavía
 no cuenta con un módulo de sucursales ni timbrado real, por lo que esos límites no deben anunciarse

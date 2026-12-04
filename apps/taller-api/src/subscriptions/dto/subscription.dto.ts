@@ -17,6 +17,12 @@ export class SubscriptionPlanResponseDto {
   @ApiProperty() sortOrder!: number;
   @ApiProperty({ enum: SUBSCRIPTION_FEATURES, isArray: true })
   features!: SubscriptionFeature[];
+  @ApiProperty({
+    enum: SUBSCRIPTION_FEATURES,
+    isArray: true,
+    description: 'Capacidades de solo lectura incluidas en el plan',
+  })
+  readOnlyFeatures!: SubscriptionFeature[];
   @ApiProperty({ example: { max_users: 3, max_branches: 1, max_monthly_invoices: 0 } })
   limits!: Record<string, number | null>;
 }
@@ -33,7 +39,7 @@ export class SubscriptionResponseDto {
     enum: SUBSCRIPTION_FEATURES,
     isArray: true,
     description:
-      'Capacidades disponibles únicamente para consulta histórica después de reducir el plan',
+      'Capacidades de solo lectura incluidas en el plan o conservadas por el historial de suscripción',
   })
   readOnlyFeatures!: SubscriptionFeature[];
   @ApiProperty({ example: { max_users: 3, max_branches: 1, max_monthly_invoices: 0 } })

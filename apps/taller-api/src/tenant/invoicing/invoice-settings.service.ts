@@ -199,7 +199,7 @@ export class InvoiceSettingsService {
            ON feature.plan_code = subscription.plan_code
          WHERE subscription.company_id = $1
            AND subscription.status = 'active'
-           AND feature.feature_code = 'invoicing'
+           AND feature.feature_code = 'invoicing' AND NOT feature.read_only
        ) AS allowed`,
       [companyId],
     )) as Array<{ allowed: boolean }>;

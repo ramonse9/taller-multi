@@ -1,4 +1,4 @@
-export const SUBSCRIPTION_PLAN_CODES = ['essential', 'control', 'invoicing'] as const;
+export const SUBSCRIPTION_PLAN_CODES = ['history', 'essential', 'control', 'invoicing'] as const;
 export type SubscriptionPlanCode = (typeof SUBSCRIPTION_PLAN_CODES)[number];
 
 export const SUBSCRIPTION_STATUSES = ['active', 'past_due', 'suspended', 'canceled'] as const;
@@ -9,6 +9,7 @@ export const SUBSCRIPTION_FEATURES = [
   'customer_history',
   'vehicle_history',
   'vehicle_catalog',
+  'history_orders',
   'service_orders',
   'free_order_items',
   'user_management',

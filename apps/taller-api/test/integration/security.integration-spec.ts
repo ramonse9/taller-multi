@@ -51,6 +51,9 @@ import { DefinitiveSubscriptionPlanMatrix1700000044000 } from '../../src/databas
 import { SimulatedInvoiceDocuments1700000045000 } from '../../src/database/migrations/public/1700000045000-simulated-invoice-documents';
 import { SimulatedInvoiceTransitions1700000046000 } from '../../src/database/migrations/public/1700000046000-simulated-invoice-transitions';
 import { AccountingPermissionTemplate1700000047000 } from '../../src/database/migrations/public/1700000047000-accounting-permission-template';
+import type { SubscriptionPlanCode } from '../../src/subscriptions/subscription.types';
+import type { SubscriptionPlanResponseDto } from '../../src/subscriptions/dto/subscription.dto';
+import { HistoryPlan1700000048000 } from '../../src/database/migrations/public/1700000048000-history-plan';
 import { quoteIdentifier } from '../../src/database/schema-name';
 import { seedPublicCatalogs } from '../../src/database/seeds/public-catalogs.seed';
 import { changePlatformAdminPassword } from '../../src/platform-users/change-platform-admin-password';
@@ -74,7 +77,7 @@ interface LoginResponse {
     mustChangePassword: boolean;
     permissions: string[];
     subscription: {
-      planCode: 'essential' | 'control' | 'invoicing';
+      planCode: SubscriptionPlanCode;
       status: 'active' | 'past_due' | 'suspended' | 'canceled';
       usable: boolean;
       readOnlyFeatures: string[];
@@ -202,7 +205,7 @@ interface PlatformInvoiceModeResponse {
 
 interface SubscriptionSummaryResponse {
   companyId: string;
-  planCode: 'essential' | 'control' | 'invoicing';
+  planCode: SubscriptionPlanCode;
   planName: string;
   status: string;
   usable: boolean;
@@ -837,6 +840,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         SimulatedInvoiceDocuments1700000045000,
         SimulatedInvoiceTransitions1700000046000,
         AccountingPermissionTemplate1700000047000,
+        HistoryPlan1700000048000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -2770,6 +2774,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           }
         >
       | undefined;
+    for (const schema of ['CreateCompanyDto', 'ChangeSubscriptionDto', 'SubscriptionResponseDto']) {
+      expect(schemas?.[schema]?.properties?.planCode?.enum).toContain('history');
+    }
     expect(schemas?.CreateCompanyDto?.properties).not.toHaveProperty('trialDays');
     expect(schemas?.SubscriptionResponseDto?.properties).not.toHaveProperty('trialStartsAt');
     expect(schemas?.SubscriptionResponseDto?.properties).not.toHaveProperty('trialEndsAt');
@@ -2783,6 +2790,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(schemas?.SubscriptionResponseDto?.properties?.features?.items?.enum).toEqual(
       expect.arrayContaining([
         'dashboard',
+        'history_orders',
         'vehicle_catalog',
         'user_management',
         'suppliers',
@@ -2799,6 +2807,114 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       'admin',
       'user',
     ]);
+  });
+
+  it('asigna Historial con capacidades limitadas y revoca el acceso al suspenderlo', async () => {
+    const plans = await request<SubscriptionPlanResponseDto[]>('GET', '/subscriptions/plans', {
+      token: platformToken,
+    });
+    expect(plans.status).toBe(200);
+    expect(plans.body.map((plan) => plan.code)).toEqual([
+      'history',
+      'essential',
+      'control',
+      'invoicing',
+    ]);
+    const access = {
+      features: ['customer_history', 'history_orders', 'user_management', 'vehicle_history'],
+      readOnlyFeatures: ['vehicle_catalog'],
+      limits: { max_users: 3, max_branches: 1, max_monthly_invoices: 0 },
+    };
+    expect(plans.body[0]).toMatchObject({ name: 'Historial', ...access });
+    for (const plan of plans.body.slice(1)) {
+      expect(plan.features).not.toContain('history_orders');
+      expect(plan.readOnlyFeatures).toEqual([]);
+    }
+
+    const tenant = await provisionAndLogin('Taller historial', 'historial@test.local');
+    expect(tenant.user.subscription?.planCode).toBe('essential');
+    const target = `/subscriptions/companies/${tenant.company.id}`;
+    const assigned = await request<SubscriptionSummaryResponse>('PATCH', target, {
+      token: platformToken,
+      body: { planCode: 'history', status: 'active' },
+    });
+    expect(assigned.status).toBe(200);
+    expect(assigned.body).toMatchObject({ planCode: 'history', usable: true, ...access });
+    const current = await request<SubscriptionSummaryResponse>('GET', '/subscriptions/current', {
+      token: tenant.accessToken,
+    });
+    expect(current.status).toBe(200);
+    expect(current.body).toMatchObject({ planCode: 'history', ...access });
+    const auth = await login(tenant.company.admin.loginName, PERMANENT_PASSWORD);
+    expect(auth.body.user.subscription).toMatchObject({ planCode: 'history', ...access });
+    const token = auth.body.accessToken;
+    const companies = await request<SubscriptionSummaryResponse[]>(
+      'GET',
+      '/subscriptions/companies',
+      { token: platformToken },
+    );
+    expect(companies.body.find(({ companyId }) => companyId === tenant.company.id)).toMatchObject({
+      planCode: 'history',
+      ...access,
+    });
+
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca Historial' },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo Historial' },
+    });
+    expect(brand.status).toBe(201);
+    expect(model.status).toBe(201);
+    for (const path of [
+      '/users',
+      '/catalogs/vehicle-brands',
+      `/catalogs/vehicle-models?brandId=${brand.body.id}`,
+    ]) {
+      expect((await request<unknown>('GET', path, { token })).status).toBe(200);
+    }
+    const client = await request<ClientResponse>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Cliente Historial' },
+    });
+    expect(client.status).toBe(201);
+    const vehicle = await request<VehicleResponse>('POST', `/clients/${client.body.id}/vehicles`, {
+      token,
+      body: { brandId: brand.body.id, modelId: model.body.id, year: 2026, color: 'Azul' },
+    });
+    expect(vehicle.status).toBe(201);
+    for (const path of [
+      '/orders',
+      '/catalogs/concepts',
+      '/inventory/products',
+      '/suppliers',
+      '/purchases',
+      '/expenses/categories',
+      '/profitability',
+      '/invoices/settings',
+      '/dashboard/summary',
+    ]) {
+      expect((await request<unknown>('GET', path, { token })).status).toBe(403);
+    }
+    for (const path of ['/catalogs/vehicle-brands', '/catalogs/vehicle-models']) {
+      expect(
+        (await request<unknown>('POST', path, { token, body: { name: 'Sin acceso' } })).status,
+      ).toBe(403);
+    }
+    const suspended = await request<SubscriptionSummaryResponse>('PATCH', target, {
+      token: platformToken,
+      body: { planCode: 'history', status: 'suspended' },
+    });
+    expect(suspended.status).toBe(200);
+    expect(suspended.body).toMatchObject({
+      planCode: 'history',
+      status: 'suspended',
+      usable: false,
+    });
+    expect((await request<unknown>('GET', '/clients', { token })).status).toBe(401);
+    expect((await login(tenant.company.admin.loginName, PERMANENT_PASSWORD)).status).toBe(401);
   });
 
   it('cambia de plan sin borrar datos y bloquea capacidades cuando se suspende', async () => {
@@ -3104,6 +3220,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   });
 
   it.each([
+    ['history', 'Historial'],
     ['essential', 'Esencial'],
     ['control', 'Control'],
     ['invoicing', 'Facturación'],
@@ -9675,7 +9792,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   async function createCompany(
     name: string,
     adminEmail: string,
-    planCode?: 'essential' | 'control' | 'invoicing',
+    planCode?: SubscriptionPlanCode,
   ): Promise<HttpResult<CompanyResponse>> {
     return request<CompanyResponse>('POST', '/companies', {
       token: platformToken,
@@ -9702,7 +9819,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   async function provisionAndLogin(
     name: string,
     email: string,
-    planCode?: 'essential' | 'control' | 'invoicing',
+    planCode?: SubscriptionPlanCode,
   ): Promise<ProvisionedTenant> {
     const company = await createCompany(name, email, planCode);
     expect(company.status).toBe(201);

@@ -2,8 +2,9 @@ import 'reflect-metadata';
 import { DataSource } from 'typeorm';
 import { RenameBasicPlanToEssential1700000043000 } from '../../src/database/migrations/public/1700000043000-rename-basic-plan-to-essential';
 import { DefinitiveSubscriptionPlanMatrix1700000044000 } from '../../src/database/migrations/public/1700000044000-definitive-subscription-plan-matrix';
+import { HistoryPlan1700000048000 } from '../../src/database/migrations/public/1700000048000-history-plan';
 
-describe('Cambio del plan Básico a Esencial con PostgreSQL real', () => {
+describe('Migraciones de planes de suscripción con PostgreSQL real', () => {
   const testDatabaseUrl = process.env.TEST_DATABASE_URL!;
   let control: DataSource;
 
@@ -28,6 +29,59 @@ describe('Cambio del plan Básico a Esencial con PostgreSQL real', () => {
   afterAll(async () => {
     await resetPublicSchema(control);
     await control.destroy();
+  });
+
+  it('agrega Historial sobre la matriz existente y conserva asignaciones, historial y límites', async () => {
+    await control.transaction(async (manager) => {
+      const runner = manager.queryRunner!;
+      await new RenameBasicPlanToEssential1700000043000().up(runner);
+      await new DefinitiveSubscriptionPlanMatrix1700000044000().up(runner);
+      // A deployment may have customized the technical limits before the upgrade.
+      await runner.query(
+        "UPDATE public.subscription_plan_limits SET limit_value = 7 WHERE plan_code = 'essential' AND limit_code = 'max_users'",
+      );
+      const previousState = async () => ({
+        subscriptions: await manager.query<unknown[]>(
+          'SELECT * FROM public.company_subscriptions ORDER BY company_id',
+        ),
+        history: await manager.query<unknown[]>(
+          'SELECT * FROM public.company_subscription_history ORDER BY id',
+        ),
+        features: await manager.query<unknown[]>(
+          "SELECT plan_code, feature_code FROM public.subscription_plan_features WHERE plan_code <> 'history' ORDER BY 1, 2",
+        ),
+        limits: await manager.query<unknown[]>(
+          "SELECT * FROM public.subscription_plan_limits WHERE plan_code <> 'history' ORDER BY 1, 2",
+        ),
+      });
+      const original = await previousState();
+      const plans = () =>
+        manager.query<Array<{ code: string; sort_order: number }>>(
+          'SELECT code, sort_order FROM public.subscription_plans ORDER BY sort_order',
+        );
+      const previousOrder = await plans();
+      const migration = new HistoryPlan1700000048000();
+      await migration.up(runner);
+      expect(await previousState()).toEqual(original);
+      expect((await plans()).map(({ code }) => code)).toEqual([
+        'history',
+        'essential',
+        'control',
+        'invoicing',
+      ]);
+      expect(
+        await runner.query(
+          "SELECT limit_code, limit_value FROM public.subscription_plan_limits WHERE plan_code = 'history' ORDER BY limit_code",
+        ),
+      ).toEqual([
+        { limit_code: 'max_branches', limit_value: 1 },
+        { limit_code: 'max_monthly_invoices', limit_value: 0 },
+        { limit_code: 'max_users', limit_value: 7 },
+      ]);
+      await migration.down(runner);
+      expect(await plans()).toEqual(previousOrder);
+      expect(await previousState()).toEqual(original);
+    });
   });
 
   it('conserva compañías, capacidades, límites e historial al renombrar y revertir', async () => {
@@ -144,7 +198,7 @@ async function prepareLegacyPlans(dataSource: DataSource): Promise<void> {
       code varchar(30) PRIMARY KEY,
       name varchar(80) NOT NULL UNIQUE,
       description varchar(300) NOT NULL,
-      sort_order smallint NOT NULL UNIQUE,
+      sort_order smallint NOT NULL UNIQUE CHECK (sort_order > 0),
       is_active boolean NOT NULL DEFAULT true,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now()

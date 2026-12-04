@@ -34,18 +34,22 @@ import {
   VehicleModelResponseDto,
 } from './dto/vehicle-catalog.dto';
 import { VehicleCatalogService } from './vehicle-catalog.service';
-import { RequiresFeature, SubscriptionGuard } from '../subscriptions/subscription.guard';
+import {
+  RequiresFeature,
+  RequiresFeatureReadAccess,
+  SubscriptionGuard,
+} from '../subscriptions/subscription.guard';
 import { PermissionGuard, RequiresPermissions } from '../permissions/permission.guard';
 
 @ApiTags('vehicle-catalogs')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
-@RequiresFeature('vehicle_catalog')
 @Controller('catalogs')
 export class VehicleCatalogController {
   constructor(private readonly catalog: VehicleCatalogService) {}
 
   @Get('vehicle-brands')
+  @RequiresFeatureReadAccess('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.view')
   @ApiOperation({ summary: 'Listar marcas de vehículos' })
   @ApiOkResponse({ type: PaginatedVehicleBrandsDto })
@@ -54,6 +58,7 @@ export class VehicleCatalogController {
   }
 
   @Get('vehicle-brands/:id')
+  @RequiresFeatureReadAccess('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.view')
   @ApiOperation({ summary: 'Consultar una marca' })
   @ApiOkResponse({ type: VehicleBrandResponseDto })
@@ -64,6 +69,7 @@ export class VehicleCatalogController {
   }
 
   @Post('vehicle-brands')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Crear una marca global' })
   @ApiCreatedResponse({ type: VehicleBrandResponseDto })
@@ -76,6 +82,7 @@ export class VehicleCatalogController {
   }
 
   @Patch('vehicle-brands/:id')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Editar o reactivar una marca' })
   @ApiOkResponse({ type: VehicleBrandResponseDto })
@@ -88,6 +95,7 @@ export class VehicleCatalogController {
   }
 
   @Delete('vehicle-brands/:id')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Desactivar una marca sin eliminarla' })
   @ApiOkResponse({ type: VehicleBrandResponseDto })
@@ -99,6 +107,7 @@ export class VehicleCatalogController {
   }
 
   @Get('vehicle-models')
+  @RequiresFeatureReadAccess('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.view')
   @ApiOperation({ summary: 'Listar modelos de una marca' })
   @ApiOkResponse({ type: PaginatedVehicleModelsDto })
@@ -107,6 +116,7 @@ export class VehicleCatalogController {
   }
 
   @Get('vehicle-models/:id')
+  @RequiresFeatureReadAccess('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.view')
   @ApiOperation({ summary: 'Consultar un modelo' })
   @ApiOkResponse({ type: VehicleModelResponseDto })
@@ -117,6 +127,7 @@ export class VehicleCatalogController {
   }
 
   @Post('vehicle-models')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Crear un modelo dentro de una marca' })
   @ApiCreatedResponse({ type: VehicleModelResponseDto })
@@ -129,6 +140,7 @@ export class VehicleCatalogController {
   }
 
   @Patch('vehicle-models/:id')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Editar o reactivar un modelo' })
   @ApiOkResponse({ type: VehicleModelResponseDto })
@@ -141,6 +153,7 @@ export class VehicleCatalogController {
   }
 
   @Delete('vehicle-models/:id')
+  @RequiresFeature('vehicle_catalog')
   @RequiresPermissions('vehicle_catalog.manage')
   @ApiOperation({ summary: 'Desactivar un modelo sin eliminarlo' })
   @ApiOkResponse({ type: VehicleModelResponseDto })

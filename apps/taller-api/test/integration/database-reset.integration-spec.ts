@@ -97,6 +97,15 @@ describe('Reinicio controlado V1 a V2 con PostgreSQL real', () => {
                 to_regnamespace('legacy_workshop')::text AS legacy_schema,
                 to_regclass('public.users')::text AS v2_users`,
       );
+      const plans = await check.query<Array<{ code: string }>>(
+        'SELECT code FROM public.subscription_plans ORDER BY sort_order',
+      );
+      expect(plans.map(({ code }) => code)).toEqual([
+        'history',
+        'essential',
+        'control',
+        'invoicing',
+      ]);
       expect(rows[0]).toEqual({
         database_name: databaseName,
         legacy_schema: null,

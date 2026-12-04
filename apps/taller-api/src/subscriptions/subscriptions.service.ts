@@ -227,8 +227,8 @@ export class SubscriptionsService {
   }
 
   private async hydratePlan(plan: PlanRow): Promise<SubscriptionPlanResponseDto> {
-    const [features, limits] = await Promise.all([
-      this.features(plan.code),
+    const [access, limits] = await Promise.all([
+      this.planAccess(plan.code),
       this.limits(plan.code),
     ]);
     return {
@@ -236,16 +236,16 @@ export class SubscriptionsService {
       name: plan.name,
       description: plan.description,
       sortOrder: plan.sort_order,
-      features,
+      ...access,
       limits,
     };
   }
 
   private async hydrateSubscription(row: SubscriptionRow): Promise<SubscriptionSummary> {
-    const [features, limits, readOnlyFeatures] = await Promise.all([
-      this.features(row.plan_code),
+    const [access, limits, historicalReadAccess] = await Promise.all([
+      this.planAccess(row.plan_code),
       this.limits(row.plan_code),
-      this.readOnlyFeatures(row.company_id, row.plan_code),
+      this.historicalReadAccess(row.company_id, row.plan_code),
     ]);
     return {
       companyId: row.company_id,
@@ -253,19 +253,26 @@ export class SubscriptionsService {
       planName: row.plan_name,
       status: row.status,
       usable: this.isUsable(row),
-      features,
-      readOnlyFeatures,
+      features: access.features,
+      readOnlyFeatures: [...access.readOnlyFeatures, ...historicalReadAccess],
       limits,
     };
   }
 
-  private async features(planCode: SubscriptionPlanCode): Promise<SubscriptionFeature[]> {
-    const rows = await this.dataSource.query<Array<{ feature_code: SubscriptionFeature }>>(
-      `SELECT feature_code FROM public.subscription_plan_features
+  private async planAccess(
+    planCode: SubscriptionPlanCode,
+  ): Promise<Pick<SubscriptionSummary, 'features' | 'readOnlyFeatures'>> {
+    const rows = await this.dataSource.query<
+      Array<{ feature_code: SubscriptionFeature; read_only: boolean }>
+    >(
+      `SELECT feature_code, read_only FROM public.subscription_plan_features
        WHERE plan_code = $1 ORDER BY feature_code`,
       [planCode],
     );
-    return rows.map((row) => row.feature_code);
+    return {
+      features: rows.filter((row) => !row.read_only).map((row) => row.feature_code),
+      readOnlyFeatures: rows.filter((row) => row.read_only).map((row) => row.feature_code),
+    };
   }
 
   private async limits(
@@ -290,7 +297,7 @@ export class SubscriptionsService {
     return row.status === 'active';
   }
 
-  private async readOnlyFeatures(
+  private async historicalReadAccess(
     companyId: string,
     currentPlan: SubscriptionPlanCode,
   ): Promise<SubscriptionFeature[]> {
