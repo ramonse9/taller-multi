@@ -5,7 +5,7 @@ Esta demostración es exclusivamente local. Crea la compañía aislada `demo_fac
 ## Seguridad y carga
 
 1. Copiar `apps/taller-api/.env.demo.example` como `apps/taller-api/.env.demo.local`.
-2. Asignar dos contraseñas de 6 a 10 caracteres, con al menos una letra y un número.
+2. Asignar dos contraseñas de 7 a 14 caracteres alfanuméricos (A–Z, a–z, 0–9), con al menos una mayúscula y un número.
 3. Mantener PostgreSQL local disponible y la URL local en `apps/taller-api/.env`.
 4. Previsualizar desde la raíz:
 

@@ -56,8 +56,10 @@ export interface InvoicingDemoResult {
 
 function password(name: 'DEMO_OPERATION_PASSWORD' | 'DEMO_ACCOUNTING_PASSWORD'): string {
   const value = process.env[name]?.trim() ?? '';
-  if (!/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d]{6,10}$/.test(value)) {
-    throw new Error(`${name} debe contener de 6 a 10 caracteres, al menos una letra y un número`);
+  if (!/^(?=.*[A-Z])(?=.*[0-9])[A-Za-z0-9]{7,14}$/.test(value)) {
+    throw new Error(
+      `${name} debe tener entre 7 y 14 caracteres alfanuméricos e incluir al menos una mayúscula (A–Z) y un número (0–9)`,
+    );
   }
   return value;
 }

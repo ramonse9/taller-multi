@@ -4091,6 +4091,25 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ).toBe(200);
   });
 
+  it('permite iniciar sesión y cambiar una contraseña anterior de seis caracteres', async () => {
+    const company = await createCompany('Clave anterior', 'anterior@test.local');
+    expect(company.status).toBe(201);
+    const admin = company.body.admin;
+    const legacyPassword = 'clave1';
+    await control.query('UPDATE public.users SET password_hash = $1 WHERE id = $2', [
+      await argon2.hash(legacyPassword),
+      admin.id,
+    ]);
+    const session = await login(admin.loginName, legacyPassword);
+    expect(session.status).toBe(200);
+    const changed = await request<unknown>('PATCH', '/users/me/password', {
+      token: session.body.accessToken,
+      body: { currentPassword: legacyPassword, newPassword: 'TALLER12345678' },
+    });
+    expect(changed.status).toBe(204);
+    expect((await login(admin.loginName, 'TALLER12345678')).status).toBe(200);
+  });
+
   it('obliga a cambiar la contraseña temporal creada por plataforma y revoca esa sesión', async () => {
     const company = await createCompany(
       'Platform Temporary Password',
@@ -4493,11 +4512,26 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(JSON.stringify(passwordPath?.patch?.requestBody)).toContain(
       '"$ref":"#/components/schemas/ResetPasswordDto"',
     );
-    const resetPasswordSchema = JSON.stringify(swagger.components?.schemas?.ResetPasswordDto);
-    expect(resetPasswordSchema).toContain('"required":["password"]');
-    expect(resetPasswordSchema).toContain('"minLength":6');
-    expect(resetPasswordSchema).toContain('"maxLength":10');
-    expect(resetPasswordSchema).toContain('"writeOnly":true');
+    for (const [schema, field] of [
+      ['CreateTenantAdminDto', 'password'],
+      ['CreateUserDto', 'password'],
+      ['CreatePlatformCompanyUserDto', 'password'],
+      ['ChangePasswordDto', 'newPassword'],
+      ['ResetPasswordDto', 'password'],
+    ] as const) {
+      const definition = swagger.components?.schemas?.[schema];
+      expect(definition).toHaveProperty('required', expect.arrayContaining([field]));
+      expect(definition).toMatchObject({
+        properties: {
+          [field]: {
+            minLength: 7,
+            maxLength: 14,
+            pattern: '^(?=.*[A-Z])(?=.*[0-9]).+$',
+            writeOnly: true,
+          },
+        },
+      });
+    }
   });
 
   it('aplica la jerarquía company_admin → admin → user al administrar cuentas', async () => {

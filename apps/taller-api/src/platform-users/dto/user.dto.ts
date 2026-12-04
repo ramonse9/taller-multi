@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -32,7 +33,25 @@ const normalizeUsername = ({ value }: { value: unknown }): unknown =>
 const normalizeNullablePhone = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.replace(/[\s()-]/g, '') || null : value;
 
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d).+$/;
+function TenantPassword(label = 'La contraseña'): PropertyDecorator {
+  const pattern = /^(?=.*[A-Z])(?=.*[0-9]).+$/;
+  const lengthMessage = `${label} debe tener entre 7 y 14 caracteres`;
+  const composition = 'incluir al menos una mayúscula (A–Z) y un número (0–9)';
+  return applyDecorators(
+    ApiProperty({
+      description: `${lengthMessage} e ${composition}.`,
+      example: 'Temporal1',
+      minLength: 7,
+      maxLength: 14,
+      pattern: pattern.source,
+      writeOnly: true,
+    }),
+    IsString(),
+    Length(7, 14, { message: lengthMessage }),
+    Matches(pattern, { message: `${label} debe ${composition}` }),
+  );
+}
+
 const USERNAME_PATTERN = /^[a-z][a-z0-9._-]{1,29}$/;
 const PHONE_PATTERN = /^\+[1-9]\d{7,14}$/;
 
@@ -73,12 +92,7 @@ export class CreateTenantAdminDto {
   @Matches(PHONE_PATTERN)
   phone!: string;
 
-  @ApiProperty({ minLength: 6, maxLength: 10, writeOnly: true })
-  @IsString()
-  @Length(6, 10)
-  @Matches(PASSWORD_PATTERN, {
-    message: 'La contraseña debe incluir al menos una letra y un número',
-  })
+  @TenantPassword()
   password!: string;
 
   @ApiPropertyOptional({ default: 'America/Mazatlan' })
@@ -175,29 +189,12 @@ export class ChangePasswordDto {
   @Length(6, 128)
   currentPassword!: string;
 
-  @ApiProperty({ minLength: 6, maxLength: 10, writeOnly: true })
-  @IsString()
-  @Length(6, 10)
-  @Matches(PASSWORD_PATTERN, {
-    message: 'La contraseña debe incluir al menos una letra y un número',
-  })
+  @TenantPassword()
   newPassword!: string;
 }
 
 export class ResetPasswordDto {
-  @ApiProperty({
-    description:
-      'Contraseña temporal de 6 a 10 caracteres que debe contener al menos una letra y un número',
-    example: 'Temporal1',
-    minLength: 6,
-    maxLength: 10,
-    writeOnly: true,
-  })
-  @IsString()
-  @Length(6, 10)
-  @Matches(PASSWORD_PATTERN, {
-    message: 'La contraseña debe incluir al menos una letra y un número',
-  })
+  @TenantPassword('La contraseña temporal')
   password!: string;
 }
 
