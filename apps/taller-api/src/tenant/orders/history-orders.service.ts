@@ -1,0 +1,197 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { QueryRunner } from 'typeorm';
+import { AuthenticatedUser } from '../../common/types/authenticated-user';
+import { quoteIdentifier } from '../../database/schema-name';
+import { TenantSessionService } from '../tenant-session.service';
+import { OrderStatus } from './dto/order.dto';
+import {
+  CreateHistoryOrderDto,
+  HistoryOrderDetailDto,
+  HistoryOrderEventDto,
+  HistoryOrderQueryDto,
+  HistoryOrderSummaryDto,
+  HistoryPaymentStatus,
+  PaginatedHistoryOrdersDto,
+  UpdateHistoryOrderDto,
+} from './dto/history-order.dto';
+import {
+  assertOrderCreationFeature,
+  orderSearchPattern,
+  orderTransitions,
+  validateCustomerVehicle,
+} from './order-rules';
+
+function orderFrom(schema: string): string {
+  return `FROM ${schema}.history_orders o JOIN ${schema}.customers c ON c.id=o.customer_id
+    JOIN ${schema}.vehicles v ON v.id=o.vehicle_id
+    JOIN public.vehicle_brands b ON b.id=v.brand_id JOIN public.vehicle_models m ON m.id=v.model_id`;
+}
+const orderColumns = `'simple' AS mode, o.id, o.folio::text,
+  json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name) AS customer,
+  json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
+    'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,
+  o.work_performed AS "workPerformed", o.status, o.payment_status AS "paymentStatus",
+  o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.updated_at AS "updatedAt",
+  o.created_by_user_id AS "createdByUserId", o.updated_by_user_id AS "updatedByUserId"`;
+
+@Injectable()
+export class HistoryOrdersService {
+  constructor(private readonly tenant: TenantSessionService) {}
+
+  list(user: AuthenticatedUser, query: HistoryOrderQueryDto): Promise<PaginatedHistoryOrdersDto> {
+    return this.tenant.run(user, async (runner, schemaName) => {
+      const from = `${orderFrom(quoteIdentifier(schemaName))}
+        WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)
+          AND ($3::text IS NULL OR o.status=$3) AND ($4::text IS NULL OR o.payment_status=$4)
+          AND ($5='%%' OR o.folio::text ILIKE $5 OR c.display_name ILIKE $5 OR v.license_plate ILIKE $5
+            OR v.serial_number ILIKE $5 OR b.name ILIKE $5 OR m.name ILIKE $5)`;
+      const params = [
+        query.customerId,
+        query.vehicleId,
+        query.status,
+        query.paymentStatus,
+        orderSearchPattern(query.search),
+      ];
+      const counts = await runner.manager.query<Array<{ total: number }>>(
+        `SELECT count(*)::int AS total ${from}`,
+        params,
+      );
+      const total = counts[0]!.total;
+      const offset = (query.page - 1) * query.limit;
+      const items = await runner.manager.query<HistoryOrderSummaryDto[]>(
+        `SELECT ${orderColumns} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $6 OFFSET $7`,
+        [...params, query.limit, offset],
+      );
+      return {
+        page: query.page,
+        limit: query.limit,
+        totalItems: total,
+        totalPages: Math.ceil(total / query.limit),
+        hasNextPage: offset + items.length < total,
+        items,
+      };
+    });
+  }
+
+  getOne(user: AuthenticatedUser, id: string) {
+    return this.tenant.run(user, (runner, name) => this.detail(runner, quoteIdentifier(name), id));
+  }
+
+  create(user: AuthenticatedUser, input: CreateHistoryOrderDto) {
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      await assertOrderCreationFeature(runner, user.companyId, 'history_orders');
+      await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
+      const [order] = await runner.manager.query<Array<{ id: string }>>(
+        `INSERT INTO ${schema}.history_orders(customer_id,vehicle_id,work_performed,created_by_user_id,updated_by_user_id)
+         VALUES ($1,$2,$3,$4,$4) RETURNING id`,
+        [input.customerId, input.vehicleId, input.workPerformed, user.id],
+      );
+      return this.recordEvent(runner, schema, order!.id, user.id, 'created');
+    });
+  }
+
+  update(user: AuthenticatedUser, id: string, input: UpdateHistoryOrderDto) {
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      const order = await this.lock(runner, schema, id);
+      if (order.status !== OrderStatus.InProgress)
+        throw new BadRequestException('Reabre la orden para editar sus datos');
+      if (
+        input.customerId === undefined &&
+        input.vehicleId === undefined &&
+        input.workPerformed === undefined
+      )
+        throw new BadRequestException('No hay cambios para aplicar');
+      const customer = input.customerId ?? order.customer_id;
+      const vehicle = input.vehicleId ?? order.vehicle_id;
+      await validateCustomerVehicle(runner, schema, customer, vehicle);
+      await runner.query(
+        `UPDATE ${schema}.history_orders SET customer_id=$2, vehicle_id=$3,
+        work_performed=coalesce($4,work_performed), updated_by_user_id=$5, updated_at=now() WHERE id=$1`,
+        [id, customer, vehicle, input.workPerformed, user.id],
+      );
+      return this.recordEvent(runner, schema, id, user.id, 'edited');
+    });
+  }
+
+  changeStatus(user: AuthenticatedUser, id: string, status: OrderStatus) {
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      const current = await this.lock(runner, schema, id);
+      if (!orderTransitions[current.status].includes(status))
+        throw new BadRequestException(
+          `No se puede cambiar una orden de ${current.status} a ${status}`,
+        );
+      await runner.query(
+        `UPDATE ${schema}.history_orders SET status=$2::varchar(24),
+        closed_at=CASE WHEN $2::varchar(24)='in_progress' THEN NULL ELSE now() END, updated_by_user_id=$3, updated_at=now() WHERE id=$1`,
+        [id, status, user.id],
+      );
+      return this.recordEvent(runner, schema, id, user.id, 'status');
+    });
+  }
+
+  changePayment(user: AuthenticatedUser, id: string, payment: HistoryPaymentStatus) {
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      const order = await this.lock(runner, schema, id);
+      if (order.payment_status === payment) return this.detail(runner, schema, id);
+      await runner.query(
+        `UPDATE ${schema}.history_orders SET payment_status=$2, updated_by_user_id=$3, updated_at=now() WHERE id=$1`,
+        [id, payment, user.id],
+      );
+      return this.recordEvent(runner, schema, id, user.id, 'payment');
+    });
+  }
+
+  private async lock(runner: QueryRunner, schema: string, id: string) {
+    const [order] = await runner.manager.query<
+      Array<{
+        customer_id: string;
+        vehicle_id: string;
+        status: OrderStatus;
+        payment_status: HistoryPaymentStatus;
+      }>
+    >(
+      `SELECT customer_id, vehicle_id, status, payment_status FROM ${schema}.history_orders WHERE id=$1 FOR UPDATE`,
+      [id],
+    );
+    if (!order) throw new NotFoundException('Orden de historial no encontrada');
+    return order;
+  }
+
+  private async recordEvent(
+    runner: QueryRunner,
+    schema: string,
+    id: string,
+    actor: string,
+    event: HistoryOrderEventDto['eventType'],
+  ) {
+    await runner.query(
+      `INSERT INTO ${schema}.history_order_events(order_id,status,payment_status,event_type,changed_by_user_id)
+      SELECT id,status,payment_status,$2,$3 FROM ${schema}.history_orders WHERE id=$1`,
+      [id, event, actor],
+    );
+    return this.detail(runner, schema, id);
+  }
+
+  private async detail(
+    runner: QueryRunner,
+    schema: string,
+    id: string,
+  ): Promise<HistoryOrderDetailDto> {
+    const [order] = await runner.manager.query<HistoryOrderSummaryDto[]>(
+      `SELECT ${orderColumns} ${orderFrom(schema)} WHERE o.id=$1 FOR SHARE OF o`,
+      [id],
+    );
+    if (!order) throw new NotFoundException('Orden de historial no encontrada');
+    const events = await runner.manager.query<HistoryOrderEventDto[]>(
+      `SELECT event_type AS "eventType",
+      status, payment_status AS "paymentStatus",changed_by_user_id AS "changedByUserId",changed_at AS "changedAt"
+      FROM ${schema}.history_order_events WHERE order_id=$1 ORDER BY id`,
+      [id],
+    );
+    return { ...order, events };
+  }
+}

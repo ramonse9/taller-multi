@@ -28,6 +28,12 @@ import {
   PaginatedOrdersResponseDto,
   UpdateOrderDto,
 } from './dto/order.dto';
+import {
+  assertOrderCreationFeature,
+  orderSearchPattern,
+  orderTransitions,
+  validateCustomerVehicle,
+} from './order-rules';
 import { unknownOrderItemCostSql } from './order-cost-rules';
 
 interface OrderRow {
@@ -161,12 +167,6 @@ interface OrderStatusHistoryRow {
   changed_at: Date;
 }
 
-const transitions: Record<OrderStatus, OrderStatus[]> = {
-  [OrderStatus.InProgress]: [OrderStatus.Completed, OrderStatus.Cancelled],
-  [OrderStatus.Completed]: [OrderStatus.InProgress, OrderStatus.Cancelled],
-  [OrderStatus.Cancelled]: [OrderStatus.InProgress],
-};
-
 @Injectable()
 export class OrdersService {
   constructor(private readonly tenant: TenantSessionService) {}
@@ -175,8 +175,7 @@ export class OrdersService {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
       const offset = (query.page - 1) * query.limit;
-      const escapedSearch = query.search.trim().replace(/[\\%_]/g, '\\$&');
-      const filter = `%${escapedSearch}%`;
+      const filter = orderSearchPattern(query.search);
       const parameters = [
         query.status ?? null,
         query.customerId ?? null,
@@ -243,7 +242,8 @@ export class OrdersService {
   create(user: AuthenticatedUser, input: CreateOrderDto): Promise<OrderResponseDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
-      await this.validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
+      await assertOrderCreationFeature(runner, user.companyId, 'service_orders');
+      await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
       this.assertNewFreeItemPrices(input.items);
       const rows = (await runner.query(
         `INSERT INTO ${schema}.orders(
@@ -284,7 +284,7 @@ export class OrdersService {
       }
       const customerId = input.customerId ?? order.customer_id;
       const vehicleId = input.vehicleId ?? order.vehicle_id;
-      await this.validateCustomerVehicle(runner, schema, customerId, vehicleId);
+      await validateCustomerVehicle(runner, schema, customerId, vehicleId);
       if (
         input.customerId !== undefined ||
         input.vehicleId !== undefined ||
@@ -321,7 +321,7 @@ export class OrdersService {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
       const order = await this.lockOrder(runner, schema, id);
-      if (!transitions[order.status].includes(input.status)) {
+      if (!orderTransitions[order.status].includes(input.status)) {
         throw new BadRequestException(
           `No se puede cambiar una orden de ${order.status} a ${input.status}`,
         );
@@ -698,27 +698,6 @@ export class OrdersService {
     const whole = amountCents / 100n;
     const cents = String(amountCents % 100n).padStart(2, '0');
     return `${whole}.${cents}`;
-  }
-
-  private async validateCustomerVehicle(
-    runner: QueryRunner,
-    schema: string,
-    customerId: string,
-    vehicleId: string,
-  ): Promise<void> {
-    const rows = (await runner.query(
-      `SELECT 1
-       FROM ${schema}.customers customer
-       JOIN ${schema}.vehicles vehicle
-         ON vehicle.id = $2 AND vehicle.customer_id = customer.id AND vehicle.is_active = TRUE
-       WHERE customer.id = $1 AND customer.is_active = TRUE`,
-      [customerId, vehicleId],
-    )) as unknown[];
-    if (!rows[0]) {
-      throw new UnprocessableEntityException(
-        'El cliente y el vehículo deben estar activos, y el vehículo debe pertenecer al cliente',
-      );
-    }
   }
 
   private async lockOrder(
@@ -1113,6 +1092,7 @@ export class OrdersService {
     return {
       id: row.id,
       folio: row.folio,
+      mode: 'monetary',
       externalFolio: row.external_folio,
       status: row.status,
       customer: {

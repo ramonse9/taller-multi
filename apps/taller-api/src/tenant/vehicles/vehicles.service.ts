@@ -5,6 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { QueryFailedError, QueryRunner } from 'typeorm';
+import {
+  HistoryPageQueryDto,
+  VehicleServiceHistoryDto,
+  VehicleServiceVisitDto,
+} from '../orders/dto/history-order.dto';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
@@ -63,6 +68,48 @@ export class VehiclesService {
         [clientId],
       )) as VehicleRow[];
       return rows.map((row) => this.toResponse(row));
+    });
+  }
+
+  serviceHistory(
+    user: AuthenticatedUser,
+    vehicleId: string,
+    query: HistoryPageQueryDto,
+  ): Promise<VehicleServiceHistoryDto> {
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      const [vehicle] = await runner.manager.query<Array<{ total: number }>>(
+        `SELECT ((SELECT count(*) FROM ${schema}.history_orders WHERE vehicle_id=v.id)
+          + (SELECT count(*) FROM ${schema}.orders WHERE vehicle_id=v.id))::int AS total
+         FROM ${schema}.vehicles v WHERE v.id=$1`,
+        [vehicleId],
+      );
+      if (!vehicle) throw new NotFoundException('Vehículo no encontrado');
+      const offset = (query.page - 1) * query.limit;
+      const items = await runner.manager.query<VehicleServiceVisitDto[]>(
+        `
+        WITH visits AS (
+          SELECT id, folio, opened_at, closed_at, status, payment_status, work_performed, 'simple' AS mode
+          FROM ${schema}.history_orders WHERE vehicle_id=$1
+          UNION ALL
+          SELECT id, folio, opened_at, closed_at, status, CASE WHEN is_paid THEN 'paid' ELSE 'pending' END,
+                 NULL, 'monetary' FROM ${schema}.orders WHERE vehicle_id=$1
+          ORDER BY opened_at DESC, folio DESC LIMIT $2 OFFSET $3
+        )
+        SELECT mode,id,folio::text,opened_at AS "openedAt",closed_at AS "closedAt",status,
+          payment_status AS "paymentStatus",
+          COALESCE(work_performed, (SELECT string_agg(description, E'\\n' ORDER BY position) FROM ${schema}.order_items WHERE order_id=visits.id), '') AS "workPerformed"
+        FROM visits ORDER BY opened_at DESC, visits.folio DESC`,
+        [vehicleId, query.limit, offset],
+      );
+      return {
+        page: query.page,
+        limit: query.limit,
+        totalItems: vehicle.total,
+        totalPages: Math.ceil(vehicle.total / query.limit),
+        hasNextPage: offset + items.length < vehicle.total,
+        items,
+      };
     });
   }
 

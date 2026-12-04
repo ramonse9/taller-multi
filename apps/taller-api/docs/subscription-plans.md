@@ -42,8 +42,25 @@ reducción oculta y bloquea el módulo, pero no borra permisos ni información.
 Plataforma selecciona `history` explícitamente. El alta de compañía sigue usando Esencial
 cuando se omite `planCode`. Para consultar marcas y modelos, el catálogo de planes y el
 resumen de suscripción devuelven `vehicle_catalog` en `readOnlyFeatures`.
-La capacidad `history_orders` identifica la modalidad simple. B1 registra el contrato;
-B2 implementa las órdenes y B3 completa las restricciones financieras antes del lanzamiento.
+La capacidad `history_orders` permite crear con `POST /api/history-orders` indicando
+`customerId`, `vehicleId` y `workPerformed` (hasta 4000 caracteres, admite varias líneas).
+El servidor asigna el folio, la fecha y el estado `pending`. Para editar el trabajo usa
+`PATCH /api/history-orders/:id`. Para corregir el pago usa
+`PATCH /api/history-orders/:id/payment-status` con `{"paymentStatus":"deposit"}`.
+Los valores son `pending` (Pendiente), `deposit` (Anticipo) y `paid` (Pagado).
+El estado operativo se cambia independientemente con `POST /api/history-orders/:id/status`.
+
+El listado `GET /api/history-orders` admite búsqueda por cliente o placa y los filtros
+`customerId` y `vehicleId`. El detalle incluye el registro de cambios.
+Las órdenes simples tienen `mode: "simple"` y siguen accesibles después de subir de plan.
+Las órdenes monetarias se crean y consultan en `/api/orders`, conservan sus conceptos y
+`isPaid`, y tienen `mode: "monetary"`. Ambas modalidades comparten la secuencia de folios por compañía.
+
+`GET /api/vehicles/:vehicleId/service-history` devuelve visitas paginadas de ambas modalidades
+con fecha, folio, trabajo y estado de pago. Para las monetarias, el trabajo se obtiene de las
+descripciones originales y el estado de pago de `isPaid`. La consulta usa el ID del vehículo,
+incluidos los vehículos registrados únicamente con placa. La revisión financiera de B3 sigue
+pendiente antes del lanzamiento.
 
 ## Esencial
 

@@ -9,11 +9,22 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { HistoryPageQueryDto, VehicleServiceHistoryDto } from '../orders/dto/history-order.dto';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
-import { RequiresFeature, SubscriptionGuard } from '../../subscriptions/subscription.guard';
+import {
+  RequiresAnyFeature,
+  RequiresFeature,
+  SubscriptionGuard,
+} from '../../subscriptions/subscription.guard';
 import {
   PermissionGuard,
   RequiresAnyPermission,
@@ -97,6 +108,22 @@ export class VehiclesController {
 @Controller('vehicles')
 export class VehicleHistoryController {
   constructor(private readonly vehicles: VehiclesService) {}
+
+  @Get(':vehicleId/service-history')
+  @RequiresAnyFeature('history_orders', 'service_orders')
+  @RequiresPermissions('vehicles.view', 'orders.view')
+  @ApiOperation({
+    summary:
+      'Consultar por ID las visitas de un vehículo con o sin número de serie, más recientes primero',
+  })
+  @ApiOkResponse({ type: VehicleServiceHistoryDto })
+  serviceHistory(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+    @Query() query: HistoryPageQueryDto,
+  ): Promise<VehicleServiceHistoryDto> {
+    return this.vehicles.serviceHistory(user, vehicleId, query);
+  }
 
   @Get('history')
   @RequiresPermissions('vehicles.view')

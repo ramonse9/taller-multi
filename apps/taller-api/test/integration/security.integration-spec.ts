@@ -51,9 +51,16 @@ import { DefinitiveSubscriptionPlanMatrix1700000044000 } from '../../src/databas
 import { SimulatedInvoiceDocuments1700000045000 } from '../../src/database/migrations/public/1700000045000-simulated-invoice-documents';
 import { SimulatedInvoiceTransitions1700000046000 } from '../../src/database/migrations/public/1700000046000-simulated-invoice-transitions';
 import { AccountingPermissionTemplate1700000047000 } from '../../src/database/migrations/public/1700000047000-accounting-permission-template';
+import type {
+  HistoryOrderDetailDto,
+  PaginatedHistoryOrdersDto,
+  VehicleServiceHistoryDto,
+} from '../../src/tenant/orders/dto/history-order.dto';
 import type { SubscriptionPlanCode } from '../../src/subscriptions/subscription.types';
 import type { SubscriptionPlanResponseDto } from '../../src/subscriptions/dto/subscription.dto';
 import { HistoryPlan1700000048000 } from '../../src/database/migrations/public/1700000048000-history-plan';
+import { TENANT_BASE_VERSION } from '../../src/database/tenant/tenant-migrator';
+import { HistoryOrders1700000049000 } from '../../src/database/migrations/public/1700000049000-history-orders';
 import { quoteIdentifier } from '../../src/database/schema-name';
 import { seedPublicCatalogs } from '../../src/database/seeds/public-catalogs.seed';
 import { changePlatformAdminPassword } from '../../src/platform-users/change-platform-admin-password';
@@ -841,6 +848,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         SimulatedInvoiceTransitions1700000046000,
         AccountingPermissionTemplate1700000047000,
         HistoryPlan1700000048000,
+        HistoryOrders1700000049000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -2807,6 +2815,256 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       'admin',
       'user',
     ]);
+  });
+
+  it('publica en Swagger el contrato de órdenes simples y monetarias', () => {
+    const swagger = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    for (const [route, example] of [
+      ['history-orders', 'simple'],
+      ['orders', 'monetary'],
+    ]) {
+      const operations = Object.entries(swagger.paths).find(([path]) =>
+        path.endsWith('/' + route),
+      )?.[1];
+      expect(operations?.post?.requestBody).toHaveProperty([
+        'content',
+        'application/json',
+        'examples',
+        example,
+        'value',
+      ]);
+    }
+    expect(swagger.components?.schemas?.CreateHistoryOrderDto).toMatchObject({
+      properties: { workPerformed: { maxLength: 4000 } },
+      required: ['customerId', 'vehicleId', 'workPerformed'],
+    });
+    expect(swagger.components?.schemas?.HistoryOrderDetailDto).not.toHaveProperty(
+      'properties.total',
+    );
+    expect(swagger.components?.schemas?.ChangeHistoryPaymentDto).toHaveProperty(
+      'properties.paymentStatus.enum',
+      ['pending', 'deposit', 'paid'],
+    );
+  });
+
+  it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {
+    const tenant = await provisionAndLogin('Servicio historial', 'visitas@test.local', 'history');
+    const token = tenant.accessToken;
+    const other = await provisionAndLogin('Otro historial', 'otro@test.local', 'history');
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca de visitas' },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo visitas' },
+    });
+    const client = await request<ClientResponse>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Lucía Historial' },
+    });
+    const second = await request<ClientResponse>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Segundo cliente' },
+    });
+    const vehicle = await request<VehicleResponse>('POST', `/clients/${client.body.id}/vehicles`, {
+      token,
+      body: {
+        brandId: brand.body.id,
+        modelId: model.body.id,
+        year: 2020,
+        color: 'Gris',
+        licensePlate: 'ABC-712',
+      },
+    });
+    expect(vehicle.status).toBe(201);
+    expect(vehicle.body.numeroSerie).toBeNull();
+    const ids = { customerId: client.body.id, vehicleId: vehicle.body.id };
+    const create = (fields: object, actor = token) =>
+      request<HistoryOrderDetailDto>('POST', '/history-orders', {
+        token: actor,
+        body: { ...ids, ...fields },
+      });
+    const valid = { workPerformed: 'Cambio de bomba de agua.\nRevisión de mangueras.' };
+    for (const invalid of [{}, { workPerformed: '  \n\t' }, { workPerformed: 'x'.repeat(4001) }]) {
+      expect((await create(invalid)).status).toBe(400);
+    }
+    for (const forbidden of [
+      { items: [] },
+      { quantity: 0 },
+      { unitCost: 0 },
+      { unitPrice: 0 },
+      { discount: 0 },
+      { total: 0 },
+      { isPaid: false },
+      { mode: 'monetary' },
+    ]) {
+      expect((await create({ ...valid, ...forbidden })).status).toBe(400);
+    }
+    expect((await create({ ...valid, customerId: second.body.id })).status).toBe(422);
+    expect((await create(valid, other.accessToken)).status).toBe(422);
+    const first = await create(valid);
+    expect(first.status).toBe(201);
+    expect(first.body).toMatchObject({
+      mode: 'simple',
+      folio: '1',
+      status: 'in_progress',
+      paymentStatus: 'pending',
+      ...valid,
+    });
+    for (const field of ['items', 'isPaid', 'total', 'totalCost', 'subtotal', 'grossProfit'])
+      expect(first.body).not.toHaveProperty(field);
+    const path = `/history-orders/${first.body.id}`;
+    const viewer = await request<{ user: UserResponse }>(
+      'POST',
+      `/companies/${tenant.company.id}/users`,
+      {
+        token: platformToken,
+        body: {
+          fullName: 'Consulta historial',
+          username: 'visor',
+          phone: '+526671234588',
+          password: USER_PASSWORD,
+          role: 'user',
+          permissionCodes: ['orders.view', 'vehicles.view'],
+        },
+      },
+    );
+    expect(viewer.status).toBe(201);
+    const temporary = await login(viewer.body.user.loginName, USER_PASSWORD);
+    expect(
+      (
+        await request('PATCH', '/users/me/password', {
+          token: temporary.body.accessToken,
+          body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+        })
+      ).status,
+    ).toBe(204);
+    const readOnly = (await login(viewer.body.user.loginName, PERMANENT_PASSWORD)).body.accessToken;
+    expect((await request('GET', path, { token: readOnly })).status).toBe(200);
+    expect(
+      (
+        await request('PATCH', path + '/payment-status', {
+          token: readOnly,
+          body: { paymentStatus: 'paid' },
+        })
+      ).status,
+    ).toBe(403);
+    const payment = (paymentStatus: string) =>
+      request<HistoryOrderDetailDto>('PATCH', path + '/payment-status', {
+        token,
+        body: { paymentStatus },
+      });
+    const status = (status: string) =>
+      request<HistoryOrderDetailDto>('POST', path + '/status', { token, body: { status } });
+    expect((await payment('other')).status).toBe(400);
+    expect(
+      (
+        await request('PATCH', path + '/payment-status', {
+          token,
+          body: { paymentStatus: 'paid', amount: 0 },
+        })
+      ).status,
+    ).toBe(400);
+    expect((await request('PATCH', path, { token, body: { unitPrice: 0 } })).status).toBe(400);
+    expect((await request('PATCH', path, { token, body: { workPerformed: null } })).status).toBe(
+      400,
+    );
+    expect(
+      (await request('PATCH', path, { token, body: { customerId: second.body.id } })).status,
+    ).toBe(422);
+    const update = await request<HistoryOrderDetailDto>('PATCH', path, {
+      token,
+      body: { workPerformed: valid.workPerformed + '\nPrueba final.' },
+    });
+    expect(update.status).toBe(200);
+    expect((await payment('deposit')).body).toMatchObject({
+      paymentStatus: 'deposit',
+      status: 'in_progress',
+    });
+    expect((await status('completed')).body).toMatchObject({
+      paymentStatus: 'deposit',
+      status: 'completed',
+    });
+    expect((await payment('paid')).body).toMatchObject({
+      paymentStatus: 'paid',
+      status: 'completed',
+    });
+    expect((await payment('pending')).body).toMatchObject({
+      paymentStatus: 'pending',
+      status: 'completed',
+    });
+    const saved = await request<HistoryOrderDetailDto>('GET', path, { token });
+    expect(saved.body.workPerformed).toBe(update.body.workPerformed);
+    expect(saved.body.events.map((e) => e.eventType)).toEqual([
+      'created',
+      'edited',
+      'payment',
+      'status',
+      'payment',
+      'payment',
+    ]);
+    for (const [method, suffix, body] of [
+      ['GET', '', undefined],
+      ['PATCH', '/payment-status', { paymentStatus: 'paid' }],
+    ] as const) {
+      expect(
+        (await request(method, path + suffix, { token: other.accessToken, body })).status,
+      ).toBe(404);
+    }
+    const next = await create({ workPerformed: 'x'.repeat(4000) });
+    expect(next.status).toBe(201);
+    expect(next.body.folio).toBe('2');
+    const timeline = `/vehicles/${vehicle.body.id}/service-history`;
+    for (const lookup of [
+      '/history-orders?search=ABC-712',
+      '/history-orders?search=Luc%C3%ADa',
+      timeline,
+    ]) {
+      const list = await request<PaginatedHistoryOrdersDto>('GET', lookup, { token });
+      expect(list.status).toBe(200);
+      expect(list.body.items.map((o) => o.id)).toEqual([next.body.id, first.body.id]);
+    }
+    expect((await request('GET', timeline, { token: other.accessToken })).status).toBe(404);
+    const schema = quoteIdentifier(tenant.company.schemaName);
+    for (const table of ['orders', 'order_items', 'inventory_movements', 'simulated_invoices']) {
+      expect(await control.query(`SELECT count(*)::int AS n FROM ${schema}.${table}`)).toEqual([
+        { n: 0 },
+      ]);
+    }
+    const upgraded = await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+      token: platformToken,
+      body: { planCode: 'essential', status: 'active' },
+    });
+    expect(upgraded.status).toBe(200);
+    expect((await create(valid)).status).toBe(403);
+    expect((await request<HistoryOrderDetailDto>('GET', path, { token })).body.mode).toBe('simple');
+    const monetary = await request<OrderResponse>('POST', '/orders', {
+      token,
+      body: {
+        ...ids,
+        items: [{ description: 'Afinación', quantity: 1, unitPrice: 50, unitCost: 15 }],
+      },
+    });
+    expect(monetary.status).toBe(201);
+    expect(monetary.body).toMatchObject({
+      mode: 'monetary',
+      folio: '3',
+      total: '50.00',
+      isPaid: false,
+    });
+    const paid = await request<OrderResponse>(
+      'PATCH',
+      `/orders/${monetary.body.id}/payment-status`,
+      { token, body: { isPaid: true } },
+    );
+    expect(paid.body.isPaid).toBe(true);
+    const mixed = await request<VehicleServiceHistoryDto>('GET', timeline + '?limit=1', { token });
+    expect(mixed.body).toMatchObject({
+      totalItems: 3,
+      hasNextPage: true,
+      items: [{ mode: 'monetary', workPerformed: 'Afinación', paymentStatus: 'paid' }],
+    });
   });
 
   it('asigna Historial con capacidades limitadas y revoca el acceso al suspenderlo', async () => {
@@ -6430,10 +6688,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ).toBe(400);
 
     const versions = await control.query<Array<{ version: number }>>(
-      'SELECT version FROM public.tenant_schema_versions WHERE company_id = $1 AND version = 29',
-      [tenant.company.id],
+      'SELECT version FROM public.tenant_schema_versions WHERE company_id = $1 AND version = $2',
+      [tenant.company.id, TENANT_BASE_VERSION],
     );
-    expect(versions).toEqual([{ version: 29 }]);
+    expect(versions).toEqual([{ version: TENANT_BASE_VERSION }]);
 
     const isolated = await provisionAndLogin(
       'Expense Isolated Integration',

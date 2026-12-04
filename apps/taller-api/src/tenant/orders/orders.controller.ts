@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBody,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -87,6 +88,18 @@ export class OrdersController {
   }
 
   @Post()
+  @ApiBody({
+    type: CreateOrderDto,
+    examples: {
+      monetary: {
+        value: {
+          customerId: '4435b072-b994-47bb-9466-a24eff9c360f',
+          vehicleId: '071a1750-2f85-4ee8-b2ec-09821ed1061f',
+          items: [{ kind: 'service', description: 'Afinación', quantity: 1, unitPrice: 250 }],
+        },
+      },
+    },
+  })
   @RequiresPermissions('orders.create')
   @ApiOperation({ summary: 'Crear una orden con conceptos de catálogo o captura libre' })
   @ApiCreatedResponse({ type: OrderResponseDto })
@@ -101,6 +114,16 @@ export class OrdersController {
   }
 
   @Patch(':id')
+  @ApiBody({
+    type: UpdateOrderDto,
+    examples: {
+      monetary: {
+        value: {
+          items: [{ kind: 'service', description: 'Afinación', quantity: 1, unitPrice: 250 }],
+        },
+      },
+    },
+  })
   @RequiresPermissions('orders.edit')
   @ApiOperation({ summary: 'Actualizar cliente, vehículo o conceptos de una orden editable' })
   @ApiOkResponse({ type: OrderResponseDto })
@@ -127,6 +150,10 @@ export class OrdersController {
   }
 
   @Patch(':id/payment-status')
+  @ApiBody({
+    type: ChangeOrderPaymentStatusDto,
+    examples: { monetary: { value: { isPaid: true } } },
+  })
   @RequiresAnyPermission(...ORDER_PAYMENT_PERMISSIONS)
   @ApiOperation({
     summary: 'Marcar una orden como pagada o pendiente',

@@ -203,7 +203,7 @@ export class ChangeOrderStatusDto {
 }
 
 export class ChangeOrderPaymentStatusDto {
-  @ApiProperty({ description: 'Indica si la orden está completamente pagada' })
+  @ApiProperty({ example: true, description: 'Indica si la orden monetaria está completamente pagada' })
   @IsBoolean()
   isPaid!: boolean;
 }
@@ -356,6 +356,7 @@ export class OrderVehicleResponseDto {
 }
 
 export class OrderSummaryResponseDto {
+  @ApiProperty({ enum: ['monetary'], example: 'monetary' }) mode!: 'monetary';
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ description: 'Folio automático por compañía; bigint entregado como texto' })
   folio!: string;
