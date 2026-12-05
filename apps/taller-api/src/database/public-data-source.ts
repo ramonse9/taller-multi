@@ -51,6 +51,7 @@ import { SimulatedInvoiceTransitions1700000046000 } from './migrations/public/17
 import { AccountingPermissionTemplate1700000047000 } from './migrations/public/1700000047000-accounting-permission-template';
 import { HistoryPlan1700000048000 } from './migrations/public/1700000048000-history-plan';
 import { HistoryOrders1700000049000 } from './migrations/public/1700000049000-history-orders';
+import { OrderMileage1700000050000 } from './migrations/public/1700000050000-order-mileage';
 
 export default new DataSource({
   type: 'postgres',
@@ -108,6 +109,7 @@ export default new DataSource({
     AccountingPermissionTemplate1700000047000,
     HistoryPlan1700000048000,
     HistoryOrders1700000049000,
+    OrderMileage1700000050000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

@@ -128,6 +128,8 @@ Todas las rutas de esta sección llevan el prefijo `/api`. Swagger publica los D
 | Corregir pago | `PATCH /history-orders/:id/payment-status`, `PATCH /orders/:id/payment-status` | `orders.manage_payment` u `orders.edit`. Simple: `{"paymentStatus":"deposit"}`. Monetaria: `{"isPaid":true}`. |
 | Cambiar estado operativo | `POST /history-orders/:id/status`, `POST /orders/:id/status` | `orders.change_status`. Cancelar requiere además `orders.cancel`. Enviar, por ejemplo, `{"status":"completed"}`. |
 
+El kilometraje de entrada pertenece a cada visita. La columna opcional `mileage_km` (nombre previsto en la API: `mileageKm`) admite enteros entre 0 y 2 147 483 647 km, ambos inclusive. Un valor nulo indica que se desconoce la lectura. La migración `1700000050000-order-mileage` deja las órdenes anteriores con kilometraje nulo y habilita el mismo campo `external_folio` de hasta 50 caracteres en las órdenes simples. Para actualizar la base de desarrollo configurada, ejecuta `npm run db:migrate` desde la raíz.
+
 Historial incluye `customer_history`, `vehicle_history`, `history_orders` y `user_management`. El catálogo de marcas y modelos aparece en `readOnlyFeatures` como `vehicle_catalog`. La creación de órdenes monetarias corresponde a Esencial, Control y Facturación.
 
 El servidor asigna `id`, folio y fecha. El folio se entrega como texto y se comparte entre modalidades dentro de cada compañía. Una simple empieza en `in_progress` y `pending`. El pago admite `pending` (Pendiente), `deposit` (Anticipo) y `paid` (Pagado). El estado operativo admite `in_progress`, `completed` y `cancelled`. Ambos estados se actualizan independientemente.

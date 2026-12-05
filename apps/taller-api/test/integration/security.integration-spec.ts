@@ -62,6 +62,7 @@ import type { SubscriptionPlanResponseDto } from '../../src/subscriptions/dto/su
 import { HistoryPlan1700000048000 } from '../../src/database/migrations/public/1700000048000-history-plan';
 import { TENANT_BASE_VERSION } from '../../src/database/tenant/tenant-migrator';
 import { HistoryOrders1700000049000 } from '../../src/database/migrations/public/1700000049000-history-orders';
+import { OrderMileage1700000050000 } from '../../src/database/migrations/public/1700000050000-order-mileage';
 import { quoteIdentifier } from '../../src/database/schema-name';
 import { seedPublicCatalogs } from '../../src/database/seeds/public-catalogs.seed';
 import { changePlatformAdminPassword } from '../../src/platform-users/change-platform-admin-password';
@@ -852,6 +853,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         AccountingPermissionTemplate1700000047000,
         HistoryPlan1700000048000,
         HistoryOrders1700000049000,
+        OrderMileage1700000050000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -2859,6 +2861,28 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       'properties.paymentStatus.enum',
       ['pending', 'deposit', 'paid'],
     );
+  });
+
+  it('aprovisiona kilometraje opcional por orden en las dos modalidades', async () => {
+    const tenant = await provisionAndLogin('Kilometraje nuevo', 'kilometraje@test.local', 'history');
+    const columns = await control.query(
+      `SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns
+       WHERE table_schema = $1 AND column_name = 'mileage_km' ORDER BY table_name`,
+      [tenant.company.schemaName],
+    );
+    expect(columns).toEqual(
+      ['history_orders', 'orders'].map((table_name) => ({
+        table_name,
+        data_type: 'integer',
+        is_nullable: 'YES',
+        column_default: null,
+      })),
+    );
+    const versions = await control.query(
+      'SELECT version FROM public.tenant_schema_versions WHERE company_id = $1',
+      [tenant.company.id],
+    );
+    expect(versions).toEqual([{ version: 31 }]);
   });
 
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {
