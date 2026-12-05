@@ -213,11 +213,15 @@
               class="grid gap-1.5 text-xs font-bold uppercase tracking-wider"
               >Nuevo plan<select
                 class="field-control normal-case"
-                [value]="company.draftPlanCode"
                 (change)="setPlan(company.companyId, $any($event.target).value)"
               >
                 @for (plan of plans(); track plan.code) {
-                <option [value]="plan.code">{{ plan.name }}</option>
+                <option
+                  [value]="plan.code"
+                  [selected]="plan.code === company.draftPlanCode"
+                >
+                  {{ plan.name }}
+                </option>
                 }
               </select></label
             >

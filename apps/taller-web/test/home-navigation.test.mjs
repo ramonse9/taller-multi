@@ -600,6 +600,8 @@ test("administración de plataforma mantiene el catálogo de la API y el alta pr
         /new FormControl<SubscriptionPlanCode>\("essential"/,
       );
       assert.match(source, /planCode: raw.planCode/);
+    } else {
+      assert.match(template, /\[selected\]="plan.code === company.draftPlanCode"/);
     }
   }
 });
