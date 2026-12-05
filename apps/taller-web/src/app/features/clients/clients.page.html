@@ -139,7 +139,7 @@
             @if (auth.hasPermission('orders.view')) {
             <a
               class="client-action flex min-h-10 items-center justify-center text-center"
-              routerLink="/orders"
+              [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'"
               [queryParams]="{ customerId: client.id }"
               >Órdenes ({{ client.orderCount }})</a
             >
@@ -227,7 +227,7 @@
               <td class="client-td">
                 <div class="flex justify-end gap-2 whitespace-nowrap">
                   @if (auth.hasPermission('orders.view')) {
-                  <a class="client-action" routerLink="/orders" [queryParams]="{ customerId: client.id }"
+                  <a class="client-action" [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'" [queryParams]="{ customerId: client.id }"
                     >Órdenes ({{ client.orderCount }})</a
                   >
                   } @if (auth.hasPermission('vehicles.view')) {

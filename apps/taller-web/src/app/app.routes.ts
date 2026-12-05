@@ -87,6 +87,30 @@ export const routes: Routes = [
           import("./features/clients/clients.page").then((m) => m.ClientsPage),
       },
       {
+        path: "history/new",
+        canActivate: [roleGuard, featureGuard, permissionGuard],
+        data: {
+          roles: ["company_admin", "admin", "user"],
+          feature: "history_orders",
+          permission: ["orders.create", "clients.view", "vehicles.view"],
+        },
+        loadComponent: () =>
+          import("./features/history/new-history-order.page").then(
+            (m) => m.NewHistoryOrderPage,
+          ),
+      },
+      {
+        path: "history",
+        canActivate: [roleGuard, featureGuard, permissionGuard],
+        data: {
+          roles: ["company_admin", "admin", "user"],
+          feature: "history_orders",
+          permission: "orders.view",
+        },
+        loadComponent: () =>
+          import("./features/history/history.page").then((m) => m.HistoryPage),
+      },
+      {
         path: "orders/new",
         canActivate: [roleGuard, featureGuard, permissionGuard],
         data: {
@@ -309,6 +333,7 @@ export const routes: Routes = [
         data: {
           roles: ["platform_admin", "company_admin", "admin", "user"],
           feature: "vehicle_catalog",
+          allowReadOnlyFeature: true,
           permission: "vehicle_catalog.view",
         },
         loadComponent: () =>

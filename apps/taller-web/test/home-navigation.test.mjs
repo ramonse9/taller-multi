@@ -512,3 +512,112 @@ test("facturación respeta permisos de consulta, creación y edición", () => {
     null,
   );
 });
+
+const historyContext = {
+  ...context("history", [
+    "history_orders",
+    "customer_history",
+    "vehicle_history",
+    "user_management",
+  ]),
+  readOnlyFeatures: ["vehicle_catalog"],
+};
+
+test("Historial ofrece al administrador solo las acciones y módulos contratados", () => {
+  const admin = { ...historyContext, role: "company_admin", permissions: [] };
+  assert.deepEqual(visibleActions(admin), ["Nueva orden", "Buscar historial"]);
+  assert.deepEqual(visibleModules(admin), [
+    "Historial",
+    "Clientes",
+    "Marcas y modelos",
+    "Usuarios",
+    "Seguridad",
+  ]);
+  assert.deepEqual(visibleActions({ ...admin, subscriptionUsable: false }), []);
+});
+
+test("el usuario de consulta puede buscar sin permisos de creación ni acceso financiero", () => {
+  const viewer = {
+    ...historyContext,
+    permissions: [
+      "orders.view",
+      "expenses.view",
+      "invoices.view",
+      "profitability.view",
+    ],
+  };
+  assert.deepEqual(visibleActions(viewer), ["Buscar historial"]);
+  assert.deepEqual(visibleModules(viewer), ["Historial", "Seguridad"]);
+  assert.equal(
+    tenantSectionForUrl("/history/new", TENANT_NAVIGATION)?.label,
+    "Historial",
+  );
+});
+
+test("las URLs directas aplican capacidades y permisos antes de cargar las páginas", () => {
+  const source = readFileSync(
+    new URL("../src/app/app.routes.ts", import.meta.url),
+    "utf8",
+  );
+  for (const [path, feature] of Object.entries({
+    history: "history_orders",
+    "history/new": "history_orders",
+    orders: "service_orders",
+    expenses: "expenses",
+    profitability: "profitability",
+    dashboard: "dashboard",
+    invoices: "invoicing",
+    inventory: "inventory",
+    purchases: "purchases",
+    suppliers: "suppliers",
+    "concept-catalog": "item_catalog",
+  })) {
+    const block = source
+      .split('path: "' + path + '"')[1]
+      ?.split("loadComponent:")[0];
+    assert.ok(block, path);
+    assert.match(
+      block,
+      /canActivate: \[roleGuard, featureGuard, permissionGuard\]/,
+    );
+    assert.ok(block.includes('feature: "' + feature + '"'), path);
+  }
+});
+
+test("administración de plataforma mantiene el catálogo de la API y el alta predeterminada en Esencial", () => {
+  for (const section of ["companies", "subscriptions"]) {
+    const path = "../src/app/features/" + section + "/" + section + ".page";
+    const source = readFileSync(new URL(path + ".ts", import.meta.url), "utf8");
+    const template = readFileSync(
+      new URL(path + ".html", import.meta.url),
+      "utf8",
+    );
+    assert.match(source, /this\.plans\.set\(plans\)/);
+    assert.match(template, /@for \(plan of plans\(\); track plan.code\)/);
+    if (section === "companies") {
+      assert.match(
+        source,
+        /new FormControl<SubscriptionPlanCode>\("essential"/,
+      );
+      assert.match(source, /planCode: raw.planCode/);
+    }
+  }
+});
+
+test("Inicio y sus servicios de navegación no dependen de módulos financieros", () => {
+  for (const path of [
+    "features/home/home.page",
+    "core/layout/app-shell.component",
+    "core/navigation/tenant-navigation.service",
+    "shared/context-navigation/context-navigation.component",
+  ]) {
+    const source = readFileSync(
+      new URL("../src/app/" + path + ".ts", import.meta.url),
+      "utf8",
+    );
+    assert.doesNotMatch(
+      source,
+      /HttpClient|DashboardService|ProfitabilityService|ExpensesService|InvoicesService|httpResource/,
+    );
+  }
+});

@@ -24,7 +24,7 @@
       >
         {{ theme.isDark() ? '☀' : '◐' }}
       </button>
-      @if (auth.hasPermission('vehicle_catalog.manage')) {
+      @if (canEditCatalog()) {
       <button
         class="primary max-sm:px-3"
         type="button"
@@ -79,7 +79,7 @@
               <p class="section-copy">{{ brands().totalItems }} resultados</p>
             </div>
           </div>
-          @if (auth.hasPermission('vehicle_catalog.manage')) {
+          @if (canEditCatalog()) {
           <button
             class="small-action-tw"
             type="button"
@@ -149,7 +149,7 @@
                 ></span
               >
             </button>
-            @if (auth.hasPermission('vehicle_catalog.manage')) {
+            @if (canEditCatalog()) {
             <div
               class="catalog-actions max-[380px]:w-full max-[380px]:flex-row! max-[380px]:justify-end"
             >
@@ -177,7 +177,7 @@
             </h3>
             @if (brandActive()) {
             <p>Registra la primera cuando la necesites.</p>
-            @if (auth.hasPermission('vehicle_catalog.manage')) {
+            @if (canEditCatalog()) {
             <button
               class="secondary-tw"
               type="button"
@@ -232,7 +232,7 @@
               </p>
             </div>
           </div>
-          @if (auth.hasPermission('vehicle_catalog.manage')) {
+          @if (canEditCatalog()) {
           <button
             class="small-action-tw"
             type="button"
@@ -306,7 +306,7 @@
                 ><small>{{ model.brandName }}</small></span
               >
             </div>
-            @if (auth.hasPermission('vehicle_catalog.manage')) {
+            @if (canEditCatalog()) {
             <div
               class="catalog-actions max-[380px]:w-full max-[380px]:flex-row! max-[380px]:justify-end"
             >
@@ -331,7 +331,7 @@
             </h3>
             @if (modelActive() && selectedBrand()?.isActive) {
             <p>Agrega el primero para {{ selectedBrand()?.name }}.</p>
-            @if (auth.hasPermission('vehicle_catalog.manage')) {
+            @if (canEditCatalog()) {
             <button
               class="secondary-tw"
               type="button"

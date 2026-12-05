@@ -1,0 +1,53 @@
+<main class="mx-auto grid max-w-3xl gap-5 p-4 sm:p-8">
+  <h1 class="text-3xl font-bold">Buscar historial</h1>
+  <form
+    class="flex flex-wrap items-end gap-2"
+    (submit)="$event.preventDefault(); find(term.value)"
+  >
+    <label class="min-w-0 flex-1"
+      >Cliente o placa<input
+        #term
+        type="search"
+        maxlength="100"
+        class="field-control"
+    /></label>
+    <button class="primary">Buscar</button>
+  </form>
+  @if (visits.isLoading()) {
+  <p role="status">Cargando visitas…</p>
+  } @else if (visits.error()) {
+  <p role="alert">No pudimos cargar el historial.</p>
+  <button class="secondary-tw" (click)="visits.reload()">Reintentar</button> }
+  @else if (visits.value(); as result) { @for (visit of result.items; track
+  visit.id) {
+  <article class="grid gap-2 rounded-xl border p-4">
+    <h2 class="font-bold">
+      Orden #{{ visit.folio }} · {{ visit.customer.displayName }}
+    </h2>
+    <p>
+      {{ visit.openedAt | date:'dd/MM/yyyy' }} · {{ visit.vehicle.brandName }}
+      {{ visit.vehicle.modelName }} {{ visit.vehicle.licensePlate }}
+    </p>
+    <p class="whitespace-pre-wrap break-words">{{ visit.workPerformed }}</p>
+  </article>
+  } @empty {
+  <p>No se encontraron visitas.</p>
+  } @if (page() > 1 || result.hasNextPage) {
+  <nav class="flex gap-3" aria-label="Páginas del historial">
+    <button
+      class="secondary-tw"
+      [disabled]="page() === 1"
+      (click)="page.set(page()-1)"
+    >
+      Anterior
+    </button>
+    <button
+      class="secondary-tw"
+      [disabled]="!result.hasNextPage"
+      (click)="page.set(page()+1)"
+    >
+      Siguiente
+    </button>
+  </nav>
+  } }
+</main>

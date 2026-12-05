@@ -49,6 +49,10 @@ export class VehicleCatalogPage implements OnInit {
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
 
+  canEditCatalog(): boolean {
+    return this.auth.hasFeature("vehicle_catalog") && this.auth.hasPermission("vehicle_catalog.manage");
+  }
+
   readonly brands = signal<PaginatedCatalog<VehicleBrand>>(emptyPage());
   readonly models = signal<PaginatedCatalog<VehicleModel>>(emptyPage());
   readonly selectedBrand = signal<VehicleBrand | null>(null);

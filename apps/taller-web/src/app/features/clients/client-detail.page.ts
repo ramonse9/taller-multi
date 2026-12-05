@@ -78,6 +78,7 @@ export class ClientDetailPage implements OnInit {
   readonly maxYear = new Date().getFullYear() + 1;
   readonly canManageCatalog = computed(
     () =>
+      this.auth.hasFeature("vehicle_catalog") &&
       this.auth.hasPermission("vehicle_catalog.manage") &&
       this.auth.hasPermission("vehicle_catalog.view"),
   );

@@ -1,4 +1,5 @@
-export type SubscriptionPlanCode = "essential" | "control" | "invoicing";
+export type SubscriptionPlanCode =
+  "history" | "essential" | "control" | "invoicing";
 export type SubscriptionStatus =
   "active" | "past_due" | "suspended" | "canceled";
 export type SubscriptionFeature =
@@ -6,6 +7,7 @@ export type SubscriptionFeature =
   | "customer_history"
   | "vehicle_history"
   | "vehicle_catalog"
+  | "history_orders"
   | "service_orders"
   | "free_order_items"
   | "user_management"
@@ -28,6 +30,7 @@ export interface SubscriptionPlan {
   name: string;
   description: string;
   sortOrder: number;
+  readOnlyFeatures: SubscriptionFeature[];
   features: SubscriptionFeature[];
   limits: SubscriptionLimits;
 }

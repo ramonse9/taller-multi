@@ -173,7 +173,7 @@ export class SubscriptionsPage implements OnInit {
     return company.planCode === "invoicing" &&
       company.draftPlanCode === "control"
       ? ["invoicing"]
-      : [];
+      : (this.selectedPlan(company)?.readOnlyFeatures ?? []);
   }
 
   isDowngrade(company: SubscriptionEditor): boolean {
@@ -218,6 +218,7 @@ export class SubscriptionsPage implements OnInit {
 
   featureName(feature: SubscriptionFeature): string {
     const names: Record<SubscriptionFeature, string> = {
+      history_orders: "Órdenes de historial",
       dashboard: "Tablero",
       customer_history: "Clientes",
       vehicle_history: "Vehículos",
@@ -257,6 +258,10 @@ export class SubscriptionsPage implements OnInit {
     ) {
       return "Las simulaciones se conservarán para consulta histórica, sin permitir cambios.";
     }
+    if (company.draftPlanCode === "history")
+      return "Las nuevas órdenes registrarán trabajo y pago informativo. Los trabajos anteriores seguirán disponibles para consulta sin importes.";
+    if (company.planCode === "history")
+      return "Las nuevas órdenes admitirán conceptos e importes. Las visitas simples se conservarán en el historial.";
     if (company.draftPlanCode === "essential") {
       return "Los datos de catálogo, compras e inventario se conservarán, pero sus módulos quedarán ocultos y bloqueados.";
     }

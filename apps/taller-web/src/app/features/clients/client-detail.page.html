@@ -32,7 +32,7 @@
         <span aria-hidden="true">✎</span><span class="ml-1 max-sm:hidden">Editar cliente</span>
       </button>
       } @if (auth.hasPermission('orders.view')) {
-      <a class="secondary-tw no-underline max-sm:hidden" routerLink="/orders" [queryParams]="{ customerId: clientId }"
+      <a class="secondary-tw no-underline max-sm:hidden" [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'" [queryParams]="{ customerId: clientId }"
         >Historial de órdenes</a
       >
       }
@@ -197,7 +197,7 @@
             @if (auth.hasPermission('orders.view')) {
             <a
               class="text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
-              routerLink="/orders"
+              [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'"
               [queryParams]="{ customerId: clientId, vehicleId: vehicle.id }"
               >Órdenes</a
             >

@@ -1,0 +1,99 @@
+<main class="mx-auto grid max-w-2xl gap-5 p-4 sm:p-8">
+  <h1 class="text-3xl font-bold">Nueva orden</h1>
+  <form
+    class="flex flex-wrap items-end gap-2"
+    (submit)="$event.preventDefault(); find(term.value)"
+  >
+    <label class="min-w-0 flex-1"
+      >Buscar cliente<input
+        type="search"
+        #term
+        maxlength="100"
+        class="field-control"
+    /></label>
+    <button class="secondary-tw">Buscar</button>
+  </form>
+  <form class="grid gap-4" (submit)="$event.preventDefault(); save()">
+    <label
+      >Cliente<select
+        class="field-control"
+        #client
+        required
+        [value]="customer()"
+        (change)="selectCustomer(client.value)"
+      >
+        <option value="">Selecciona un cliente</option>
+        @if (clients.hasValue()) { @for (c of clients.value().items; track c.id)
+        {
+        <option [value]="c.id">{{ c.displayName }}</option>
+        } }
+      </select></label
+    >
+    @if (clients.hasValue() && (page() > 1 || clients.value().hasNextPage)) {
+    <nav class="flex gap-2" aria-label="Páginas de clientes">
+      <button
+        class="secondary-tw"
+        type="button"
+        [disabled]="page() === 1"
+        (click)="changePage(page()-1)"
+      >
+        Anterior
+      </button>
+      <button
+        class="secondary-tw"
+        type="button"
+        [disabled]="!clients.value().hasNextPage"
+        (click)="changePage(page()+1)"
+      >
+        Siguiente
+      </button>
+    </nav>
+    } @if (clients.error()) {
+    <button type="button" class="secondary-tw" (click)="clients.reload()">
+      Reintentar carga de clientes
+    </button>
+    }
+    <label
+      >Vehículo<select
+        class="field-control"
+        #car
+        required
+        [value]="vehicle()"
+        (change)="vehicle.set(car.value)"
+      >
+        <option value="">Selecciona un vehículo</option>
+        @if (vehicles.hasValue()) { @for (v of vehicles.value(); track v.id) {
+        @if (v.isActive) {
+        <option [value]="v.id">
+          {{ v.brandName }} {{ v.modelName }} · {{ v.licensePlate ||
+          v.numeroSerie || v.year }}
+        </option>
+        } } }
+      </select></label
+    >
+    @if (vehicles.error()) {
+    <button type="button" class="secondary-tw" (click)="vehicles.reload()">
+      Reintentar carga de vehículos
+    </button>
+    }
+    <label
+      >Trabajo realizado<textarea
+        #workInput
+        class="field-control"
+        rows="5"
+        required
+        maxlength="4000"
+        (input)="this.work.set(workInput.value)"
+      ></textarea>
+    </label>
+    @if (error()) {
+    <p role="alert">{{ error() }}</p>
+    }
+    <button
+      class="primary"
+      [disabled]="saving() || !work().trim() || !customer() || !vehicle()"
+    >
+      {{ saving() ? 'Guardando…' : 'Guardar orden' }}
+    </button>
+  </form>
+</main>
