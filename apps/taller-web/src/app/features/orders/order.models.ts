@@ -63,7 +63,22 @@ export interface OrderStatusHistory {
   changedAt: string;
 }
 
+export type HistoryPaymentStatus = "pending" | "deposit" | "paid";
+
+export interface HistoryOrder {
+  mode: "simple";
+  id: string;
+  folio: string;
+  openedAt: string;
+  customer: OrderCustomer;
+  vehicle: OrderVehicle;
+  workPerformed: string;
+  paymentStatus: HistoryPaymentStatus;
+  status: OrderStatus;
+}
+
 export interface OrderSummary {
+  mode: "monetary";
   id: string;
   folio: string;
   externalFolio: string | null;

@@ -28,6 +28,9 @@
       {{ visit.openedAt | date:'dd/MM/yyyy' }} · {{ visit.vehicle.brandName }}
       {{ visit.vehicle.modelName }} {{ visit.vehicle.licensePlate }}
     </p>
+    @if (visit.mode === 'simple') {
+      <a class="client-action" [routerLink]="['/history', visit.id]">Ver orden #{{ visit.folio }}</a>
+    }
     <p class="whitespace-pre-wrap break-words">{{ visit.workPerformed }}</p>
   </article>
   } @empty {

@@ -7,10 +7,11 @@ import {
 import { httpResource } from "@angular/common/http";
 import { DatePipe } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, RouterLink } from "@angular/router";
 import { environment } from "../../../environments/environment";
 
 interface Visit {
+  mode: "simple" | "monetary";
   id: string;
   folio: string;
   openedAt: string;
@@ -24,7 +25,7 @@ interface Visit {
 }
 
 @Component({
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

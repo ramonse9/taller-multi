@@ -5,6 +5,8 @@ import { environment } from "../../../environments/environment";
 import {
   Order,
   OrderInput,
+  HistoryOrder,
+  HistoryPaymentStatus,
   OrderListOptions,
   OrderNote,
   OrderStatus,
@@ -15,6 +17,44 @@ import {
 export class OrdersService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/orders`;
+
+  private readonly historyUrl = environment.apiUrl + "/history-orders";
+
+  historyOrder(id: string) {
+    return this.http.get<HistoryOrder>(this.historyUrl + "/" + id);
+  }
+
+  createHistoryOrder(
+    customerId: string,
+    vehicleId: string,
+    workPerformed: string,
+  ) {
+    return this.http.post<HistoryOrder>(this.historyUrl, {
+      customerId,
+      vehicleId,
+      workPerformed: workPerformed.trim(),
+    });
+  }
+
+  updateHistoryWork(id: string, workPerformed: string) {
+    return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, {
+      workPerformed: workPerformed.trim(),
+    });
+  }
+
+  changeHistoryPayment(id: string, paymentStatus: HistoryPaymentStatus) {
+    return this.http.patch<HistoryOrder>(
+      this.historyUrl + "/" + id + "/payment-status",
+      { paymentStatus },
+    );
+  }
+
+  changeHistoryStatus(id: string, status: OrderStatus) {
+    return this.http.post<HistoryOrder>(
+      this.historyUrl + "/" + id + "/status",
+      { status },
+    );
+  }
 
   list(options: OrderListOptions): Observable<PaginatedOrders> {
     let params = new HttpParams()
@@ -28,8 +68,7 @@ export class OrdersService {
     if (options.vehicleId) params = params.set("vehicleId", options.vehicleId);
     if (options.isPaid !== undefined && options.isPaid !== "")
       params = params.set("isPaid", options.isPaid);
-    if (options.pendingInvoicing)
-      params = params.set("pendingInvoicing", true);
+    if (options.pendingInvoicing) params = params.set("pendingInvoicing", true);
     return this.http.get<PaginatedOrders>(this.url, { params });
   }
 
@@ -50,7 +89,9 @@ export class OrdersService {
   }
 
   changePaymentStatus(id: string, isPaid: boolean): Observable<Order> {
-    return this.http.patch<Order>(`${this.url}/${id}/payment-status`, { isPaid });
+    return this.http.patch<Order>(`${this.url}/${id}/payment-status`, {
+      isPaid,
+    });
   }
 
   addNote(id: string, body: string): Observable<OrderNote> {

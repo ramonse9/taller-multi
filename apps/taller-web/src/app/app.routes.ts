@@ -95,8 +95,8 @@ export const routes: Routes = [
           permission: ["orders.create", "clients.view", "vehicles.view"],
         },
         loadComponent: () =>
-          import("./features/history/new-history-order.page").then(
-            (m) => m.NewHistoryOrderPage,
+          import("./features/orders/order-wizard.page").then(
+            (m) => m.OrderWizardPage,
           ),
       },
       {
@@ -105,10 +105,25 @@ export const routes: Routes = [
         data: {
           roles: ["company_admin", "admin", "user"],
           feature: "history_orders",
+          alternateFeature: "service_orders",
           permission: "orders.view",
         },
         loadComponent: () =>
           import("./features/history/history.page").then((m) => m.HistoryPage),
+      },
+      {
+        path: "history/:id",
+        canActivate: [roleGuard, featureGuard, permissionGuard],
+        data: {
+          roles: ["company_admin", "admin", "user"],
+          feature: "history_orders",
+          alternateFeature: "service_orders",
+          permission: "orders.view",
+        },
+        loadComponent: () =>
+          import("./features/orders/history-order-detail.page").then(
+            (m) => m.HistoryOrderDetailPage,
+          ),
       },
       {
         path: "orders/new",

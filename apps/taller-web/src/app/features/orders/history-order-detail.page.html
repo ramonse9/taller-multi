@@ -1,0 +1,95 @@
+<main class="mx-auto grid max-w-3xl gap-5 p-4 sm:p-8">
+  <a class="client-action" routerLink="/history">← Buscar historial</a>
+  @if (error()) {
+  <p role="alert">{{ error() }}</p>
+  } @if (order(); as visit) {
+  <header>
+    <h1 class="text-3xl font-bold">Orden #{{ visit.folio }}</h1>
+    <p>
+      {{ visit.openedAt | date:'dd/MM/yyyy HH:mm' }} · {{
+      visit.customer.displayName }}
+    </p>
+    <p>
+      {{ visit.vehicle.brandName }} {{ visit.vehicle.modelName }} · {{
+      visit.vehicle.year }} · {{ visit.vehicle.licensePlate ||
+      visit.vehicle.numeroSerie }}
+    </p>
+  </header>
+  <section class="form-card-tw grid gap-3 p-5">
+    <h2 class="font-bold">Trabajo realizado</h2>
+    <p class="whitespace-pre-wrap break-words">{{ visit.workPerformed }}</p>
+    @if (editing()) {
+    <label for="edit-work">Corregir trabajo realizado</label>
+    <textarea
+      id="edit-work"
+      #work
+      class="field-control"
+      rows="5"
+      [value]="draft()"
+      (input)="draft.set(work.value)"
+      [disabled]="saving()"
+    ></textarea>
+    @if (!validDraft()) {
+    <p role="alert">
+      Escribe un trabajo de entre 1 y 4000 caracteres con contenido.
+    </p>
+    }
+    <div class="flex flex-wrap gap-2">
+      <button
+        class="primary"
+        (click)="saveWork()"
+        [disabled]="!validDraft() || saving()"
+      >
+        Guardar cambios
+      </button>
+      <button
+        class="secondary-tw"
+        (click)="editing.set(false)"
+        [disabled]="saving()"
+      >
+        Descartar cambios
+      </button>
+    </div>
+    } @else if (canEdit()) {
+    <button class="secondary-tw" (click)="edit()" [disabled]="saving()">
+      Editar trabajo
+    </button>
+    }
+  </section>
+  <section class="form-card-tw grid gap-3 p-5">
+    <h2 class="font-bold">Estado de pago</h2>
+    <p>{{ payments[visit.paymentStatus] }}</p>
+    @if (canPay()) {
+    <div class="flex flex-wrap gap-2">
+      @for (payment of paymentOptions; track payment) {
+      <button
+        class="secondary-tw"
+        [disabled]="payment === visit.paymentStatus || saving() || editing()"
+        (click)="pay(payment)"
+      >
+        {{ payments[payment] }}
+      </button>
+      }
+    </div>
+    }
+  </section>
+  <section class="form-card-tw grid gap-3 p-5">
+    <h2 class="font-bold">Estado operativo</h2>
+    <p>{{ statuses[visit.status] }}</p>
+    <div class="flex flex-wrap gap-2">
+      @for (status of transitions(); track status) {
+      <button
+        class="secondary-tw"
+        [disabled]="saving() || editing()"
+        (click)="changeStatus(status)"
+      >
+        {{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ?
+        'Terminar orden' : 'Cancelar orden' }}
+      </button>
+      }
+    </div>
+  </section>
+  } @else if (!error()) {
+  <p role="status">Cargando orden…</p>
+  }
+</main>

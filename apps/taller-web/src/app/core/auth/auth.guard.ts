@@ -60,10 +60,13 @@ export const featureGuard: CanActivateFn = (route) => {
   const user = auth.user();
   if (user?.role === "platform_admin") return true;
   const feature = route.data["feature"] as SubscriptionFeature | undefined;
+  const alternate = route.data["alternateFeature"] as
+    SubscriptionFeature | undefined;
   const allowReadOnly = route.data["allowReadOnlyFeature"] === true;
   if (
     user?.subscription?.usable &&
     (!feature ||
+      (alternate && auth.hasFeature(alternate)) ||
       (allowReadOnly
         ? auth.hasFeatureReadAccess(feature)
         : auth.hasFeature(feature)))

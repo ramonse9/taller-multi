@@ -42,6 +42,7 @@ import { VehicleCatalogService } from "../vehicle-catalog/vehicle-catalog.servic
 import { CreateVehicleInput, Vehicle } from "../vehicles/vehicle.models";
 import { VehiclesService } from "../vehicles/vehicles.service";
 import { Order, OrderInput, OrderItemKind } from "./order.models";
+import { validHistoryWork } from "./history-work";
 import { OrdersService } from "./orders.service";
 
 @Component({
@@ -65,6 +66,9 @@ export class OrderWizardPage implements OnInit {
 
   readonly orderId = this.route.snapshot.paramMap.get("id") ?? "";
   readonly editing = !!this.orderId;
+  readonly simple = !this.editing && this.auth.hasFeature("history_orders");
+  readonly work = signal("");
+  readonly validWork = computed(() => validHistoryWork(this.work()));
   readonly step = signal(1);
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -94,8 +98,10 @@ export class OrderWizardPage implements OnInit {
   readonly brandSearch = new FormControl("", { nonNullable: true });
   readonly modelSearch = new FormControl("", { nonNullable: true });
   readonly maxYear = new Date().getFullYear() + 1;
-  readonly canManageCatalog = computed(() =>
-    this.auth.hasPermission("vehicle_catalog.manage"),
+  readonly canManageCatalog = computed(
+    () =>
+      this.auth.hasFeature("vehicle_catalog") &&
+      this.auth.hasPermission("vehicle_catalog.manage"),
   );
   readonly canUseItemCatalog = computed(
     () =>
@@ -144,7 +150,7 @@ export class OrderWizardPage implements OnInit {
       nonNullable: true,
       validators: [Validators.required],
     }),
-    items: new FormArray([this.createItemGroup()]),
+    items: new FormArray(this.simple ? [] : [this.createItemGroup()]),
   });
   readonly clientForm = new FormGroup({
     type: new FormControl<CustomerType>("person", { nonNullable: true }),
@@ -244,15 +250,18 @@ export class OrderWizardPage implements OnInit {
         search: "",
         isActive: true,
       }),
-      brands: this.catalog.listBrands({
-        page: 1,
-        limit: 100,
-        search: "",
-        isActive: true,
-      }),
-      concepts: this.canUseItemCatalog()
-        ? this.conceptCatalog.list()
-        : of({ items: [] as CatalogConcept[] }),
+      brands: this.auth.hasPermission("vehicle_catalog.view")
+        ? this.catalog.listBrands({
+            page: 1,
+            limit: 100,
+            search: "",
+            isActive: true,
+          })
+        : of({ items: [] as VehicleBrand[] }),
+      concepts:
+        !this.simple && this.canUseItemCatalog()
+          ? this.conceptCatalog.list()
+          : of({ items: [] as CatalogConcept[] }),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -375,6 +384,7 @@ export class OrderWizardPage implements OnInit {
       )
       .subscribe({
         next: (vehicle) => {
+          if (customerId !== this.orderForm.controls.customerId.value) return;
           this.vehicles.update((vehicles) => [vehicle, ...vehicles]);
           this.resetVehicleForm();
           this.selectVehicle(vehicle);
@@ -679,6 +689,36 @@ export class OrderWizardPage implements OnInit {
     });
   }
 
+  saveHistory(): void {
+    const { customerId, vehicleId } = this.orderForm.controls;
+    if (
+      !this.simple ||
+      !customerId.value ||
+      !vehicleId.value ||
+      !this.validWork() ||
+      this.saving()
+    )
+      return;
+    this.error.set("");
+    this.saving.set(true);
+    this.orders
+      .createHistoryOrder(customerId.value, vehicleId.value, this.work())
+      .pipe(
+        finalize(() => this.saving.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (order) =>
+          void this.router.navigate(
+            this.auth.hasPermission("orders.view")
+              ? ["/history", order.id]
+              : ["/home"],
+          ),
+        error: (err: unknown) =>
+          this.error.set(apiErrorMessage(err, "No pudimos crear la orden.")),
+      });
+  }
+
   saveOrder(): void {
     if (this.orderForm.invalid || this.saving()) {
       this.orderForm.markAllAsTouched();
@@ -868,6 +908,7 @@ export class OrderWizardPage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (vehicles) => {
+          if (customerId !== this.orderForm.controls.customerId.value) return;
           this.vehicles.set(
             vehicles.filter(
               ({ isActive, id }) => isActive || id === selectedVehicleId,
