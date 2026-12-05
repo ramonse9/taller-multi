@@ -1,5 +1,13 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiUnauthorizedResponse,
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -13,6 +21,8 @@ import {
 import { ServiceHistoryService } from './service-history.service';
 
 @ApiTags('service-history')
+@ApiUnauthorizedResponse({ description: 'Sesión inválida o compañía inactiva' })
+@ApiForbiddenResponse({ description: 'Se requiere una suscripción autorizada y orders.view' })
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
 @RequiresAnyFeature('history_orders', 'service_orders')
@@ -29,7 +39,12 @@ export class ServiceHistoryController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Consultar la parte de servicio de una orden por ID' })
+  @ApiNotFoundResponse({ description: 'La orden no existe en esta compañía' })
+  @ApiOperation({
+    summary: 'Consultar la parte de servicio de una orden por ID',
+    description:
+      'view=service_history identifica esta proyección. mode identifica la modalidad original. En Historial, las órdenes monetarias tienen paymentStatus=null y solo exponen descripciones de trabajo.',
+  })
   @ApiOkResponse({ type: VehicleServiceVisitDto })
   detail(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.visits.getOne(user, id);

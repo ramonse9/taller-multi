@@ -29,7 +29,7 @@ function visitsFrom(schema: string, canReadMonetary: boolean): string {
 }
 
 function serviceColumns(schema: string): string {
-  return `o.id, o.mode, o.folio::text, o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.status,
+  return `'service_history' AS view, o.id, o.mode, o.folio::text, o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.status,
     json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name) AS customer,
     json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
       'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,

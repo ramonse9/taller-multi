@@ -2848,6 +2848,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(swagger.components?.schemas?.HistoryOrderDetailDto).not.toHaveProperty(
       'properties.total',
     );
+    expect(swagger.components?.schemas?.VehicleServiceVisitDto).toMatchObject({
+      properties: {
+        view: { enum: ['service_history'] },
+        mode: { enum: ['simple', 'monetary'] },
+        paymentStatus: { nullable: true },
+      },
+    });
     expect(swagger.components?.schemas?.ChangeHistoryPaymentDto).toHaveProperty(
       'properties.paymentStatus.enum',
       ['pending', 'deposit', 'paid'],
@@ -2892,7 +2899,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         token: actor,
         body: { ...ids, ...fields },
       });
-    const valid = { workPerformed: 'Cambio de bomba de agua.\nRevisión de mangueras.' };
+    const valid = { workPerformed: 'Se cambió la bomba de agua y se revisaron las mangueras' };
     for (const invalid of [{}, { workPerformed: '  \n\t' }, { workPerformed: 'x'.repeat(4001) }]) {
       expect((await create(invalid)).status).toBe(400);
     }
@@ -2955,11 +2962,25 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(
       (await request('PATCH', path, { token, body: { customerId: second.body.id } })).status,
     ).toBe(422);
+    for (const paymentStatus of ['deposit', 'paid']) {
+      expect((await payment(paymentStatus)).body).toMatchObject({
+        paymentStatus,
+        status: 'in_progress',
+      });
+      const persisted = await request<HistoryOrderDetailDto>('GET', path, { token });
+      expect(persisted.body).toMatchObject({
+        folio: '1',
+        ...valid,
+        paymentStatus,
+        status: 'in_progress',
+      });
+    }
     const update = await request<HistoryOrderDetailDto>('PATCH', path, {
       token,
       body: { workPerformed: valid.workPerformed + '\nPrueba final.' },
     });
-    expect(update.status).toBe(200);
+    expect(update.body.workPerformed).toBe(valid.workPerformed + '\nPrueba final.');
+    expect((await request('PATCH', path, { token, body: valid })).status).toBe(200);
     expect((await payment('deposit')).body).toMatchObject({
       paymentStatus: 'deposit',
       status: 'in_progress',
@@ -2977,9 +2998,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       status: 'completed',
     });
     const saved = await request<HistoryOrderDetailDto>('GET', path, { token });
-    expect(saved.body.workPerformed).toBe(update.body.workPerformed);
+    expect(saved.body.workPerformed).toBe(valid.workPerformed);
     expect(saved.body.events.map((e) => e.eventType)).toEqual([
       'created',
+      'payment',
+      'payment',
+      'edited',
       'edited',
       'payment',
       'status',
@@ -3006,6 +3030,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const list = await request<PaginatedHistoryOrdersDto>('GET', lookup, { token });
       expect(list.status).toBe(200);
       expect(list.body.items.map((o) => o.id)).toEqual([next.body.id, first.body.id]);
+      expect(list.body.items[1]?.workPerformed).toBe(valid.workPerformed);
     }
     expect((await request('GET', timeline, { token: other.accessToken })).status).toBe(404);
     const schema = quoteIdentifier(tenant.company.schemaName);
@@ -3246,6 +3271,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await change('history');
 
     const projection = {
+      view: 'service_history',
       id: order.body.id,
       mode: 'monetary',
       folio: order.body.folio,

@@ -12,6 +12,10 @@ import {
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiBadRequestResponse,
+  ApiUnprocessableEntityResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiBearerAuth,
   ApiCreatedResponse,
   ApiOkResponse,
@@ -45,6 +49,7 @@ import {
 import { HistoryOrdersService } from './history-orders.service';
 
 @ApiTags('history-orders')
+@ApiForbiddenResponse({ description: 'Capacidad del plan o permiso insuficiente' })
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
 @RequiresAnyFeature('history_orders', 'service_orders')
@@ -64,6 +69,7 @@ export class HistoryOrdersController {
   }
 
   @Get(':id')
+  @ApiNotFoundResponse({ description: 'No existe una orden simple con este ID en la compañía' })
   @RequiresPermissions('orders.view')
   @ApiOkResponse({ type: HistoryOrderDetailDto })
   detail(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -71,6 +77,12 @@ export class HistoryOrdersController {
   }
 
   @Post()
+  @ApiBadRequestResponse({
+    description: 'Texto inválido o campos ajenos a la orden simple, incluidos precios e importes',
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'Cliente y vehículo deben estar activos y relacionados en esta compañía',
+  })
   @ApiBody({
     type: CreateHistoryOrderDto,
     examples: {

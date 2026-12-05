@@ -56,7 +56,7 @@ Cada login crea una sesión servidor identificada por el `jti` del access token.
 
 En desarrollo la cookie se configura como `taller_refresh_token`, sin `Secure`, para funcionar sobre localhost. Producción exige `AUTH_REFRESH_COOKIE_SECURE=true`; se recomienda `__Host-taller_refresh_token` con `Path=/` y sin `Domain`, o `__Secure-taller_refresh_token` cuando se requiera limitar el path. Access y refresh deben usar secretos distintos.
 
-Las órdenes conservan `paid_at` al marcarse como pagadas y lo limpian al volver a pendiente. La analítica distingue la utilidad generada —según el mes de terminación— del resultado cobrado —según el mes en que se registró el cobro—. `GET /api/profitability/analytics?months=6|12&endingMonth=YYYY-MM` entrega una serie mensual continua, resumen del mes final, cobrado contra pendiente y gastos confirmados por categoría. Requiere la capacidad `profitability` y el permiso `profitability.view`.
+Las órdenes monetarias registran `paid_at` al marcarse como pagadas y lo limpian al volver a pendiente. La analítica distingue la utilidad generada —según el mes de terminación— del resultado cobrado —según el mes en que se registró el cobro—. `GET /api/profitability/analytics?months=6|12&endingMonth=YYYY-MM` entrega una serie mensual continua, resumen del mes final, cobrado contra pendiente y gastos confirmados por categoría. Requiere la capacidad `profitability` y el permiso `profitability.view`.
 
 `synchronize` está deshabilitado y no forma parte de ningún comando.
 
@@ -108,3 +108,91 @@ Ejecuta `npm test`, `npm run test:integration`, `npm run lint` y `npm run build`
 Producción usa exclusivamente los artefactos compilados: `npm run db:bootstrap:prod`, `npm run db:verify:prod` y `npm run config:verify:prod`. La aplicación activa los hooks de cierre de NestJS para responder ordenadamente a `SIGTERM`.
 
 El cambio único desde V1 utiliza `npm run db:reset-v1:prod`. Sin variables de autorización sólo genera una previsualización. La ejecución exige la frase `RESET_V1_AND_INSTALL_V2`, el nombre exacto de la base, `NODE_ENV=production`, el marcador V1, ausencia de V2 y cero conexiones adicionales. El procedimiento completo está documentado en la guía de Render; nunca debe configurarse como un pre-deploy recurrente.
+
+## Contrato de órdenes para frontend
+
+Todas las rutas de esta sección llevan el prefijo `/api`. Swagger publica los DTO completos en `/docs` fuera de producción.
+
+| Operación | Método y ruta | Acceso |
+|---|---|---|
+| Listar planes | `GET /subscriptions/plans` | Sesión autenticada. |
+| Crear compañía, consultar o cambiar suscripciones | `POST /companies`, `GET /subscriptions/companies`, `PATCH /subscriptions/companies/:companyId` | Plataforma. Seleccionar `planCode: "history"` explícitamente. Omitir el plan en el alta asigna Esencial. |
+| Obtener sesión y capacidades | `POST /auth/login`, `PATCH /users/me/password` para la clave temporal, `GET /subscriptions/current` | Usar el token vigente y consultar `planCode`, `usable`, `features` y `readOnlyFeatures`. |
+| Registrar cliente y vehículo | `POST /clients`, `POST /clients/:clientId/vehicles` | `customer_history` + `clients.create`, luego `vehicle_history` + `vehicles.create`. El vehículo admite `licensePlate` sin `numeroSerie`. |
+| Elegir marca y modelo | `GET /catalogs/vehicle-brands`, `GET /catalogs/vehicle-models?brandId=…` | En Historial, `vehicle_catalog` es de consulta y requiere `vehicle_catalog.view`. |
+| Crear simple | `POST /history-orders` | `history_orders` + `orders.create`. Enviar `customerId`, `vehicleId` y `workPerformed` (1–4000 caracteres, admite saltos de línea, requiere texto visible). |
+| Crear monetaria | `POST /orders` | `service_orders` + `orders.create`. Enviar cliente, vehículo y `items`. |
+| Listar o consultar detalle | `GET /history-orders`, `GET /history-orders/:id`, `GET /orders`, `GET /orders/:id` | `orders.view`. Las rutas de simples están disponibles en los cuatro planes. Las monetarias requieren `service_orders`. |
+| Consultar ambas modalidades | `GET /service-history`, `GET /service-history/:id`, `GET /vehicles/:vehicleId/service-history` | `history_orders` o `service_orders`, más `orders.view`. La ficha requiere además `vehicles.view`. |
+| Editar una orden | `PATCH /history-orders/:id`, `PATCH /orders/:id` | `orders.edit` y acceso a la modalidad. La simple en proceso permite editar trabajo, cliente y vehículo. |
+| Corregir pago | `PATCH /history-orders/:id/payment-status`, `PATCH /orders/:id/payment-status` | `orders.manage_payment` u `orders.edit`. Simple: `{"paymentStatus":"deposit"}`. Monetaria: `{"isPaid":true}`. |
+| Cambiar estado operativo | `POST /history-orders/:id/status`, `POST /orders/:id/status` | `orders.change_status`. Cancelar requiere además `orders.cancel`. Enviar, por ejemplo, `{"status":"completed"}`. |
+
+Historial incluye `customer_history`, `vehicle_history`, `history_orders` y `user_management`. El catálogo de marcas y modelos aparece en `readOnlyFeatures` como `vehicle_catalog`. La creación de órdenes monetarias corresponde a Esencial, Control y Facturación.
+
+El servidor asigna `id`, folio y fecha. El folio se entrega como texto y se comparte entre modalidades dentro de cada compañía. Una simple empieza en `in_progress` y `pending`. El pago admite `pending` (Pendiente), `deposit` (Anticipo) y `paid` (Pagado). El estado operativo admite `in_progress`, `completed` y `cancelled`. Ambos estados se actualizan independientemente.
+
+En `GET /service-history` y `GET /history-orders`, usar `search` para placa, cliente, folio, serie, marca o modelo. Para coincidencia exacta usar `customerId` o `vehicleId`. También se puede filtrar por `status` y `paymentStatus`. La ficha por vehículo usa su ID y acepta `page` y `limit`. Los tres listados devuelven `items`, `page`, `limit`, `totalItems`, `totalPages` y `hasNextPage`, con la visita más reciente primero. La página inicial es 1 y el límite predeterminado es 20 (máximo 100).
+
+### Ejemplos de respuesta
+
+Los ejemplos muestran los campos que usa el frontend para elegir la vista. Los detalles incluyen además las referencias, fechas y campos de trazabilidad documentados en Swagger.
+
+**Simple**, detalle de `GET /history-orders/:id`. El historial de cambios viene en `events`.
+
+```json
+{
+  "id": "4435b072-b994-47bb-9466-a24eff9c360f",
+  "mode": "simple",
+  "folio": "1",
+  "status": "in_progress",
+  "workPerformed": "Se cambió la bomba de agua y se revisaron las mangueras",
+  "paymentStatus": "paid"
+}
+```
+
+**Monetaria**, detalle de `GET /orders/:id` en Esencial o superior. Los decimales de respuesta se entregan como texto y la visibilidad de costos depende de los permisos.
+
+```json
+{
+  "id": "071a1750-2f85-4ee8-b2ec-09821ed1061f",
+  "mode": "monetary",
+  "folio": "2",
+  "status": "completed",
+  "isPaid": true,
+  "total": "200.00",
+  "items": [{"description":"Cambio de aceite","quantity":"2.000","unitPrice":"100.00"}]
+}
+```
+
+**Monetaria anterior consultada con Historial**, misma orden en `GET /service-history/:id`.
+
+```json
+{
+  "id": "071a1750-2f85-4ee8-b2ec-09821ed1061f",
+  "view": "service_history",
+  "mode": "monetary",
+  "folio": "2",
+  "openedAt": "2026-12-01T16:00:00.000Z",
+  "closedAt": "2026-12-01T18:00:00.000Z",
+  "customer": {"id":"b6a786d7-9af0-4a19-b5da-a3fd80eeeddd","type":"person","displayName":"Lucía"},
+  "vehicle": {"id":"84ec28e1-51bc-4c67-9e67-76571b5d4112","brandName":"Toyota","modelName":"Corolla","year":2020,"color":"Gris","numeroSerie":null,"licensePlate":"ABC-712"},
+  "status": "completed",
+  "workPerformed": "Cambio de aceite",
+  "paymentStatus": null
+}
+```
+
+Cuando `view` vale `service_history`, renderizar la proyección de servicio. En los detalles propios de cada modalidad, elegir la vista por `mode`. Un pago `null` en la proyección monetaria de Historial significa “oculto”. El filtro por pago en ese plan solo encuentra simples. Conservar el ID al navegar. Para editar, comprobar modalidad, estado operativo, capacidad y permiso. Al subir de plan se conserva el texto y pago de las simples. Sus importes son desconocidos y quedan fuera de ingresos, utilidad, inventario, facturación y exportaciones financieras.
+
+### Errores que debe manejar la interfaz
+
+| HTTP | Comportamiento |
+|---|---|
+| 400 | Revisar campos y estado. La simple rechaza texto vacío, más de 4000 caracteres, campos financieros incluso en cero, y transiciones inválidas. |
+| 401 | Sesión inválida, revocada o compañía inactiva. |
+| 403 | Plan o permiso insuficiente, cambio de plan durante la operación o cambio de contraseña temporal pendiente. |
+| 404 | ID inexistente en el recurso y la compañía actuales. Una monetaria no puede editarse como simple. |
+| 422 | En la captura de una simple, cliente o vehículo inactivos, ajenos o sin relación válida. |
+
+Los errores incluyen `statusCode`, `message` (texto o lista), `path` y `timestamp`. Los accesos financieros directos también validan el plan. La excepción de lectura de facturas históricas al pasar de Facturación a Control se limita a ese plan. [Matriz completa de capacidades](docs/subscription-plans.md)
