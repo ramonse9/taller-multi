@@ -22,8 +22,8 @@
         {{ theme.isDark() ? '☀' : '◐' }}
       </button>
     </div>
-    <ol class="mt-8 grid max-w-4xl grid-cols-4 gap-1" aria-label="Progreso">
-      @for (label of (simple ? ['Cliente', 'Vehículo y trabajo'] : ['Cliente', 'Vehículo', 'Conceptos', 'Confirmar']); track
+    <ol class="mt-8 grid max-w-4xl gap-1" [class.grid-cols-3]="simple" [class.grid-cols-4]="!simple" aria-label="Progreso">
+      @for (label of (simple ? ['Cliente', 'Vehículo', 'Trabajo realizado'] : ['Cliente', 'Vehículo', 'Conceptos', 'Confirmar']); track
       label; let i = $index) {
       <li
         class="border-t-2 pt-2 text-[.65rem] font-bold uppercase tracking-[.08em]"
@@ -401,15 +401,6 @@
       </aside>
       }
     </div>
-    @if (simple) {
-      <section class="form-card-tw mt-6 grid gap-3 p-5">
-        <label for="work" class="field-label">Trabajo realizado</label>
-        <textarea #description id="work" class="field-control" rows="5" required [value]="work()" (input)="work.set(description.value)" aria-describedby="work-help"></textarea>
-        <p id="work-help">Hasta 4000 caracteres. La orden se registra con pago Pendiente.</p>
-        @if (work() && !validWork()) { <p role="alert">Escribe un trabajo de entre 1 y 4000 caracteres con contenido.</p> }
-        <button type="button" class="primary" [disabled]="saving() || !validWork() || !orderForm.controls.vehicleId.value" (click)="saveHistory()">{{ saving() ? 'Guardando…' : 'Guardar orden' }}</button>
-      </section>
-    } @else {
     <div class="mt-6 flex justify-between">
       <button class="secondary-tw" type="button" (click)="goTo(1)">
         ← Cliente</button
@@ -419,10 +410,29 @@
         [disabled]="!orderForm.controls.vehicleId.value"
         (click)="goTo(3)"
       >
-        Continuar con conceptos →
+        {{ simple ? "Continuar con trabajo realizado" : "Continuar con conceptos" }} →
       </button>
     </div>
-    } } @if (!simple && !loading() && step() === 3) {
+    } @if (simple && !loading() && step() === 3) {
+    <section class="form-card-tw grid gap-3 p-5 sm:p-7">
+      <p class="eyebrow">PASO 3</p>
+      <label for="work" class="font-[var(--display)] text-3xl font-semibold">Trabajo realizado</label>
+      <textarea
+        #description id="work" class="field-control" rows="5" required
+        [value]="work()" (input)="work.set(description.value)" aria-describedby="work-help"
+      ></textarea>
+      <p id="work-help">Hasta 4000 caracteres. La orden se registra con pago Pendiente.</p>
+      @if (work() && !validWork()) {
+      <p role="alert">Escribe un trabajo de entre 1 y 4000 caracteres con contenido.</p>
+      }
+    </section>
+    <div class="mt-6 flex justify-between gap-2">
+      <button class="secondary-tw" type="button" (click)="goTo(2)" [disabled]="saving()">← Vehículo</button>
+      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || !validWork()">
+        {{ saving() ? 'Guardando…' : 'Guardar orden' }}
+      </button>
+    </div>
+    } @if (!simple && !loading() && step() === 3) {
     <section class="form-card-tw p-5 sm:p-7">
       <p class="eyebrow">PASO 3</p>
       <div class="flex flex-wrap items-end justify-between gap-4">

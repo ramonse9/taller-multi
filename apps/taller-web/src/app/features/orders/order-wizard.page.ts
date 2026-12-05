@@ -301,6 +301,7 @@ export class OrderWizardPage implements OnInit {
   }
 
   goTo(step: number): void {
+    if (this.simple && step > 3) return;
     if (step > 1 && !this.orderForm.controls.customerId.value) return;
     if (step > 2 && !this.orderForm.controls.vehicleId.value) return;
     if (step > 3 && this.items.invalid) {
@@ -693,6 +694,7 @@ export class OrderWizardPage implements OnInit {
     const { customerId, vehicleId } = this.orderForm.controls;
     if (
       !this.simple ||
+      this.step() !== 3 ||
       !customerId.value ||
       !vehicleId.value ||
       !this.validWork() ||

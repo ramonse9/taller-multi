@@ -133,7 +133,19 @@ function fixture(t, permissions, feature = "history_orders", routeData = {}) {
 test("creación simple admite varias líneas y envía solo cliente, vehículo y texto", (t) => {
   const f = fixture(t, ["orders.create", "orders.view"]);
   const page = f.component(OrderWizardPage);
-  page.orderForm.patchValue({ customerId: "cliente", vehicleId: "vehiculo" });
+  assert.equal(page.step(), 1);
+  page.goTo(2);
+  assert.equal(page.step(), 1);
+  page.orderForm.controls.customerId.setValue("cliente");
+  page.goTo(2);
+  assert.equal(page.step(), 2);
+  page.goTo(3);
+  assert.equal(page.step(), 2);
+  page.selectVehicle({ id: "vehiculo" });
+  page.goTo(3);
+  assert.equal(page.step(), 3);
+  page.goTo(4);
+  assert.equal(page.step(), 3);
   assert.equal(page.items.length, 0);
   for (const text of ["", "  \n", "x".repeat(4001)]) {
     page.work.set(text);
@@ -141,7 +153,16 @@ test("creación simple admite varias líneas y envía solo cliente, vehículo y 
     assert.equal(page.saving(), false);
   }
   assert.ok(validHistoryWork("🚗".repeat(4000)));
-  page.work.set("  Cambio de bomba\nRevisión de mangueras ");
+  const draft = "  Cambio de bomba\nRevisión de mangueras ";
+  page.work.set(draft);
+  page.goTo(2);
+  page.saveHistory();
+  assert.equal(page.saving(), false);
+  page.goTo(1);
+  page.goTo(2);
+  page.goTo(3);
+  assert.equal(page.step(), 3);
+  assert.equal(page.work(), draft);
   page.saveHistory();
   f.request("POST", "history-orders", {
     customerId: "cliente",
