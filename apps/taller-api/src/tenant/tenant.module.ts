@@ -5,6 +5,8 @@ import { ClientsController } from './clients/clients.controller';
 import { ClientsService } from './clients/clients.service';
 import { VehicleHistoryController, VehiclesController } from './vehicles/vehicles.controller';
 import { VehiclesService } from './vehicles/vehicles.service';
+import { ServiceHistoryService } from './orders/service-history.service';
+import { ServiceHistoryController } from './orders/service-history.controller';
 import { HistoryOrdersController } from './orders/history-orders.controller';
 import { HistoryOrdersService } from './orders/history-orders.service';
 import { OrdersController } from './orders/orders.controller';
@@ -43,6 +45,7 @@ import { BillingReconciliationQueryService } from './invoicing/billing-reconcili
     VehicleHistoryController,
     OrdersController,
     HistoryOrdersController,
+    ServiceHistoryController,
     ConceptCatalogController,
     InventoryController,
     SuppliersController,
@@ -60,6 +63,7 @@ import { BillingReconciliationQueryService } from './invoicing/billing-reconcili
     VehiclesService,
     OrdersService,
     HistoryOrdersService,
+    ServiceHistoryService,
     ConceptCatalogService,
     InventoryService,
     SuppliersService,

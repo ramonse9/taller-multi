@@ -56,11 +56,30 @@ Las órdenes simples tienen `mode: "simple"` y siguen accesibles después de sub
 Las órdenes monetarias se crean y consultan en `/api/orders`, conservan sus conceptos y
 `isPaid`, y tienen `mode: "monetary"`. Ambas modalidades comparten la secuencia de folios por compañía.
 
-`GET /api/vehicles/:vehicleId/service-history` devuelve visitas paginadas de ambas modalidades
-con fecha, folio, trabajo y estado de pago. Para las monetarias, el trabajo se obtiene de las
-descripciones originales y el estado de pago de `isPaid`. La consulta usa el ID del vehículo,
-incluidos los vehículos registrados únicamente con placa. La revisión financiera de B3 sigue
-pendiente antes del lanzamiento.
+## Consulta de servicio y cambios de modalidad
+
+`GET /api/service-history` reúne las dos modalidades y permite buscar por cliente, placa,
+serie o folio, y filtrar por cliente o vehículo. `GET /api/service-history/:id` entrega el
+mismo detalle de servicio. Ambos requieren `orders.view`. La ficha del vehículo usa
+`GET /api/vehicles/:vehicleId/service-history`, que requiere además `vehicles.view` y
+funciona aunque el vehículo solo tenga placa. La búsqueda por serie conserva la consulta de
+vehículos con `vehicles.view` y devuelve sus órdenes únicamente a quien tenga `orders.view`.
+
+| Plan activo | Crear | Consultar o modificar una simple existente | Consultar o modificar una monetaria existente |
+| --- | --- | --- | --- |
+| Historial | Simple | Consultar trabajo y pago. Editar trabajo, estado operativo o pago con el permiso correspondiente. | Solo consultar folio, fechas, estado operativo, cliente, vehículo y descripciones. El campo `paymentStatus` vale `null`. |
+| Esencial, Control o Facturación | Monetaria | Consultar y corregir con los mismos permisos y reglas de estado. | Consultar y operar de acuerdo con el plan y los permisos actuales. |
+
+La búsqueda, el detalle de servicio y la ficha del vehículo usan los mismos campos. En Historial,
+el filtro por pago solo encuentra órdenes simples. Los conceptos monetarios históricos aportan
+únicamente su descripción. Las notas privadas, cantidades, importes, costos y documentos fiscales
+permanecen en sus módulos originales y vuelven a estar disponibles al recuperar el acceso.
+
+Los reportes financieros, el tablero financiero, el Excel, las colas de facturación y el inventario
+usan las órdenes monetarias de `orders`. Las simples se guardan en `history_orders`: incluso
+con Anticipo o Pagado, el importe es desconocido. Se excluyen de ventas, ingresos, saldos, utilidad,
+márgenes, promedios y conteos financieros, incluidos los de órdenes con precios faltantes.
+El contador operativo de órdenes en la lista de clientes incluye ambas modalidades.
 
 ## Esencial
 
@@ -123,7 +142,7 @@ como funcionalidades disponibles.
   pero oculta sus pantallas y bloquea todas sus operaciones.
 - Bajar de plan no elimina clientes, órdenes, catálogos, compras, inventario ni datos fiscales.
 - La API rechaza operaciones de módulos fuera del plan aunque se invoque directamente la URL.
-- Las copias históricas de conceptos en órdenes permanecen consultables.
+- En Historial, las copias históricas de conceptos monetarios se consultan mediante su descripción en el historial de servicio.
 - Cada cambio conserva su registro en `company_subscription_history`.
 - El plan se consulta desde PostgreSQL en cada petición autenticada; no queda congelado dentro del
   access token. Por ello, un cambio activo se aplica inmediatamente sin cerrar sesiones. Suspender o

@@ -66,6 +66,7 @@ export class SubscriptionGuard implements CanActivate {
     if (feature) this.subscriptions.assertFeature(subscription, feature);
     if (readFeature) this.subscriptions.assertFeatureReadAccess(subscription, readFeature);
     if (!feature && !readFeature) this.subscriptions.assertUsable(subscription);
+    user.subscription = subscription;
     return true;
   }
 }

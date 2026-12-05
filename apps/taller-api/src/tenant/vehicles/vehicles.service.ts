@@ -5,11 +5,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { QueryFailedError, QueryRunner } from 'typeorm';
-import {
-  HistoryPageQueryDto,
-  VehicleServiceHistoryDto,
-  VehicleServiceVisitDto,
-} from '../orders/dto/history-order.dto';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
@@ -71,51 +66,10 @@ export class VehiclesService {
     });
   }
 
-  serviceHistory(
-    user: AuthenticatedUser,
-    vehicleId: string,
-    query: HistoryPageQueryDto,
-  ): Promise<VehicleServiceHistoryDto> {
-    return this.tenant.run(user, async (runner, name) => {
-      const schema = quoteIdentifier(name);
-      const [vehicle] = await runner.manager.query<Array<{ total: number }>>(
-        `SELECT ((SELECT count(*) FROM ${schema}.history_orders WHERE vehicle_id=v.id)
-          + (SELECT count(*) FROM ${schema}.orders WHERE vehicle_id=v.id))::int AS total
-         FROM ${schema}.vehicles v WHERE v.id=$1`,
-        [vehicleId],
-      );
-      if (!vehicle) throw new NotFoundException('Vehículo no encontrado');
-      const offset = (query.page - 1) * query.limit;
-      const items = await runner.manager.query<VehicleServiceVisitDto[]>(
-        `
-        WITH visits AS (
-          SELECT id, folio, opened_at, closed_at, status, payment_status, work_performed, 'simple' AS mode
-          FROM ${schema}.history_orders WHERE vehicle_id=$1
-          UNION ALL
-          SELECT id, folio, opened_at, closed_at, status, CASE WHEN is_paid THEN 'paid' ELSE 'pending' END,
-                 NULL, 'monetary' FROM ${schema}.orders WHERE vehicle_id=$1
-          ORDER BY opened_at DESC, folio DESC LIMIT $2 OFFSET $3
-        )
-        SELECT mode,id,folio::text,opened_at AS "openedAt",closed_at AS "closedAt",status,
-          payment_status AS "paymentStatus",
-          COALESCE(work_performed, (SELECT string_agg(description, E'\\n' ORDER BY position) FROM ${schema}.order_items WHERE order_id=visits.id), '') AS "workPerformed"
-        FROM visits ORDER BY opened_at DESC, visits.folio DESC`,
-        [vehicleId, query.limit, offset],
-      );
-      return {
-        page: query.page,
-        limit: query.limit,
-        totalItems: vehicle.total,
-        totalPages: Math.ceil(vehicle.total / query.limit),
-        hasNextPage: offset + items.length < vehicle.total,
-        items,
-      };
-    });
-  }
-
   history(
     user: AuthenticatedUser,
     query: VehicleHistoryQueryDto,
+    includeOrders: boolean,
   ): Promise<VehicleHistoryResponseDto> {
     return this.tenant.run(user, async (runner, schema) => {
       const rows = (await runner.query(
@@ -128,12 +82,15 @@ export class VehiclesService {
          JOIN ${quoteIdentifier(schema)}.customers customer ON customer.id = vehicle.customer_id
          JOIN public.vehicle_brands brand ON brand.id = vehicle.brand_id
          JOIN public.vehicle_models model ON model.id = vehicle.model_id
-         LEFT JOIN ${quoteIdentifier(schema)}.orders service_order
-           ON service_order.vehicle_id = vehicle.id
+         LEFT JOIN (
+           SELECT id, vehicle_id, folio, status, opened_at, closed_at FROM ${quoteIdentifier(schema)}.orders
+           UNION ALL
+           SELECT id, vehicle_id, folio, status, opened_at, closed_at FROM ${quoteIdentifier(schema)}.history_orders
+         ) service_order ON $3::boolean AND service_order.vehicle_id = vehicle.id
          WHERE vehicle.serial_number = $1
            AND ($2::uuid IS NULL OR vehicle.brand_id = $2)
          ORDER BY brand.name, model.name, customer.display_name, service_order.opened_at DESC`,
-        [query.numeroSerie, query.brandId ?? null],
+        [query.numeroSerie, query.brandId ?? null, includeOrders],
       )) as VehicleHistoryRow[];
 
       const matches = new Map<string, VehicleHistoryMatchDto>();

@@ -109,9 +109,16 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'openedAt',
   'closedAt',
   'status',
-  'paymentStatus',
+  'customer',
+  'vehicle',
   'workPerformed',
 ] as const) {
+  @ApiProperty({
+    enum: HistoryPaymentStatus,
+    nullable: true,
+    description: 'En Historial, el cobro de una orden monetaria anterior se oculta.',
+  })
+  paymentStatus!: HistoryPaymentStatus | null;
   @ApiProperty({ enum: ['simple', 'monetary'] }) mode!: 'simple' | 'monetary';
 }
 export class VehicleServiceHistoryDto extends OmitType(PaginatedOrdersResponseDto, [

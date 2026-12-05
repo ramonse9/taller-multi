@@ -38,6 +38,7 @@ import {
   VehicleHistoryResponseDto,
   VehicleResponseDto,
 } from './dto/vehicle.dto';
+import { ServiceHistoryService } from '../orders/service-history.service';
 import { VehiclesService } from './vehicles.service';
 
 @ApiTags('vehicles')
@@ -107,7 +108,11 @@ export class VehiclesController {
 @RequiresFeature('vehicle_history')
 @Controller('vehicles')
 export class VehicleHistoryController {
-  constructor(private readonly vehicles: VehiclesService) {}
+  constructor(
+    private readonly vehicles: VehiclesService,
+    private readonly visits: ServiceHistoryService,
+    private readonly permissions: PermissionsService,
+  ) {}
 
   @Get(':vehicleId/service-history')
   @RequiresAnyFeature('history_orders', 'service_orders')
@@ -122,7 +127,7 @@ export class VehicleHistoryController {
     @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
     @Query() query: HistoryPageQueryDto,
   ): Promise<VehicleServiceHistoryDto> {
-    return this.vehicles.serviceHistory(user, vehicleId, query);
+    return this.visits.list(user, query, vehicleId);
   }
 
   @Get('history')
@@ -132,6 +137,6 @@ export class VehicleHistoryController {
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: VehicleHistoryQueryDto,
   ): Promise<VehicleHistoryResponseDto> {
-    return this.vehicles.history(user, query);
+    return this.vehicles.history(user, query, this.permissions.has(user, 'orders.view'));
   }
 }

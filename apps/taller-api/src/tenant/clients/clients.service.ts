@@ -150,9 +150,9 @@ export class ClientsService {
                 (SELECT count(*)::int
                  FROM ${quoteIdentifier(schema)}.vehicles vehicle
                  WHERE vehicle.customer_id = customer.id) AS vehicle_count,
-                (SELECT count(*)::int
-                 FROM ${quoteIdentifier(schema)}.orders service_order
-                 WHERE service_order.customer_id = customer.id) AS order_count
+                ((SELECT count(*) FROM ${quoteIdentifier(schema)}.orders WHERE customer_id = customer.id)
+                 + (SELECT count(*) FROM ${quoteIdentifier(schema)}.history_orders
+                    WHERE customer_id = customer.id))::int AS order_count
          FROM ${table} customer
          ${FISCAL_CATALOG_JOINS}
          WHERE ${where}

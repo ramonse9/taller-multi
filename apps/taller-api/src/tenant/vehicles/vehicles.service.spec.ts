@@ -135,7 +135,7 @@ describe('VehiclesService', () => {
       },
     ]);
 
-    const result = await service.history(user, { numeroSerie: 'A123456789' });
+    const result = await service.history(user, { numeroSerie: 'A123456789' }, true);
 
     expect(result).toMatchObject({ totalClients: 2, totalVehicles: 2, totalOrders: 2 });
     expect(result.matches.map(({ customerName }) => customerName)).toEqual([
@@ -143,6 +143,6 @@ describe('VehiclesService', () => {
       'Pedro García',
     ]);
     expect(query.mock.calls[0]?.[0]).toContain('vehicle.serial_number = $1');
-    expect(query.mock.calls[0]?.[1]).toEqual(['A123456789', null]);
+    expect(query.mock.calls[0]?.[1]).toEqual(['A123456789', null, true]);
   });
 });

@@ -6,6 +6,7 @@ import * as argon2 from 'argon2';
 import { Workbook } from 'exceljs';
 import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
+import { ExpensesService } from '../../src/tenant/expenses/expenses.service';
 import { AppModule } from '../../src/app.module';
 import { HttpExceptionFilter } from '../../src/common/filters/http-exception.filter';
 import { PUBLIC_ENTITIES } from '../../src/database/database-options';
@@ -732,6 +733,8 @@ interface VehicleHistoryResponse {
 }
 
 interface OrderResponse {
+  openedAt: string;
+  closedAt: string | null;
   id: string;
   folio: string;
   externalFolio: string | null;
@@ -1833,6 +1836,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       paymentMethodCode: 'PUE',
       collectionStatus: 'paid',
     });
+    await control.query(
+      `UPDATE ${tenantInvoiceSchema}.simulated_invoices SET issued_at='2026-10-20T18:00:00Z' WHERE id=$1`,
+      [pueDraft.body.id],
+    );
     expect(
       (
         await request<InvoiceReconciliationResponse>(
@@ -2915,32 +2922,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     for (const field of ['items', 'isPaid', 'total', 'totalCost', 'subtotal', 'grossProfit'])
       expect(first.body).not.toHaveProperty(field);
     const path = `/history-orders/${first.body.id}`;
-    const viewer = await request<{ user: UserResponse }>(
-      'POST',
-      `/companies/${tenant.company.id}/users`,
-      {
-        token: platformToken,
-        body: {
-          fullName: 'Consulta historial',
-          username: 'visor',
-          phone: '+526671234588',
-          password: USER_PASSWORD,
-          role: 'user',
-          permissionCodes: ['orders.view', 'vehicles.view'],
-        },
-      },
-    );
-    expect(viewer.status).toBe(201);
-    const temporary = await login(viewer.body.user.loginName, USER_PASSWORD);
-    expect(
-      (
-        await request('PATCH', '/users/me/password', {
-          token: temporary.body.accessToken,
-          body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
-        })
-      ).status,
-    ).toBe(204);
-    const readOnly = (await login(viewer.body.user.loginName, PERMANENT_PASSWORD)).body.accessToken;
+    const readOnly = await createViewer(tenant.company.id, ['orders.view', 'vehicles.view']);
     expect((await request('GET', path, { token: readOnly })).status).toBe(200);
     expect(
       (
@@ -3065,6 +3047,368 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       hasNextPage: true,
       items: [{ mode: 'monetary', workPerformed: 'Afinación', paymentStatus: 'paid' }],
     });
+  });
+
+  it('protege las finanzas y restaura órdenes y facturas al cambiar entre Historial, Facturación y Control', async () => {
+    const tenant = await provisionAndLogin('Cambios Historial', 'cambios@test.local', 'history');
+    const token = tenant.accessToken;
+    const subscription = `/subscriptions/companies/${tenant.company.id}`;
+    const change = async (planCode: SubscriptionPlanCode, status = 'active') => {
+      expect(
+        (await request('PATCH', subscription, { token: platformToken, body: { planCode, status } }))
+          .status,
+      ).toBe(200);
+    };
+    const viewer = await createViewer(tenant.company.id, [
+      'orders.view',
+      'vehicles.view',
+      'profitability.view',
+    ]);
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca B3' },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo B3' },
+    });
+    const client = await request<ClientResponse>('POST', '/clients', {
+      token,
+      body: {
+        type: 'person',
+        displayName: 'Cliente B3',
+        fiscalName: 'Cliente B3',
+        taxId: 'GODE561231GR8',
+        fiscalPostalCode: '80000',
+        fiscalRegimeCode: '612',
+        preferredCfdiUseCode: 'G03',
+      },
+    });
+    const vehicle = await request<VehicleResponse>('POST', `/clients/${client.body.id}/vehicles`, {
+      token,
+      body: {
+        brandId: brand.body.id,
+        modelId: model.body.id,
+        year: 2024,
+        color: 'Azul',
+        licensePlate: 'B3-111',
+        numeroSerie: 'A123456789',
+      },
+    });
+    expect(vehicle.status).toBe(201);
+    const ids = { customerId: client.body.id, vehicleId: vehicle.body.id };
+    const simple = async (paymentStatus: 'paid' | 'deposit') => {
+      const created = await request<HistoryOrderDetailDto>('POST', '/history-orders', {
+        token,
+        body: { ...ids, workPerformed: 'Revisión de frenos' },
+      });
+      expect(created.status).toBe(201);
+      const path = `/history-orders/${created.body.id}`;
+      expect(
+        (await request('PATCH', path + '/payment-status', { token, body: { paymentStatus } }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await request('POST', path + '/status', { token, body: { status: 'completed' } })).status,
+      ).toBe(200);
+      return created.body.id;
+    };
+    const paidId = await simple('paid');
+    await simple('deposit');
+    await change('invoicing');
+    expect(
+      (await request('GET', `/history-orders/${paidId}`, { token: viewer })).body,
+    ).toMatchObject({ mode: 'simple', paymentStatus: 'paid', workPerformed: 'Revisión de frenos' });
+    const order = await request<OrderResponse>('POST', '/orders', {
+      token,
+      body: {
+        ...ids,
+        items: [{ description: 'Cambio de aceite', quantity: 2, unitPrice: 100, unitCost: 30 }],
+      },
+    });
+    expect(order.status).toBe(201);
+    const path = `/orders/${order.body.id}`;
+    expect(
+      (await request('POST', path + '/notes', { token, body: { body: 'Cobro privado 200' } }))
+        .status,
+    ).toBe(201);
+    expect(
+      (await request('POST', path + '/status', { token, body: { status: 'completed' } })).status,
+    ).toBe(200);
+    expect(
+      (await request('PATCH', path + '/payment-status', { token, body: { isPaid: true } })).status,
+    ).toBe(200);
+    const report = await request<ProfitabilityReportResponse>('GET', '/profitability', {
+      token: viewer,
+    });
+    expect(report.status).toBe(200);
+    expect(report.body.totals).toMatchObject({
+      completedOrderCount: 1,
+      paidCompletedOrderCount: 1,
+      incompleteOrderCount: 0,
+      missingPriceOrderCount: 0,
+      income: '200.00',
+      collectedIncome: '200.00',
+      outstandingIncome: '0.00',
+      directCost: '60.00',
+      grossProfit: '140.00',
+      netProfit: '140.00',
+      grossMarginPercent: '70.00',
+    });
+    const dashboard = await request<DashboardSummaryResponse>('GET', '/dashboard/summary', {
+      token,
+    });
+    expect(dashboard.body).toMatchObject({
+      orders: { completedPaidCount: 1, completedUnpaidCount: 0 },
+      revenue: { generated: '200.00', collected: '200.00', outstanding: '0.00' },
+      financials: { grossProfit: '140.00', incompleteOrderCount: 0 },
+    });
+    const paymentDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Mazatlan',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(order.body.openedAt));
+    const [year, month] = paymentDate.split('-');
+    const period = `year=${year}&month=${month}`;
+    const monthly = await request<MonthlyProfitabilityReportResponse>(
+      'GET',
+      '/profitability/monthly-report?' + period,
+      { token },
+    );
+    expect(monthly.body.orders.map((o) => o.id)).toEqual([order.body.id]);
+    expect(monthly.body.summary).toMatchObject({
+      paidOrderCount: 1,
+      pendingOrderCount: 0,
+      generatedIncome: '200.00',
+      grossProfit: '140.00',
+    });
+    const exportPath = '/profitability/monthly-report.xlsx?' + period;
+    const exported = await requestBinary(exportPath, token);
+    expect(exported.status).toBe(200);
+    const workbook = new Workbook();
+    await workbook.xlsx.load(Uint8Array.from(exported.body).buffer);
+    expect(workbook.worksheets[1]!.getCell('A6').value).toBe(order.body.folio);
+    for (const folio of ['1', '2'])
+      expect(workbook.worksheets[1]!.getColumn(1).values).not.toContain(folio);
+    const billingQueue = await request<{ items: OrderResponse[] }>(
+      'GET',
+      '/orders?pendingInvoicing=true',
+      { token },
+    );
+    expect(billingQueue.body.items.map((o) => o.id)).toEqual([order.body.id]);
+    expect((await request('GET', '/invoices/summary', { token })).body).toMatchObject({
+      pendingToInvoiceCount: 1,
+    });
+    const schema = quoteIdentifier(tenant.company.schemaName);
+    expect(
+      await control.query(`SELECT count(*)::int AS n FROM ${schema}.inventory_movements`),
+    ).toEqual([{ n: 0 }]);
+    expect(
+      (
+        await request('PATCH', '/invoices/settings', {
+          token,
+          body: {
+            fiscalName: 'Emisor B3',
+            taxId: 'LOPA900101AB1',
+            fiscalRegimeCode: '612',
+            fiscalPostalCode: '80000',
+            defaultSeries: 'SIM',
+            nextInternalFolio: 1,
+            pricesIncludeTax: true,
+            isActive: true,
+          },
+        })
+      ).status,
+    ).toBe(200);
+    const invoicePayload = { cfdiUseCode: 'G03', paymentFormCode: '03', paymentMethodCode: 'PUE' };
+    expect(
+      (await request('POST', '/invoices', { token, body: { ...invoicePayload, orderId: paidId } }))
+        .status,
+    ).toBe(404);
+    const draft = await request<SimulatedInvoiceResponse>('POST', '/invoices', {
+      token,
+      body: { ...invoicePayload, orderId: order.body.id },
+    });
+    expect(draft.status).toBe(201);
+    const invoicePath = `/invoices/${draft.body.id}`;
+    const original = await request<OrderResponse>('GET', path, { token });
+    expect(original.body).toMatchObject({
+      total: '200.00',
+      totalCost: '60.00',
+      grossProfit: '140.00',
+      isPaid: true,
+      activeInvoiceId: draft.body.id,
+    });
+    await change('control');
+    expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
+    expect((await request('PATCH', invoicePath, { token, body: invoicePayload })).status).toBe(403);
+    await change('history');
+
+    const projection = {
+      id: order.body.id,
+      mode: 'monetary',
+      folio: order.body.folio,
+      openedAt: original.body.openedAt,
+      closedAt: original.body.closedAt,
+      status: 'completed',
+      customer: { id: ids.customerId, type: 'person', displayName: 'Cliente B3' },
+      vehicle: {
+        id: ids.vehicleId,
+        brandName: 'Marca B3',
+        modelName: 'Modelo B3',
+        year: 2024,
+        color: 'Azul',
+        licensePlate: 'B3-111',
+        numeroSerie: 'A123456789',
+      },
+      workPerformed: 'Cambio de aceite',
+      paymentStatus: null,
+    };
+    const safePath = `/service-history/${order.body.id}`;
+    expect((await request('GET', safePath, { token: viewer })).body).toEqual(projection);
+    for (const lookup of [
+      '/service-history?search=B3-111',
+      '/service-history?search=Cliente%20B3',
+      `/service-history?customerId=${ids.customerId}`,
+      `/vehicles/${ids.vehicleId}/service-history`,
+    ]) {
+      const result = await request<VehicleServiceHistoryDto>('GET', lookup, { token: viewer });
+      expect(result.body.totalItems).toBe(3);
+      expect(result.body.items[0]).toEqual(projection);
+    }
+    const filtered = await request<VehicleServiceHistoryDto>(
+      'GET',
+      '/service-history?paymentStatus=paid',
+      { token: viewer },
+    );
+    expect(filtered.body.items.map((o) => o.id)).toEqual([paidId]);
+    const serial = await request<{ matches: Array<{ orders: unknown[] }> }>(
+      'GET',
+      '/vehicles/history?numeroSerie=A123456789',
+      { token: viewer },
+    );
+    expect(serial.body.matches[0]!.orders).toContainEqual({
+      id: order.body.id,
+      folio: order.body.folio,
+      status: 'completed',
+      openedAt: original.body.openedAt,
+      closedAt: original.body.closedAt,
+    });
+    const vehicleViewer = await createViewer(tenant.company.id, ['vehicles.view'], 'vehiculos');
+    for (const route of [
+      '/service-history',
+      safePath,
+      `/vehicles/${ids.vehicleId}/service-history`,
+    ]) {
+      expect((await request('GET', route, { token: vehicleViewer })).status).toBe(403);
+    }
+    expect(
+      (await request('GET', '/vehicles/history?numeroSerie=A123456789', { token: vehicleViewer }))
+        .body,
+    ).toMatchObject({ totalOrders: 0, matches: [{ id: ids.vehicleId, orders: [] }] });
+    const clients = await listClients(token);
+    expect(clients.body.items[0]).toMatchObject({ id: ids.customerId, orderCount: 3 });
+    for (const response of [
+      clients.body.items[0],
+      (await request('GET', '/clients/' + ids.customerId, { token })).body,
+    ]) {
+      expect(JSON.stringify(response)).not.toMatch(
+        /"(?:totalCost|unitPrice|grossProfit|income|total|balance|isPaid|items|amount|invoices)":/,
+      );
+    }
+    expect((await request('GET', '/profitability', { token: viewer })).status).toBe(403);
+    expect(
+      (
+        await request('PATCH', `/history-orders/${paidId}/payment-status`, {
+          token: viewer,
+          body: { paymentStatus: 'pending' },
+        })
+      ).status,
+    ).toBe(403);
+    for (const route of [
+      path,
+      '/orders?pendingInvoicing=true',
+      '/expenses/summary',
+      '/profitability/analytics',
+      '/profitability/monthly-report?' + period,
+      '/profitability/billing-reconciliation',
+      '/dashboard/activity',
+      '/invoices',
+      invoicePath,
+      '/invoices/summary',
+      '/inventory/movements',
+      '/purchases/indicators',
+      '/catalogs/concepts',
+      '/suppliers',
+    ]) {
+      expect({ route, status: (await request('GET', route, { token })).status }).toEqual({
+        route,
+        status: 403,
+      });
+    }
+    expect((await requestBinary(exportPath, token)).status).toBe(403);
+    for (const [method, route, body] of [
+      ['PATCH', path, { items: [] }],
+      ['PATCH', path + '/payment-status', { isPaid: false }],
+      ['POST', path + '/status', { status: 'in_progress' }],
+      ['POST', path + '/notes', { body: 'Nota' }],
+      ['PATCH', invoicePath, invoicePayload],
+      ['POST', '/invoices', { ...invoicePayload, orderId: order.body.id }],
+      ['POST', '/expenses', {}],
+      ['POST', '/inventory/movements', {}],
+      ['POST', '/purchases', {}],
+    ] as const) {
+      expect({ route, status: (await request(method, route, { token, body })).status }).toEqual({
+        route,
+        status: 403,
+      });
+    }
+    expect(
+      (
+        await request('PATCH', `/history-orders/${order.body.id}`, {
+          token,
+          body: { workPerformed: 'No permitido' },
+        })
+      ).status,
+    ).toBe(404);
+    const foreign = await provisionAndLogin('Historia aislada B3', 'aislada@test.local', 'history');
+    expect((await request('GET', safePath, { token: foreign.accessToken })).status).toBe(404);
+    expect(
+      (await request('GET', '/service-history?search=B3-111', { token: foreign.accessToken })).body,
+    ).toMatchObject({ items: [], totalItems: 0 });
+    await change('invoicing');
+    expect((await request('GET', path, { token })).body).toEqual(original.body);
+    expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
+    await change('history', 'suspended');
+    for (const route of [safePath, '/service-history', '/history-orders', invoicePath]) {
+      expect((await request('GET', route, { token: viewer })).status).toBe(401);
+    }
+  });
+
+  it('revalida una lectura financiera si el plan cambia después del guard', async () => {
+    const tenant = await provisionAndLogin(
+      'Cambio concurrente',
+      'concurrente@test.local',
+      'essential',
+    );
+    const expenses = app.get(ExpensesService);
+    const list = expenses.list.bind(expenses);
+    const call = jest.spyOn(expenses, 'list').mockImplementationOnce(async (user, query) => {
+      expect(user.subscription?.planCode).toBe('essential');
+      const downgrade = await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+        token: platformToken,
+        body: { planCode: 'history', status: 'active' },
+      });
+      expect(downgrade.status).toBe(200);
+      return list(user, query);
+    });
+    try {
+      expect((await request('GET', '/expenses', { token: tenant.accessToken })).status).toBe(403);
+      expect(call).toHaveBeenCalledTimes(1);
+    } finally {
+      call.mockRestore();
+    }
   });
 
   it('asigna Historial con capacidades limitadas y revoca el acceso al suspenderlo', async () => {
@@ -3586,9 +3930,14 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       grossProfit: '1800.00',
     });
     const schema = quoteIdentifier(tenant.company.schemaName);
+    const [period] = await control.query<Array<{ day: string; year: number; month: number }>>(
+      `SELECT current_date::text AS day, extract(year FROM current_date)::int AS year,
+         extract(month FROM current_date)::int AS month`,
+    );
+    const { day, year, month } = period!;
     await control.query(
-      `UPDATE ${schema}.orders SET closed_at = '2026-10-10 18:00:00+00' WHERE id = $1`,
-      [order.body.id],
+      `UPDATE ${schema}.orders SET closed_at = ($2::date + time '12:00') AT TIME ZONE 'America/Mazatlan' WHERE id = $1`,
+      [order.body.id, day],
     );
     const movements = await control.query<Array<{ total: string }>>(
       `SELECT count(*)::text AS total FROM ${schema}.inventory_movements WHERE order_id = $1`,
@@ -3603,7 +3952,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       token: tenant.accessToken,
       body: {
         categoryId: categories.body.find(({ code }) => code === 'utilities')!.id,
-        occurredOn: '2026-10-10',
+        occurredOn: day,
         description: 'Electricidad del taller',
         amount: 300,
       },
@@ -3656,7 +4005,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
 
     const report = await request<ProfitabilityReportResponse>(
       'GET',
-      '/profitability?occurredFrom=2026-10-01&occurredTo=2026-10-31',
+      `/profitability?occurredFrom=${day}&occurredTo=${day}`,
       { token: tenant.accessToken },
     );
     expect(report.status).toBe(200);
@@ -3670,7 +4019,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     const monthly = await request<MonthlyProfitabilityReportResponse>(
       'GET',
-      '/profitability/monthly-report?year=2026&month=10',
+      `/profitability/monthly-report?year=${year}&month=${month}`,
       { token: tenant.accessToken },
     );
     expect(monthly.status).toBe(200);
@@ -3685,7 +4034,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(
       (
         await requestBinary(
-          '/profitability/monthly-report.xlsx?year=2026&month=10',
+          `/profitability/monthly-report.xlsx?year=${year}&month=${month}`,
           tenant.accessToken,
         )
       ).status,
@@ -6886,11 +7235,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       missingCostOrderCount: 0,
       isComplete: true,
     });
-    const serviceCostReport = await request<ProfitabilityReportResponse>(
-      'GET',
-      '/profitability?occurredFrom=2026-10-01&occurredTo=2026-10-31',
-      { token: tenant.accessToken },
-    );
+    const serviceCostReport = await request<ProfitabilityReportResponse>('GET', '/profitability', {
+      token: tenant.accessToken,
+    });
     expect(serviceCostReport.body.totals).toMatchObject({
       completedOrderCount: 1,
       incompleteOrderCount: 0,
@@ -7035,7 +7382,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     const incompleteProductReport = await request<ProfitabilityReportResponse>(
       'GET',
-      '/profitability?occurredFrom=2026-10-01&occurredTo=2026-10-31',
+      '/profitability',
       { token: tenant.accessToken },
     );
     expect(incompleteProductReport.body.orders).toEqual(
@@ -7048,6 +7395,21 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         }),
       ]),
     );
+    const incompleteProductDashboard = await request<DashboardSummaryResponse>(
+      'GET',
+      '/dashboard/summary',
+      { token: tenant.accessToken },
+    );
+    expect(incompleteProductDashboard.body.financials).toMatchObject({
+      directCost: '0.00',
+      grossProfit: '0.00',
+      operatingExpenses: '0.00',
+      operatingProfit: '0.00',
+      incompleteOrderCount: 1,
+      missingPriceOrderCount: 0,
+      missingCostOrderCount: 1,
+      isComplete: false,
+    });
     await control.query(
       `UPDATE ${quoteIdentifier(tenant.company.schemaName)}.orders
        SET closed_at = '2026-10-03 12:00:00+00' WHERE id = $1`,
@@ -7083,21 +7445,6 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(incompleteSummary.getCell('I5').value).toBe('Información de costos incompleta');
     expect(incompleteOrders.getCell('O6').value).toBeNull();
     expect(incompleteOrders.getCell('P6').value).toBe('No');
-    const incompleteProductDashboard = await request<DashboardSummaryResponse>(
-      'GET',
-      '/dashboard/summary',
-      { token: tenant.accessToken },
-    );
-    expect(incompleteProductDashboard.body.financials).toMatchObject({
-      directCost: '0.00',
-      grossProfit: '0.00',
-      operatingExpenses: '0.00',
-      operatingProfit: '0.00',
-      incompleteOrderCount: 1,
-      missingPriceOrderCount: 0,
-      missingCostOrderCount: 1,
-      isComplete: false,
-    });
     const paidWithoutCost = await request<OrderResponse>(
       'PATCH',
       `/orders/${productWithoutCost.body.id}/payment-status`,
@@ -7136,7 +7483,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     await control.query(
       `UPDATE ${quoteIdentifier(tenant.company.schemaName)}.orders
-       SET closed_at = '2026-10-02 12:00:00+00' WHERE id = $1`,
+       SET created_at = '2026-10-01 12:00:00+00', opened_at = '2026-10-01 12:00:00+00',
+           closed_at = '2026-10-02 12:00:00+00' WHERE id = $1`,
       [order.body.id],
     );
 
@@ -7161,6 +7509,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(paid.status).toBe(200);
     expect(paid.body).toMatchObject({ isPaid: true });
     expect(paid.body.paidAt).not.toBeNull();
+    await control.query(
+      `UPDATE ${quoteIdentifier(tenant.company.schemaName)}.orders SET paid_at = closed_at WHERE id = $1`,
+      [order.body.id],
+    );
     expect(
       (
         await request<unknown>('POST', `/orders/${order.body.id}/status`, {
@@ -7195,6 +7547,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       isPaid: false,
       total: '125.00',
     });
+
+    await control.query(
+      `UPDATE ${quoteIdentifier(tenant.company.schemaName)}.orders SET opened_at = '2026-10-02 12:00:00+00', created_at = '2026-10-02 12:00:00+00' WHERE id = $1`,
+      [inProgressReceivable.body.id],
+    );
 
     const report = await request<ProfitabilityReportResponse>(
       'GET',
@@ -10072,6 +10429,35 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         },
       },
     });
+  }
+
+  async function createViewer(
+    companyId: string,
+    permissionCodes: string[],
+    username = 'visor',
+  ): Promise<string> {
+    const viewer = await request<{ user: UserResponse }>('POST', `/companies/${companyId}/users`, {
+      token: platformToken,
+      body: {
+        fullName: 'Consulta historial',
+        username,
+        phone: '+526671234588',
+        password: USER_PASSWORD,
+        role: 'user',
+        permissionCodes,
+      },
+    });
+    expect(viewer.status).toBe(201);
+    const temporary = await login(viewer.body.user.loginName, USER_PASSWORD);
+    expect(
+      (
+        await request('PATCH', '/users/me/password', {
+          token: temporary.body.accessToken,
+          body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+        })
+      ).status,
+    ).toBe(204);
+    return (await login(viewer.body.user.loginName, PERMANENT_PASSWORD)).body.accessToken;
   }
 
   async function provisionAndLogin(
