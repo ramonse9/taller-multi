@@ -90,6 +90,8 @@ export class HistoryOrdersController {
         value: {
           customerId: '4435b072-b994-47bb-9466-a24eff9c360f',
           vehicleId: '071a1750-2f85-4ee8-b2ec-09821ed1061f',
+          externalFolio: 'T-084',
+          mileageKm: 82400,
           workPerformed: 'Cambio de bomba de agua.\nRevisión de mangueras.',
         },
       },
@@ -109,12 +111,14 @@ export class HistoryOrdersController {
   @ApiBody({
     type: UpdateHistoryOrderDto,
     examples: {
+      intake: { value: { mileageKm: 82500, externalFolio: null } },
       simple: { value: { workPerformed: 'Cambio de bomba de agua.\nRevisión de mangueras.' } },
     },
   })
   @RequiresPermissions('orders.edit')
   @ApiOperation({
-    summary: 'Editar el trabajo o la asociación cliente-vehículo de una orden simple en proceso',
+    summary:
+      'Editar trabajo, cliente, vehículo, folio externo o kilometraje de una orden simple en proceso',
   })
   @ApiOkResponse({ type: HistoryOrderDetailDto })
   update(

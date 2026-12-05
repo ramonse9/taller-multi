@@ -95,6 +95,8 @@ export class OrdersController {
         value: {
           customerId: '4435b072-b994-47bb-9466-a24eff9c360f',
           vehicleId: '071a1750-2f85-4ee8-b2ec-09821ed1061f',
+          externalFolio: 'T-084',
+          mileageKm: 82400,
           items: [{ kind: 'service', description: 'Afinación', quantity: 1, unitPrice: 250 }],
         },
       },
@@ -117,6 +119,7 @@ export class OrdersController {
   @ApiBody({
     type: UpdateOrderDto,
     examples: {
+      intake: { value: { mileageKm: 82500, externalFolio: null } },
       monetary: {
         value: {
           items: [{ kind: 'service', description: 'Afinación', quantity: 1, unitPrice: 250 }],
@@ -125,7 +128,10 @@ export class OrdersController {
     },
   })
   @RequiresPermissions('orders.edit')
-  @ApiOperation({ summary: 'Actualizar cliente, vehículo o conceptos de una orden editable' })
+  @ApiOperation({
+    summary:
+      'Actualizar cliente, vehículo, folio externo, kilometraje o conceptos de una orden editable',
+  })
   @ApiOkResponse({ type: OrderResponseDto })
   update(
     @CurrentUser() user: AuthenticatedUser,

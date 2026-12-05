@@ -27,6 +27,7 @@ function orderFrom(schema: string): string {
     JOIN public.vehicle_brands b ON b.id=v.brand_id JOIN public.vehicle_models m ON m.id=v.model_id`;
 }
 const orderColumns = `'simple' AS mode, o.id, o.folio::text,
+  o.external_folio AS "externalFolio", o.mileage_km AS "mileageKm",
   json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name) AS customer,
   json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
     'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,
@@ -83,9 +84,16 @@ export class HistoryOrdersService {
       await assertOrderCreationFeature(runner, user.companyId, 'history_orders');
       await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
       const [order] = await runner.manager.query<Array<{ id: string }>>(
-        `INSERT INTO ${schema}.history_orders(customer_id,vehicle_id,work_performed,created_by_user_id,updated_by_user_id)
-         VALUES ($1,$2,$3,$4,$4) RETURNING id`,
-        [input.customerId, input.vehicleId, input.workPerformed, user.id],
+        `INSERT INTO ${schema}.history_orders(customer_id,vehicle_id,work_performed,external_folio,mileage_km,created_by_user_id,updated_by_user_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$6) RETURNING id`,
+        [
+          input.customerId,
+          input.vehicleId,
+          input.workPerformed,
+          input.externalFolio ?? null,
+          input.mileageKm ?? null,
+          user.id,
+        ],
       );
       return this.recordEvent(runner, schema, order!.id, user.id, 'created');
     });
@@ -100,7 +108,9 @@ export class HistoryOrdersService {
       if (
         input.customerId === undefined &&
         input.vehicleId === undefined &&
-        input.workPerformed === undefined
+        input.workPerformed === undefined &&
+        input.externalFolio === undefined &&
+        input.mileageKm === undefined
       )
         throw new BadRequestException('No hay cambios para aplicar');
       const customer = input.customerId ?? order.customer_id;
@@ -108,8 +118,17 @@ export class HistoryOrdersService {
       await validateCustomerVehicle(runner, schema, customer, vehicle);
       await runner.query(
         `UPDATE ${schema}.history_orders SET customer_id=$2, vehicle_id=$3,
-        work_performed=coalesce($4,work_performed), updated_by_user_id=$5, updated_at=now() WHERE id=$1`,
-        [id, customer, vehicle, input.workPerformed, user.id],
+        work_performed=coalesce($4,work_performed), external_folio=$5, mileage_km=$6,
+        updated_by_user_id=$7, updated_at=now() WHERE id=$1`,
+        [
+          id,
+          customer,
+          vehicle,
+          input.workPerformed,
+          input.externalFolio === undefined ? order.external_folio : input.externalFolio,
+          input.mileageKm === undefined ? order.mileage_km : input.mileageKm,
+          user.id,
+        ],
       );
       return this.recordEvent(runner, schema, id, user.id, 'edited');
     });
@@ -152,9 +171,11 @@ export class HistoryOrdersService {
         vehicle_id: string;
         status: OrderStatus;
         payment_status: HistoryPaymentStatus;
+        external_folio: string | null;
+        mileage_km: number | null;
       }>
     >(
-      `SELECT customer_id, vehicle_id, status, payment_status FROM ${schema}.history_orders WHERE id=$1 FOR UPDATE`,
+      `SELECT customer_id, vehicle_id, status, payment_status, external_folio, mileage_km FROM ${schema}.history_orders WHERE id=$1 FOR UPDATE`,
       [id],
     );
     if (!order) throw new NotFoundException('Orden de historial no encontrada');

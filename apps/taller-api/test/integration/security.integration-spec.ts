@@ -2843,6 +2843,19 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         'value',
       ]);
     }
+    for (const dto of [
+      'CreateHistoryOrderDto',
+      'UpdateHistoryOrderDto',
+      'CreateOrderDto',
+      'UpdateOrderDto',
+    ]) {
+      expect(swagger.components?.schemas?.[dto]).toMatchObject({
+        properties: {
+          mileageKm: { type: 'integer', minimum: 0, maximum: 2147483647, nullable: true },
+          externalFolio: { type: 'string', maxLength: 50, nullable: true },
+        },
+      });
+    }
     expect(swagger.components?.schemas?.CreateHistoryOrderDto).toMatchObject({
       properties: { workPerformed: { maxLength: 4000 } },
       required: ['customerId', 'vehicleId', 'workPerformed'],
@@ -3042,7 +3055,48 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         (await request(method, path + suffix, { token: other.accessToken, body })).status,
       ).toBe(404);
     }
-    const next = await create({ workPerformed: 'x'.repeat(4000) });
+    expect(first.body).toMatchObject({ mileageKm: null, externalFolio: null });
+    for (const mileageKm of [-1, 1.5, 2147483648, '0', '']) {
+      expect((await create({ ...valid, mileageKm })).status).toBe(400);
+    }
+    expect((await create({ ...valid, externalFolio: 'F'.repeat(51) })).status).toBe(400);
+    const next = await create({
+      workPerformed: 'x'.repeat(4000),
+      mileageKm: 0,
+      externalFolio: '  T   084  ',
+    });
+    expect(next.body).toMatchObject({ mileageKm: 0, externalFolio: 'T 084' });
+    const nextPath = '/history-orders/' + next.body.id;
+    const patch = (body: object) =>
+      request<HistoryOrderDetailDto>('PATCH', nextPath, { token, body });
+    expect(
+      (await request('PATCH', nextPath, { token: readOnly, body: { mileageKm: 1 } })).status,
+    ).toBe(403);
+    expect(
+      (
+        await request('PATCH', nextPath + '/payment-status', {
+          token,
+          body: { paymentStatus: 'deposit' },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await patch({ mileageKm: 2147483647 })).body).toMatchObject({
+      mileageKm: 2147483647,
+      externalFolio: 'T 084',
+    });
+    expect((await patch({ externalFolio: '   ' })).body).toMatchObject({
+      mileageKm: 2147483647,
+      externalFolio: null,
+    });
+    expect((await patch({ mileageKm: null })).status).toBe(200);
+    expect((await request('GET', nextPath, { token })).body).toMatchObject({
+      folio: '2',
+      mileageKm: null,
+      externalFolio: null,
+      workPerformed: 'x'.repeat(4000),
+      status: 'in_progress',
+      paymentStatus: 'deposit',
+    });
     expect(next.status).toBe(201);
     expect(next.body.folio).toBe('2');
     const timeline = `/vehicles/${vehicle.body.id}/service-history`;
@@ -9488,6 +9542,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       token: tenant.accessToken,
       body: {
         externalFolio: '  EXCEL   2026-084  ',
+        mileageKm: 82400,
         customerId: customer.body.id,
         vehicleId: vehicle.body.id,
         items: [
@@ -9500,6 +9555,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(created.body).toMatchObject({
       folio: '1',
       externalFolio: 'EXCEL 2026-084',
+      mileageKm: 82400,
       status: 'in_progress',
       isPaid: false,
       hasUnpricedItems: false,
@@ -9548,6 +9604,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(updated.body).toMatchObject({
       hasUnpricedItems: false,
       externalFolio: 'EXCEL 2026-085',
+      mileageKm: 82400,
       hasUnknownCosts: false,
       isFinanciallyComplete: true,
       subtotal: '2100.00',
@@ -9623,7 +9680,24 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       },
     });
     expect(second.status).toBe(201);
-    expect(second.body).toMatchObject({ folio: '2', externalFolio: null });
+    expect(second.body).toMatchObject({ folio: '2', externalFolio: null, mileageKm: null });
+    const setMileage = (mileageKm: unknown) =>
+      request('PATCH', '/orders/' + second.body.id, {
+        token: tenant.accessToken,
+        body: { mileageKm },
+      });
+    for (const reading of [-1, 1.5, 2147483648])
+      expect((await setMileage(reading)).status).toBe(400);
+    for (const reading of [0, 82500, null]) {
+      const result = await setMileage(reading);
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject({
+        mileageKm: reading,
+        folio: '2',
+        status: 'in_progress',
+        isPaid: false,
+      });
+    }
 
     const listedBySystemFolio = await request<{
       totalItems: number;

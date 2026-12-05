@@ -133,12 +133,14 @@ export class OrderItemInputDto {
   unitCost?: number | null;
 }
 
-export class CreateOrderDto {
+export class OrderIntakeDto {
   @ApiPropertyOptional({
     example: 'ORD-EXCEL-2026-084',
     nullable: true,
     maxLength: 50,
-    description: 'Folio opcional utilizado en Excel u otro sistema externo',
+    type: String,
+    description:
+      'Folio externo. Al editar, omitir conserva el valor. null o texto en blanco lo borra.',
   })
   @Transform(optionalNormalizedString)
   @IsOptional()
@@ -146,6 +148,22 @@ export class CreateOrderDto {
   @Length(1, 50)
   externalFolio?: string | null;
 
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: 0,
+    maximum: 2147483647,
+    nullable: true,
+    example: 82400,
+    description: 'Kilometraje de entrada. Al editar, omitir conserva la lectura y null la borra.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  mileageKm?: number | null;
+}
+
+export class CreateOrderDto extends OrderIntakeDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   customerId!: string;
@@ -163,19 +181,7 @@ export class CreateOrderDto {
   items!: OrderItemInputDto[];
 }
 
-export class UpdateOrderDto {
-  @ApiPropertyOptional({
-    example: 'ORD-EXCEL-2026-084',
-    nullable: true,
-    maxLength: 50,
-    description: 'Enviar null o una cadena vacía para retirar el folio externo',
-  })
-  @Transform(optionalNormalizedString)
-  @IsOptional()
-  @IsString()
-  @Length(1, 50)
-  externalFolio?: string | null;
-
+export class UpdateOrderDto extends OrderIntakeDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -366,6 +372,8 @@ export class OrderSummaryResponseDto {
     description: 'Folio capturado desde Excel u otro sistema externo',
   })
   externalFolio!: string | null;
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 2147483647, nullable: true })
+  mileageKm!: number | null;
   @ApiProperty({ enum: OrderStatus }) status!: OrderStatus;
   @ApiProperty({ type: OrderCustomerResponseDto }) customer!: OrderCustomerResponseDto;
   @ApiProperty({ type: OrderVehicleResponseDto }) vehicle!: OrderVehicleResponseDto;

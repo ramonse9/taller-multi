@@ -4,6 +4,7 @@ import { IsEnum, IsString, IsUUID, Matches, NotContains, ValidateIf } from 'clas
 import {
   OrderCustomerResponseDto,
   OrderQueryDto,
+  OrderIntakeDto,
   OrderStatus,
   OrderVehicleResponseDto,
   PaginatedOrdersResponseDto,
@@ -15,7 +16,7 @@ export enum HistoryPaymentStatus {
   Paid = 'paid',
 }
 
-export class CreateHistoryOrderDto {
+export class CreateHistoryOrderDto extends OrderIntakeDto {
   @ApiProperty({ format: 'uuid', example: '4435b072-b994-47bb-9466-a24eff9c360f' })
   @IsUUID()
   customerId!: string;
@@ -75,6 +76,9 @@ export class HistoryOrderSummaryDto {
   @ApiProperty({ enum: ['simple'], example: 'simple' }) mode!: 'simple';
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ example: '27' }) folio!: string;
+  @ApiProperty({ type: String, nullable: true, maxLength: 50 }) externalFolio!: string | null;
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 2147483647, nullable: true })
+  mileageKm!: number | null;
   @ApiProperty({ type: OrderCustomerResponseDto }) customer!: OrderCustomerResponseDto;
   @ApiProperty({ type: OrderVehicleResponseDto }) vehicle!: OrderVehicleResponseDto;
   @ApiProperty({ example: 'Cambio de bomba de agua.' }) workPerformed!: string;
