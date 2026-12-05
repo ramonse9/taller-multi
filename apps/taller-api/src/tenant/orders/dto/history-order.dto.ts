@@ -110,6 +110,8 @@ export class PaginatedHistoryOrdersDto extends OmitType(PaginatedOrdersResponseD
 export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'id',
   'folio',
+  'externalFolio',
+  'mileageKm',
   'openedAt',
   'closedAt',
   'status',

@@ -16,10 +16,10 @@ function visitsFrom(schema: string, canReadMonetary: boolean): string {
     ? "CASE WHEN is_paid THEN 'paid' ELSE 'pending' END"
     : 'NULL::text';
   return `FROM (
-    SELECT id, folio, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
+    SELECT id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
            payment_status, 'simple' AS mode FROM ${schema}.history_orders
     UNION ALL
-    SELECT id, folio, customer_id, vehicle_id, opened_at, closed_at, status, NULL,
+    SELECT id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, NULL,
            ${monetaryPayment}, 'monetary' FROM ${schema}.orders
   ) o
   JOIN ${schema}.customers c ON c.id = o.customer_id
@@ -29,7 +29,9 @@ function visitsFrom(schema: string, canReadMonetary: boolean): string {
 }
 
 function serviceColumns(schema: string): string {
-  return `'service_history' AS view, o.id, o.mode, o.folio::text, o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.status,
+  return `'service_history' AS view, o.id, o.mode, o.folio::text,
+    o.external_folio AS "externalFolio", o.mileage_km AS "mileageKm",
+    o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.status,
     json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name) AS customer,
     json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
       'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,

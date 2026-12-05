@@ -138,6 +138,8 @@ El servidor asigna `id`, folio y fecha. El folio se entrega como texto y se comp
 
 En `GET /service-history` y `GET /history-orders`, usar `search` para placa, cliente, folio, serie, marca o modelo. Para coincidencia exacta usar `customerId` o `vehicleId`. También se puede filtrar por `status` y `paymentStatus`. La ficha por vehículo usa su ID y acepta `page` y `limit`. Los tres listados devuelven `items`, `page`, `limit`, `totalItems`, `totalPages` y `hasNextPage`, con la visita más reciente primero. La página inicial es 1 y el límite predeterminado es 20 (máximo 100).
 
+Los detalles y cada elemento de `items` del historial devuelven `folio` (texto), `externalFolio` (texto o `null`) y `mileageKm` (entero o `null`). La lectura corresponde a esa visita. Mostrar `0` como «0 km» y omitir la lectura cuando sea `null`.
+
 ### Ejemplos de respuesta
 
 Los ejemplos muestran los campos que usa el frontend para elegir la vista. Los detalles incluyen además las referencias, fechas y campos de trazabilidad documentados en Swagger.
@@ -149,6 +151,8 @@ Los ejemplos muestran los campos que usa el frontend para elegir la vista. Los d
   "id": "4435b072-b994-47bb-9466-a24eff9c360f",
   "mode": "simple",
   "folio": "1",
+  "externalFolio": null,
+  "mileageKm": 82400,
   "status": "in_progress",
   "workPerformed": "Se cambió la bomba de agua y se revisaron las mangueras",
   "paymentStatus": "paid"
@@ -162,6 +166,8 @@ Los ejemplos muestran los campos que usa el frontend para elegir la vista. Los d
   "id": "071a1750-2f85-4ee8-b2ec-09821ed1061f",
   "mode": "monetary",
   "folio": "2",
+  "externalFolio": "T-084",
+  "mileageKm": 89100,
   "status": "completed",
   "isPaid": true,
   "total": "200.00",
@@ -177,6 +183,8 @@ Los ejemplos muestran los campos que usa el frontend para elegir la vista. Los d
   "view": "service_history",
   "mode": "monetary",
   "folio": "2",
+  "externalFolio": "T-084",
+  "mileageKm": 89100,
   "openedAt": "2026-12-01T16:00:00.000Z",
   "closedAt": "2026-12-01T18:00:00.000Z",
   "customer": {"id":"b6a786d7-9af0-4a19-b5da-a3fd80eeeddd","type":"person","displayName":"Lucía"},

@@ -43,7 +43,7 @@ export class ServiceHistoryController {
   @ApiOperation({
     summary: 'Consultar la parte de servicio de una orden por ID',
     description:
-      'view=service_history identifica esta proyección. mode identifica la modalidad original. En Historial, las órdenes monetarias tienen paymentStatus=null y solo exponen descripciones de trabajo.',
+      'view=service_history identifica esta proyección. mode identifica la modalidad original. En Historial, las órdenes monetarias tienen paymentStatus=null y muestran el trabajo, los folios y el kilometraje de entrada sin importes.',
   })
   @ApiOkResponse({ type: VehicleServiceVisitDto })
   detail(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string) {

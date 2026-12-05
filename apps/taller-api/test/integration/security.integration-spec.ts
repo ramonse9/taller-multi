@@ -2865,6 +2865,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     );
     expect(swagger.components?.schemas?.VehicleServiceVisitDto).toMatchObject({
       properties: {
+        externalFolio: { type: 'string', nullable: true },
+        mileageKm: { type: 'integer', nullable: true },
         view: { enum: ['service_history'] },
         mode: { enum: ['simple', 'monetary'] },
         paymentStatus: { nullable: true },
@@ -3117,6 +3119,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         { n: 0 },
       ]);
     }
+    expect((await patch({ externalFolio: 'VIS-002', mileageKm: 0 })).status).toBe(200);
     const upgraded = await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
       token: platformToken,
       body: { planCode: 'essential', status: 'active' },
@@ -3124,10 +3127,20 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(upgraded.status).toBe(200);
     expect((await create(valid)).status).toBe(403);
     expect((await request<HistoryOrderDetailDto>('GET', path, { token })).body.mode).toBe('simple');
+    expect((await request('GET', nextPath, { token })).body).toMatchObject({
+      mode: 'simple',
+      folio: '2',
+      externalFolio: 'VIS-002',
+      mileageKm: 0,
+      workPerformed: 'x'.repeat(4000),
+      paymentStatus: 'deposit',
+    });
     const monetary = await request<OrderResponse>('POST', '/orders', {
       token,
       body: {
         ...ids,
+        externalFolio: 'VIS-003',
+        mileageKm: 82500,
         items: [{ description: 'Afinación', quantity: 1, unitPrice: 50, unitCost: 15 }],
       },
     });
@@ -3138,6 +3151,33 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       total: '50.00',
       isPaid: false,
     });
+    expect((await request('GET', '/orders/' + monetary.body.id, { token })).body).toMatchObject({
+      mode: 'monetary',
+      folio: '3',
+      externalFolio: 'VIS-003',
+      mileageKm: 82500,
+    });
+    for (const route of [
+      timeline,
+      '/service-history?search=ABC-712',
+      '/service-history?search=Luc%C3%ADa',
+      '/service-history?customerId=' + client.body.id,
+    ]) {
+      const response = await request<VehicleServiceHistoryDto>('GET', route, { token });
+      expect(response.status).toBe(200);
+      expect(
+        response.body.items.map(({ id, folio, externalFolio, mileageKm }) => ({
+          id,
+          folio,
+          externalFolio,
+          mileageKm,
+        })),
+      ).toEqual([
+        { id: monetary.body.id, folio: '3', externalFolio: 'VIS-003', mileageKm: 82500 },
+        { id: next.body.id, folio: '2', externalFolio: 'VIS-002', mileageKm: 0 },
+        { id: first.body.id, folio: '1', externalFolio: null, mileageKm: null },
+      ]);
+    }
     const paid = await request<OrderResponse>(
       'PATCH',
       `/orders/${monetary.body.id}/payment-status`,
@@ -3226,6 +3266,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       token,
       body: {
         ...ids,
+        externalFolio: 'T-084',
+        mileageKm: 89100,
         items: [{ description: 'Cambio de aceite', quantity: 2, unitPrice: 100, unitCost: 30 }],
       },
     });
@@ -3353,6 +3395,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       id: order.body.id,
       mode: 'monetary',
       folio: order.body.folio,
+      externalFolio: 'T-084',
+      mileageKm: 89100,
       openedAt: original.body.openedAt,
       closedAt: original.body.closedAt,
       status: 'completed',
