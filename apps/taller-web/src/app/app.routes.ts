@@ -112,6 +112,21 @@ export const routes: Routes = [
           import("./features/history/history.page").then((m) => m.HistoryPage),
       },
       {
+        path: "history/service/:id",
+        canActivate: [roleGuard, featureGuard, permissionGuard],
+        data: {
+          roles: ["company_admin", "admin", "user"],
+          feature: "history_orders",
+          serviceProjection: true,
+          alternateFeature: "service_orders",
+          permission: "orders.view",
+        },
+        loadComponent: () =>
+          import("./features/orders/history-order-detail.page").then(
+            (m) => m.HistoryOrderDetailPage,
+          ),
+      },
+      {
         path: "history/:id",
         canActivate: [roleGuard, featureGuard, permissionGuard],
         data: {

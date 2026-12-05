@@ -6,6 +6,7 @@ import {
   Order,
   OrderInput,
   HistoryOrder,
+  ServiceVisit,
   HistoryPaymentStatus,
   OrderListOptions,
   OrderNote,
@@ -19,6 +20,10 @@ export class OrdersService {
   private readonly url = `${environment.apiUrl}/orders`;
 
   private readonly historyUrl = environment.apiUrl + "/history-orders";
+
+  serviceVisit(id: string) {
+    return this.http.get<ServiceVisit>(environment.apiUrl + "/service-history/" + id);
+  }
 
   historyOrder(id: string) {
     return this.http.get<HistoryOrder>(this.historyUrl + "/" + id);

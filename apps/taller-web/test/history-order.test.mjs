@@ -70,7 +70,7 @@ const order = {
   status: "in_progress",
   paymentStatus: "pending",
 };
-function fixture(t, permissions, feature = "history_orders") {
+function fixture(t, permissions, feature = "history_orders", routeData = {}) {
   const navigation = [];
   const injector = createEnvironmentInjector(
     [
@@ -94,7 +94,7 @@ function fixture(t, permissions, feature = "history_orders") {
       {
         provide: ActivatedRoute,
         useValue: {
-          snapshot: { paramMap: convertToParamMap({}) },
+          snapshot: { paramMap: convertToParamMap({}), data: routeData },
           paramMap: of(convertToParamMap({ id: "visit" })),
         },
       },
@@ -239,4 +239,29 @@ test("el permiso de cobro permite corregir solo el pago de una orden terminada",
     paymentStatus: "deposit",
   }).flush({ ...order, status: "completed", paymentStatus: "deposit" });
   assert.equal(page.order().status, "completed");
+});
+
+test("una visita monetaria anterior usa únicamente la proyección de servicio", (t) => {
+  const f = fixture(
+    t,
+    ["orders.edit", "orders.change_status", "orders.manage_payment"],
+    "history_orders",
+    { serviceProjection: true },
+  );
+  const page = f.component(HistoryOrderDetailPage);
+  const visit = {
+    ...order,
+    view: "service_history",
+    mode: "monetary",
+    paymentStatus: null,
+    workPerformed: "Cambio de bomba\nRevisión de mangueras",
+  };
+  f.request("GET", "service-history/visit").flush(visit);
+  assert.deepEqual(page.order(), visit);
+  assert.equal(page.canEdit(), false);
+  assert.equal(page.canPay(), false);
+  assert.deepEqual(page.transitions(), []);
+  page.edit();
+  page.pay("paid");
+  page.changeStatus("completed");
 });

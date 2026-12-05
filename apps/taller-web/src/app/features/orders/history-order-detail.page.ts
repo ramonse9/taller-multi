@@ -14,17 +14,14 @@ import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   HistoryOrder,
+  ServiceVisit,
+  HISTORY_PAYMENT_NAMES,
   HistoryPaymentStatus,
   OrderStatus,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
 import { validHistoryWork } from "./history-work";
 
-const payments = {
-  pending: "Pendiente",
-  deposit: "Anticipo",
-  paid: "Pagado",
-} satisfies Record<HistoryPaymentStatus, string>;
 const statuses = {
   in_progress: "En proceso",
   completed: "Terminada",
@@ -41,27 +38,39 @@ export class HistoryOrderDetailPage {
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
-  readonly order = signal<HistoryOrder | null>(null);
+  readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
   readonly error = signal("");
   readonly saving = signal(false);
   readonly editing = signal(false);
   readonly draft = signal("");
   readonly validDraft = computed(() => validHistoryWork(this.draft()));
-  readonly payments = payments;
+  readonly payments = HISTORY_PAYMENT_NAMES;
   readonly statuses = statuses;
-  readonly paymentOptions = Object.keys(payments) as HistoryPaymentStatus[];
+  readonly paymentOptions = Object.keys(
+    HISTORY_PAYMENT_NAMES,
+  ) as HistoryPaymentStatus[];
+  private readonly simpleDetail = computed(() => {
+    const order = this.order();
+    return order?.mode === "simple" && !("view" in order);
+  });
   readonly canEdit = computed(
     () =>
+      this.simpleDetail() &&
       this.order()?.status === "in_progress" &&
       this.auth.hasPermission("orders.edit"),
   );
   readonly canPay = computed(
     () =>
-      this.auth.hasPermission("orders.manage_payment") ||
-      this.auth.hasPermission("orders.edit"),
+      this.simpleDetail() &&
+      (this.auth.hasPermission("orders.manage_payment") ||
+        this.auth.hasPermission("orders.edit")),
   );
   readonly transitions = computed(() => {
-    if (!this.auth.hasPermission("orders.change_status")) return [];
+    if (
+      !this.simpleDetail() ||
+      !this.auth.hasPermission("orders.change_status")
+    )
+      return [];
     const status = this.order()?.status;
     const options: OrderStatus[] =
       status === "in_progress"
@@ -82,7 +91,12 @@ export class HistoryOrderDetailPage {
           this.editing.set(false);
           this.saving.set(false);
           this.error.set("");
-          return this.orders.historyOrder(params.get("id")!).pipe(
+          const id = params.get("id")!;
+          const request: Observable<HistoryOrder | ServiceVisit> = this.route
+            .snapshot.data?.["serviceProjection"]
+            ? this.orders.serviceVisit(id)
+            : this.orders.historyOrder(id);
+          return request.pipe(
             catchError((err: unknown) => {
               this.error.set(
                 apiErrorMessage(err, "No pudimos consultar la orden."),
@@ -116,7 +130,10 @@ export class HistoryOrderDetailPage {
     if (order && this.transitions().includes(status))
       this.update(order, this.orders.changeHistoryStatus(order.id, status));
   }
-  private update(current: HistoryOrder, request: Observable<HistoryOrder>) {
+  private update(
+    current: HistoryOrder | ServiceVisit,
+    request: Observable<HistoryOrder>,
+  ) {
     if (this.saving() || current.mode !== "simple") return;
     this.saving.set(true);
     this.error.set("");

@@ -6,6 +6,7 @@
   >
     <label class="min-w-0 flex-1"
       >Cliente o placa<input
+        [value]="search()"
         #term
         type="search"
         maxlength="100"
@@ -28,26 +29,37 @@
       {{ visit.openedAt | date:'dd/MM/yyyy' }} · {{ visit.vehicle.brandName }}
       {{ visit.vehicle.modelName }} {{ visit.vehicle.licensePlate }}
     </p>
-    @if (visit.mode === 'simple') {
-      <a class="client-action" [routerLink]="['/history', visit.id]">Ver orden #{{ visit.folio }}</a>
+    <p class="line-clamp-2 [overflow-wrap:anywhere]">
+      {{ visit.workPerformed || 'Sin descripción registrada' }}
+    </p>
+    @if (visit.paymentStatus; as payment) {
+    <p>Pago: {{ payments[payment] }}</p>
     }
-    <p class="whitespace-pre-wrap break-words">{{ visit.workPerformed }}</p>
+    <a
+      class="client-action"
+      [routerLink]="visit.mode === 'simple' ? ['/history', visit.id] : ['/history/service', visit.id]"
+      queryParamsHandling="preserve"
+      >Ver orden #{{ visit.folio }}</a
+    >
   </article>
   } @empty {
-  <p>No se encontraron visitas.</p>
+  <p>
+    {{ !search() && filters().has('vehicleId') ? 'Este vehículo aún no tiene
+    visitas.' : 'No se encontraron visitas.' }}
+  </p>
   } @if (page() > 1 || result.hasNextPage) {
   <nav class="flex gap-3" aria-label="Páginas del historial">
     <button
       class="secondary-tw"
       [disabled]="page() === 1"
-      (click)="page.set(page()-1)"
+      (click)="changePage(page()-1)"
     >
       Anterior
     </button>
     <button
       class="secondary-tw"
       [disabled]="!result.hasNextPage"
-      (click)="page.set(page()+1)"
+      (click)="changePage(page()+1)"
     >
       Siguiente
     </button>

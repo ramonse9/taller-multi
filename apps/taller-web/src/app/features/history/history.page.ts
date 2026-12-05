@@ -1,28 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
-  signal,
 } from "@angular/core";
 import { httpResource } from "@angular/common/http";
 import { DatePipe } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { environment } from "../../../environments/environment";
-
-interface Visit {
-  mode: "simple" | "monetary";
-  id: string;
-  folio: string;
-  openedAt: string;
-  workPerformed: string;
-  customer: { displayName: string };
-  vehicle: {
-    brandName: string;
-    modelName: string;
-    licensePlate: string | null;
-  };
-}
+import { HISTORY_PAYMENT_NAMES, ServiceVisit } from "../orders/order.models";
 
 @Component({
   imports: [DatePipe, RouterLink],
@@ -31,27 +18,44 @@ interface Visit {
 })
 export class HistoryPage {
   private readonly route = inject(ActivatedRoute);
-  private readonly filters = toSignal(this.route.queryParamMap, {
+  private readonly router = inject(Router);
+  readonly filters = toSignal(this.route.queryParamMap, {
     initialValue: this.route.snapshot.queryParamMap,
   });
-  readonly search = signal("");
-  readonly page = signal(1);
-  readonly visits = httpResource<{ items: Visit[]; hasNextPage: boolean }>(
-    () => {
-      const params: Record<string, string> = {
-        search: this.search(),
-        page: String(this.page()),
-      };
-      for (const key of ["customerId", "vehicleId"]) {
-        const value = this.filters().get(key);
-        if (value) params[key] = value;
-      }
-      return { url: environment.apiUrl + "/service-history", params };
-    },
-  );
+  readonly search = computed(() => this.filters().get("search") ?? "");
+  readonly page = computed(() => {
+    const page = Number(this.filters().get("page"));
+    return Number.isSafeInteger(page) && page > 0 ? page : 1;
+  });
+  readonly payments = HISTORY_PAYMENT_NAMES;
+  readonly visits = httpResource<{
+    items: ServiceVisit[];
+    hasNextPage: boolean;
+  }>(() => {
+    const params: Record<string, string> = {
+      search: this.search(),
+      page: String(this.page()),
+    };
+    for (const key of ["customerId", "vehicleId"]) {
+      const value = this.filters().get(key);
+      if (value) params[key] = value;
+    }
+    return { url: environment.apiUrl + "/service-history", params };
+  });
+
+  changePage(page: number) {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParamsHandling: "merge",
+      queryParams: { page },
+    });
+  }
 
   find(text: string) {
-    this.page.set(1);
-    this.search.set(text.trim());
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParamsHandling: "merge",
+      queryParams: { search: text.trim() || null, page: null },
+    });
   }
 }

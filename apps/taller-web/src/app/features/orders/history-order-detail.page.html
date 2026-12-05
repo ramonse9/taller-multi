@@ -1,5 +1,7 @@
 <main class="mx-auto grid max-w-3xl gap-5 p-4 sm:p-8">
-  <a class="client-action" routerLink="/history">← Buscar historial</a>
+  <a class="client-action" routerLink="/history" queryParamsHandling="preserve"
+    >← Volver a resultados</a
+  >
   @if (error()) {
   <p role="alert">{{ error() }}</p>
   } @if (order(); as visit) {
@@ -17,7 +19,9 @@
   </header>
   <section class="form-card-tw grid gap-3 p-5">
     <h2 class="font-bold">Trabajo realizado</h2>
-    <p class="whitespace-pre-wrap break-words">{{ visit.workPerformed }}</p>
+    <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">
+      {{ visit.workPerformed }}
+    </p>
     @if (editing()) {
     <label for="edit-work">Corregir trabajo realizado</label>
     <textarea
@@ -56,9 +60,10 @@
     </button>
     }
   </section>
+  @if (visit.paymentStatus; as paymentStatus) {
   <section class="form-card-tw grid gap-3 p-5">
     <h2 class="font-bold">Estado de pago</h2>
-    <p>{{ payments[visit.paymentStatus] }}</p>
+    <p>{{ payments[paymentStatus] }}</p>
     @if (canPay()) {
     <div class="flex flex-wrap gap-2">
       @for (payment of paymentOptions; track payment) {
@@ -73,6 +78,7 @@
     </div>
     }
   </section>
+  }
   <section class="form-card-tw grid gap-3 p-5">
     <h2 class="font-bold">Estado operativo</h2>
     <p>{{ statuses[visit.status] }}</p>

@@ -32,7 +32,7 @@
         <span aria-hidden="true">✎</span><span class="ml-1 max-sm:hidden">Editar cliente</span>
       </button>
       } @if (auth.hasPermission('orders.view')) {
-      <a class="secondary-tw no-underline max-sm:hidden" [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'" [queryParams]="{ customerId: clientId }"
+      <a class="secondary-tw no-underline" routerLink="/history" [queryParams]="{ customerId: clientId }"
         >Historial de órdenes</a
       >
       }
@@ -90,6 +90,7 @@
       </div>
     </section>
 
+    @if (!auth.hasFeature('history_orders')) {
     <section
       class="mb-7 border p-5 sm:p-6"
       [class]="currentClient.fiscalReadiness.isReadyToInvoice
@@ -134,13 +135,14 @@
         }
       </div>
     </section>
+    }
     } @if (canViewVehicles()) {
     <div class="mb-5 flex items-end justify-between gap-5">
       <div>
         <p class="eyebrow">GARAGE DEL CLIENTE</p>
         <h2 class="m-0 font-[var(--display)] text-[1.8rem] font-semibold">Vehículos registrados</h2>
         <p class="mt-1 text-sm text-[#63717d] dark:text-[#afbed0]">
-          El historial se puede consultar cuando el vehículo tiene número de serie.
+          Selecciona «Ver visitas» en el vehículo que deseas consultar.
         </p>
       </div>
       <div class="text-right">
@@ -197,9 +199,9 @@
             @if (auth.hasPermission('orders.view')) {
             <a
               class="text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
-              [routerLink]="auth.hasFeature('history_orders') ? '/history' : '/orders'"
+              routerLink="/history"
               [queryParams]="{ customerId: clientId, vehicleId: vehicle.id }"
-              >Órdenes</a
+              >Ver visitas</a
             >
             } @if (vehicle.numeroSerie) {
             <button

@@ -19,7 +19,7 @@
       <button class="theme-toggle" type="button" (click)="theme.toggle()">
         {{ theme.isDark() ? '☀' : '◐' }}
       </button>
-      <a class="secondary-tw" routerLink="/history">Buscar historial</a>
+      <a class="secondary-tw" routerLink="/history" [queryParams]="{ search: search.value || null, customerId: customerId || null, vehicleId: vehicleId || null }">Buscar historial</a>
       @if (auth.hasPermission('orders.create') &&
       auth.hasPermission('clients.view') && auth.hasPermission('vehicles.view')
       && auth.hasPermission('vehicle_catalog.view')) {

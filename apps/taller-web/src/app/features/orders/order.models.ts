@@ -77,6 +77,21 @@ export interface HistoryOrder {
   status: OrderStatus;
 }
 
+export interface ServiceVisit extends Omit<
+  HistoryOrder,
+  "mode" | "paymentStatus"
+> {
+  view: "service_history";
+  mode: "simple" | "monetary";
+  paymentStatus: HistoryPaymentStatus | null;
+}
+
+export const HISTORY_PAYMENT_NAMES: Record<HistoryPaymentStatus, string> = {
+  pending: "Pendiente",
+  deposit: "Anticipo",
+  paid: "Pagado",
+};
+
 export interface OrderSummary {
   mode: "monetary";
   id: string;
