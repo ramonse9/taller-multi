@@ -5,7 +5,7 @@ import {
   inject,
 } from "@angular/core";
 import { httpResource } from "@angular/common/http";
-import { DatePipe } from "@angular/common";
+import { formatShortDate } from "../../core/dates/date-format";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { OrderListVehicleComponent } from "../orders/order-list-vehicle.component";
@@ -14,7 +14,7 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
 
 @Component({
   selector: "app-service-history-list",
-  imports: [DatePipe, RouterLink, OrderListVehicleComponent],
+  imports: [RouterLink, OrderListVehicleComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -29,6 +29,7 @@ export class HistoryPage {
     const page = Number(this.filters().get("page"));
     return Number.isSafeInteger(page) && page > 0 ? page : 1;
   });
+  readonly formatShortDate = formatShortDate;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly visits = httpResource<{

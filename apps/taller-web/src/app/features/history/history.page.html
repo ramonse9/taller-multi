@@ -22,17 +22,28 @@
     <thead class="sr-only bg-[#e1e9f1] font-[var(--mono)] text-xs uppercase dark:bg-[#22364d] lg:not-sr-only lg:table-header-group">
       <tr>
         <th class="p-4">Folios / fecha</th><th class="p-4">Cliente</th><th class="p-4">Vehículo</th>
-        <th class="p-4">Trabajo realizado</th><th class="p-4">Estado operativo</th><th class="p-4">Pago</th>
+        <th class="p-4">Trabajo realizado</th><th class="p-4">ESTATUS</th><th class="p-4">Pago</th>
       </tr>
     </thead>
     <tbody class="grid gap-3 lg:table-row-group">
       @for (visit of result.items; track visit.id) {
       <tr class="grid gap-3 border border-[#d5dce3] bg-white p-5 dark:border-[#38516d] dark:bg-[#19283b] lg:table-row">
         <td class="align-top lg:p-4">
-          <a class="client-action" [routerLink]="visit.mode === 'simple' ? ['/history', visit.id] : ['/history/service', visit.id]"
-             queryParamsHandling="preserve">Ver orden #{{ visit.folio }}</a>
-          @if (visit.externalFolio) { <span class="block break-all text-sm">Externo: {{ visit.externalFolio }}</span> }
-          <span class="block text-sm">{{ visit.openedAt | date:'dd/MM/yyyy' }}</span>
+          <span class="detail-label">FOLIO DEL SISTEMA</span>
+          <a
+            class="client-action font-[var(--mono)] text-base"
+            [routerLink]="visit.mode === 'simple' ? ['/history', visit.id] : ['/history/service', visit.id]"
+            [attr.aria-label]="'Ver orden #' + visit.folio"
+            queryParamsHandling="preserve"
+          >#{{ visit.folio }}</a>
+          @if (visit.externalFolio) {
+          <span class="mt-1 block break-all text-xs text-[#63717d] dark:text-[#afbed0]">
+            Externo: <strong class="text-[#805719] dark:text-[#ffd18a]">{{ visit.externalFolio }}</strong>
+          </span>
+          }
+          <time class="block text-xs text-[#63717d] dark:text-[#afbed0]" [attr.datetime]="visit.openedAt">
+            {{ formatShortDate(visit.openedAt) }}
+          </time>
         </td>
         <td class="align-top lg:p-4"><span class="detail-label lg:hidden">Cliente</span><strong class="block">{{ visit.customer.displayName }}</strong></td>
         <td class="align-top lg:p-4">
@@ -43,7 +54,7 @@
           <span class="detail-label lg:hidden">Trabajo realizado</span>
           <p class="line-clamp-2 [overflow-wrap:anywhere]">{{ visit.workPerformed || 'Sin descripción registrada' }}</p>
         </td>
-        <td class="align-top lg:p-4"><span class="detail-label lg:hidden">Estado operativo</span><span class="block">{{ statuses[visit.status] }}</span></td>
+        <td class="align-top lg:p-4"><span class="detail-label lg:hidden">ESTATUS</span><span class="block">{{ statuses[visit.status] }}</span></td>
         <td class="align-top lg:p-4"><span class="detail-label lg:hidden">Pago</span><span class="block">{{ visit.paymentStatus ? payments[visit.paymentStatus] : '—' }}</span></td>
       </tr>
       }
