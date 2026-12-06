@@ -65,7 +65,12 @@ export interface OrderStatusHistory {
 
 export type HistoryPaymentStatus = "pending" | "deposit" | "paid";
 
-export interface HistoryOrder {
+export interface OrderIntake {
+  externalFolio: string | null;
+  mileageKm: number | null;
+}
+
+export interface HistoryOrder extends OrderIntake {
   mode: "simple";
   id: string;
   folio: string;
@@ -92,11 +97,10 @@ export const HISTORY_PAYMENT_NAMES: Record<HistoryPaymentStatus, string> = {
   paid: "Pagado",
 };
 
-export interface OrderSummary {
+export interface OrderSummary extends OrderIntake {
   mode: "monetary";
   id: string;
   folio: string;
-  externalFolio: string | null;
   status: OrderStatus;
   customer: OrderCustomer;
   vehicle: OrderVehicle;
@@ -154,8 +158,7 @@ export interface OrderItemInput {
   unitCost?: number | null;
 }
 
-export interface OrderInput {
-  externalFolio?: string | null;
+export interface OrderInput extends Partial<OrderIntake> {
   customerId: string;
   vehicleId: string;
   items: OrderItemInput[];

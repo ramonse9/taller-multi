@@ -70,7 +70,13 @@ const order = {
   status: "in_progress",
   paymentStatus: "pending",
 };
-function fixture(t, permissions, feature = "history_orders", routeData = {}) {
+function fixture(
+  t,
+  permissions,
+  feature = "history_orders",
+  routeData = {},
+  orderId = null,
+) {
   const navigation = [];
   const injector = createEnvironmentInjector(
     [
@@ -94,14 +100,18 @@ function fixture(t, permissions, feature = "history_orders", routeData = {}) {
       {
         provide: ActivatedRoute,
         useValue: {
-          snapshot: { paramMap: convertToParamMap({}), data: routeData },
+          snapshot: {
+            paramMap: convertToParamMap(orderId ? { id: orderId } : {}),
+            data: routeData,
+          },
           paramMap: of(convertToParamMap({ id: "visit" })),
         },
       },
+      { provide: VehiclesService, useValue: { list: () => of([]) } },
       ...[
         ThemeService,
         ClientsService,
-        VehiclesService,
+
         VehicleCatalogService,
         ConceptCatalogService,
       ].map((provide) => ({ provide, useValue: {} })),
@@ -285,4 +295,100 @@ test("una visita monetaria anterior usa únicamente la proyección de servicio",
   page.edit();
   page.pay("paid");
   page.changeStatus("completed");
+});
+
+test("Historial valida el kilometraje y envía cero y el folio normalizado", (t) => {
+  const f = fixture(t, ["orders.create"]);
+  const page = f.component(OrderWizardPage);
+  page.orderForm.patchValue({ customerId: "c", vehicleId: "v" });
+  page.work.set("Afinación");
+  page.goTo(3);
+  for (const value of ["-1", "1.5", "2147483648", "abc"]) {
+    page.intake.controls.mileageKm.setValue(value);
+    page.saveHistory();
+    assert.equal(page.intake.invalid, true);
+    assert.equal(page.saving(), false);
+  }
+  page.intake.controls.mileageKm.setValue("2147483647");
+  assert.equal(page.intake.valid, true);
+  page.intake.patchValue({ mileageKm: "0", externalFolio: "  T   08 " });
+  page.saveHistory();
+  f.request("POST", "history-orders", {
+    customerId: "c",
+    vehicleId: "v",
+    workPerformed: "Afinación",
+    mileageKm: 0,
+    externalFolio: "T 08",
+  }).flush(order);
+});
+
+test("editar la entrada simple conserva los demás datos y permite borrarlos", (t) => {
+  const f = fixture(t, ["orders.edit"]);
+  const page = f.component(HistoryOrderDetailPage);
+  const original = { ...order, mileageKm: 0, externalFolio: "T-8" };
+  f.request("GET", "history-orders/visit").flush(original);
+  page.edit();
+  assert.equal(page.intake.controls.mileageKm.value, "0");
+  page.intake.controls.mileageKm.setValue("85000");
+  page.saveWork();
+  f.request("PATCH", "history-orders/visit", { mileageKm: 85000 }).flush({
+    ...original,
+    mileageKm: 85000,
+  });
+  page.edit();
+  page.intake.patchValue({ externalFolio: "", mileageKm: "" });
+  page.saveWork();
+  f.request("PATCH", "history-orders/visit", {
+    externalFolio: null,
+    mileageKm: null,
+  }).flush(order);
+});
+
+test("el asistente monetario conserva conceptos y precios al crear y editar la entrada", (t) => {
+  const f = fixture(t, ["orders.create"], "service_orders");
+  const page = f.component(OrderWizardPage);
+  page.orderForm.patchValue({ customerId: "c", vehicleId: "v" });
+  page.intake.patchValue({ externalFolio: "T-9", mileageKm: "82400" });
+  page.items
+    .at(0)
+    .patchValue({ description: "Afinación", quantity: 2, unitPrice: 150 });
+  const item = {
+    itemId: undefined,
+    productServiceId: null,
+    kind: "service",
+    description: "Afinación",
+    affectsOrderTotal: true,
+    quantity: 2,
+    unitPrice: 150,
+    unitCost: null,
+  };
+  page.saveOrder();
+  f.request("POST", "orders", {
+    customerId: "c",
+    vehicleId: "v",
+    items: [item],
+    externalFolio: "T-9",
+    mileageKm: 82400,
+  }).flush({ id: "o" });
+  const edit = fixture(t, ["orders.edit"], "service_orders", {}, "o");
+  const editor = edit.component(OrderWizardPage);
+  editor.hydrateOrder({
+    folio: "1",
+    externalFolio: "T-9",
+    mileageKm: 82400,
+    customer: { id: "c" },
+    vehicle: { id: "v" },
+    items: [{ ...item, id: "i", unitCost: null }],
+  });
+  assert.equal(editor.intake.controls.mileageKm.value, "82400");
+  editor.intake.controls.mileageKm.setValue("");
+  editor.saveOrder();
+  edit
+    .request("PATCH", "orders/o", {
+      customerId: "c",
+      vehicleId: "v",
+      items: [{ ...item, itemId: "i" }],
+      mileageKm: null,
+    })
+    .flush({ id: "o" });
 });

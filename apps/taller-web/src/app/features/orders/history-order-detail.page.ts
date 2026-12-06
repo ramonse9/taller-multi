@@ -20,6 +20,7 @@ import {
   OrderStatus,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
+import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
 const statuses = {
@@ -29,7 +30,7 @@ const statuses = {
 } satisfies Record<OrderStatus, string>;
 
 @Component({
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, OrderIntakeFieldsComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -41,6 +42,7 @@ export class HistoryOrderDetailPage {
   readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
   readonly error = signal("");
   readonly saving = signal(false);
+  readonly intake = new OrderIntakeForm();
   readonly editing = signal(false);
   readonly draft = signal("");
   readonly validDraft = computed(() => validHistoryWork(this.draft()));
@@ -112,13 +114,24 @@ export class HistoryOrderDetailPage {
 
   edit() {
     if (!this.canEdit()) return;
-    this.draft.set(this.order()!.workPerformed);
+    const order = this.order()!;
+    this.intake.load(order);
+    this.draft.set(order.workPerformed);
     this.editing.set(true);
   }
   saveWork() {
     const order = this.order();
-    if (order && this.canEdit() && this.validDraft())
-      this.update(order, this.orders.updateHistoryWork(order.id, this.draft()));
+    if (!order || !this.editing() || !this.canEdit() || !this.validDraft() || this.intake.invalid) return;
+    const changes = this.intake.changes();
+    const workPerformed = this.draft().trim();
+    if (workPerformed === order.workPerformed && !Object.keys(changes).length) {
+      this.editing.set(false);
+      return;
+    }
+    this.update(order, this.orders.updateHistoryOrder(order.id, {
+      ...changes,
+      ...(workPerformed !== order.workPerformed ? { workPerformed } : {}),
+    }));
   }
   pay(payment: HistoryPaymentStatus) {
     const order = this.order();

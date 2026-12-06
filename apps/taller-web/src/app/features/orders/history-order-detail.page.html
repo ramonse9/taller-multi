@@ -23,6 +23,7 @@
       {{ visit.workPerformed }}
     </p>
     @if (editing()) {
+    <fieldset [disabled]="saving()"><app-order-intake-fields [form]="intake" /></fieldset>
     <label for="edit-work">Corregir trabajo realizado</label>
     <textarea
       id="edit-work"
@@ -42,7 +43,7 @@
       <button
         class="primary"
         (click)="saveWork()"
-        [disabled]="!validDraft() || saving()"
+        [disabled]="!validDraft() || intake.invalid || saving()"
       >
         Guardar cambios
       </button>
@@ -56,7 +57,7 @@
     </div>
     } @else if (canEdit()) {
     <button class="secondary-tw" (click)="edit()" [disabled]="saving()">
-      Editar trabajo
+      Editar trabajo y datos de entrada
     </button>
     }
   </section>

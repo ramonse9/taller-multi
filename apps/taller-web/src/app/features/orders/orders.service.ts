@@ -5,6 +5,7 @@ import { environment } from "../../../environments/environment";
 import {
   Order,
   OrderInput,
+  OrderIntake,
   HistoryOrder,
   ServiceVisit,
   HistoryPaymentStatus,
@@ -33,18 +34,18 @@ export class OrdersService {
     customerId: string,
     vehicleId: string,
     workPerformed: string,
+    intake: Partial<OrderIntake>,
   ) {
     return this.http.post<HistoryOrder>(this.historyUrl, {
+      ...intake,
       customerId,
       vehicleId,
       workPerformed: workPerformed.trim(),
     });
   }
 
-  updateHistoryWork(id: string, workPerformed: string) {
-    return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, {
-      workPerformed: workPerformed.trim(),
-    });
+  updateHistoryOrder(id: string, changes: Partial<OrderIntake> & { workPerformed?: string }) {
+    return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, changes);
   }
 
   changeHistoryPayment(id: string, paymentStatus: HistoryPaymentStatus) {

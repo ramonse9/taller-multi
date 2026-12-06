@@ -416,6 +416,7 @@
     } @if (simple && !loading() && step() === 3) {
     <section class="form-card-tw grid gap-3 p-5 sm:p-7">
       <p class="eyebrow">PASO 3</p>
+      <app-order-intake-fields [form]="intake" />
       <label for="work" class="font-[var(--display)] text-3xl font-semibold">Trabajo realizado</label>
       <textarea
         #description id="work" class="field-control" rows="5" required
@@ -428,7 +429,7 @@
     </section>
     <div class="mt-6 flex justify-between gap-2">
       <button class="secondary-tw" type="button" (click)="goTo(2)" [disabled]="saving()">← Vehículo</button>
-      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || !validWork()">
+      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || intake.invalid || !validWork()">
         {{ saving() ? 'Guardando…' : 'Guardar orden' }}
       </button>
     </div>
@@ -451,40 +452,7 @@
           ＋ Agregar concepto libre
         </button>
       </div>
-      <div
-        class="mt-6 border border-[#b8cfe3] bg-[#f4f9fd] p-4 dark:border-[#456c8e] dark:bg-[#1c2d40]"
-        [formGroup]="orderForm"
-      >
-        <div class="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-          <div>
-            <label class="field-label" for="order-external-folio"
-              >FOLIO EXTERNO <span class="font-normal">(opcional)</span></label
-            >
-            <input
-              class="field-control mt-1"
-              id="order-external-folio"
-              formControlName="externalFolio"
-              maxlength="50"
-              placeholder="Ej. ORD-EXCEL-2026-084"
-              autocomplete="off"
-            />
-          </div>
-          <span
-            class="text-right font-[var(--mono)] text-xs text-[#63717d] dark:text-[#afbed0]"
-            >{{ orderForm.controls.externalFolio.value.length }}/50</span
-          >
-        </div>
-        <small class="mt-2 block text-[#45627a] dark:text-[#b9dcf5]"
-          >Úsalo para cotejar esta orden con Excel u otro sistema. El folio del
-          sistema se mantiene independiente.</small
-        >
-        @if (orderForm.controls.externalFolio.touched &&
-        orderForm.controls.externalFolio.invalid) {
-        <small class="field-error"
-          >El folio externo admite hasta 50 caracteres.</small
-        >
-        }
-      </div>
+      <app-order-intake-fields class="mt-6 block" [form]="intake" />
       @if (canUseItemCatalog()) {
       <section
         class="mt-6 border border-[#d9c6b8] bg-[#fffaf5] p-4 dark:border-[#664431] dark:bg-[#2b211b]"
@@ -814,7 +782,7 @@
         <div class="bg-[#fffaf0] p-5 dark:bg-[#302a20]">
           <span class="detail-label">FOLIO EXTERNO</span>
           <strong class="mt-1 block break-words font-[var(--mono)] text-lg"
-            >{{ orderForm.controls.externalFolio.value.trim() || 'No capturado'
+            >{{ intake.controls.externalFolio.value.trim() || 'No capturado'
             }}</strong
           >
         </div>

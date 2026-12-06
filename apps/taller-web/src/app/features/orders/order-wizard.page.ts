@@ -42,12 +42,13 @@ import { VehicleCatalogService } from "../vehicle-catalog/vehicle-catalog.servic
 import { CreateVehicleInput, Vehicle } from "../vehicles/vehicle.models";
 import { VehiclesService } from "../vehicles/vehicles.service";
 import { Order, OrderInput, OrderItemKind } from "./order.models";
+import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 import { OrdersService } from "./orders.service";
 
 @Component({
   selector: "app-order-wizard-page",
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent],
   templateUrl: "./order-wizard.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -137,11 +138,9 @@ export class OrderWizardPage implements OnInit {
     );
   }
 
+  readonly intake = new OrderIntakeForm();
   readonly orderForm = new FormGroup({
-    externalFolio: new FormControl("", {
-      nonNullable: true,
-      validators: [Validators.maxLength(50)],
-    }),
+    intake: this.intake,
     customerId: new FormControl("", {
       nonNullable: true,
       validators: [Validators.required],
@@ -304,7 +303,7 @@ export class OrderWizardPage implements OnInit {
     if (this.simple && step > 3) return;
     if (step > 1 && !this.orderForm.controls.customerId.value) return;
     if (step > 2 && !this.orderForm.controls.vehicleId.value) return;
-    if (step > 3 && this.items.invalid) {
+    if (step > 3 && (this.items.invalid || this.intake.invalid)) {
       this.items.markAllAsTouched();
       return;
     }
@@ -697,6 +696,7 @@ export class OrderWizardPage implements OnInit {
       this.step() !== 3 ||
       !customerId.value ||
       !vehicleId.value ||
+      this.intake.invalid ||
       !this.validWork() ||
       this.saving()
     )
@@ -704,7 +704,7 @@ export class OrderWizardPage implements OnInit {
     this.error.set("");
     this.saving.set(true);
     this.orders
-      .createHistoryOrder(customerId.value, vehicleId.value, this.work())
+      .createHistoryOrder(customerId.value, vehicleId.value, this.work(), this.intake.changes())
       .pipe(
         finalize(() => this.saving.set(false)),
         takeUntilDestroyed(this.destroyRef),
@@ -728,7 +728,7 @@ export class OrderWizardPage implements OnInit {
     }
     const raw = this.orderForm.getRawValue();
     const input: OrderInput = {
-      externalFolio: raw.externalFolio.trim().replace(/\s+/g, " ") || null,
+      ...this.intake.changes(),
       customerId: raw.customerId,
       vehicleId: raw.vehicleId,
       items: raw.items.map((item) => {
@@ -867,7 +867,7 @@ export class OrderWizardPage implements OnInit {
 
   private hydrateOrder(order: Order): void {
     this.systemFolio.set(order.folio);
-    this.orderForm.controls.externalFolio.setValue(order.externalFolio ?? "");
+    this.intake.load(order);
     this.selectedClientSummary.set({
       id: order.customer.id,
       displayName: order.customer.displayName,
