@@ -21,15 +21,23 @@
               #{{ order()?.folio || '—' }}
             </h1>
           </div>
+          @if (order()?.externalFolio; as externalFolio) {
           <div
             class="max-w-full border-l-4 border-[#d38a2e] bg-[#fff0cf] px-4 py-2 dark:border-[#e6ad5d] dark:bg-[#42351f]"
           >
             <span class="detail-label">FOLIO EXTERNO</span>
             <strong
               class="block break-all font-[var(--mono)] text-lg text-[#805719] dark:text-[#ffd18a]"
-              >{{ order()?.externalFolio || 'No capturado' }}</strong
+              >{{ externalFolio }}</strong
             >
           </div>
+          }
+          @if (order(); as currentOrder) { @if (currentOrder.mileageKm != null) {
+          <div>
+            <span class="detail-label">KILOMETRAJE DE ENTRADA</span>
+            <strong class="block font-[var(--mono)] text-lg">{{ currentOrder.mileageKm }} km</strong>
+          </div>
+          } }
         </div>
       </div>
       <div class="flex items-center gap-2">

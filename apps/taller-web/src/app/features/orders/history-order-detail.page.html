@@ -7,6 +7,12 @@
   } @if (order(); as visit) {
   <header>
     <h1 class="text-3xl font-bold">Orden #{{ visit.folio }}</h1>
+    @if (visit.externalFolio) {
+    <p class="break-words">Folio externo · {{ visit.externalFolio }}</p>
+    }
+    @if (visit.mileageKm != null) {
+    <p>Kilometraje de entrada · {{ visit.mileageKm }} km</p>
+    }
     <p>
       {{ visit.openedAt | date:'dd/MM/yyyy HH:mm' }} · {{
       visit.customer.displayName }}
