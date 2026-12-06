@@ -4,9 +4,28 @@
   <a class="client-action" routerLink=".">Ver todas las órdenes</a>
 </div>
 }
-<form class="mb-6 flex items-end gap-2" (submit)="$event.preventDefault(); find(term.value)">
+<form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem_auto]"
+  (submit)="$event.preventDefault(); find(term.value, statusSelect.value, paymentSelect.value)">
   <label class="min-w-0 flex-1">Cliente o placa
     <input class="field-control" [value]="search()" #term type="search" maxlength="100" placeholder="Buscar por cliente o placa" />
+  </label>
+  <label>Estatus
+    <select class="field-control" #statusSelect [value]="status()"
+      (change)="find(term.value, statusSelect.value, paymentSelect.value)">
+      <option value="">Todos los estatus</option>
+      <option value="in_progress">En proceso</option>
+      <option value="completed">Terminada</option>
+      <option value="cancelled">Cancelada</option>
+    </select>
+  </label>
+  <label>Pago
+    <select class="field-control" #paymentSelect [value]="paymentStatus()"
+      (change)="find(term.value, statusSelect.value, paymentSelect.value)">
+      <option value="">Todos los pagos</option>
+      <option value="paid">Pagadas</option>
+      <option value="deposit">Anticipo</option>
+      <option value="pending">Pendiente</option>
+    </select>
   </label>
   <button class="primary">Buscar</button>
 </form>
@@ -80,7 +99,7 @@
   </table>
 </div>
 } @else {
-<p class="border p-8 text-center">{{ !search() && filters().get('vehicleId') ? 'Este vehículo aún no tiene visitas.' : 'No hay órdenes que coincidan con la búsqueda.' }}</p>
+<p class="border p-8 text-center">{{ !search() && !status() && !paymentStatus() && filters().get('vehicleId') ? 'Este vehículo aún no tiene visitas.' : 'No hay órdenes que coincidan con la búsqueda.' }}</p>
 }
 @if (page() > 1 || result.hasNextPage) {
 <nav class="mt-4 flex gap-3" aria-label="Páginas de órdenes">

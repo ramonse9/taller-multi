@@ -32,6 +32,14 @@ export class HistoryPage {
   readonly formatShortDate = formatShortDate;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly payments = HISTORY_PAYMENT_NAMES;
+  readonly status = computed(() => {
+    const value = this.filters().get("status");
+    return value && Object.hasOwn(this.statuses, value) ? value : "";
+  });
+  readonly paymentStatus = computed(() => {
+    const value = this.filters().get("paymentStatus");
+    return value && Object.hasOwn(this.payments, value) ? value : "";
+  });
   readonly visits = httpResource<{
     items: ServiceVisit[];
     hasNextPage: boolean;
@@ -40,6 +48,8 @@ export class HistoryPage {
       search: this.search(),
       page: String(this.page()),
     };
+    if (this.status()) params["status"] = this.status();
+    if (this.paymentStatus()) params["paymentStatus"] = this.paymentStatus();
     for (const key of ["customerId", "vehicleId"]) {
       const value = this.filters().get(key);
       if (value) params[key] = value;
@@ -55,11 +65,16 @@ export class HistoryPage {
     });
   }
 
-  find(text: string) {
+  find(text: string, status: string, paymentStatus: string) {
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParamsHandling: "merge",
-      queryParams: { search: text.trim() || null, page: null },
+      queryParams: {
+        search: text.trim() || null,
+        status: status || null,
+        paymentStatus: paymentStatus || null,
+        page: null,
+      },
     });
   }
 }

@@ -6,7 +6,7 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { DatePipe } from "@angular/common";
+import { formatShortDate } from "../../core/dates/date-format";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { catchError, EMPTY, Observable, switchMap } from "rxjs";
@@ -16,6 +16,7 @@ import {
   HistoryOrder,
   ServiceVisit,
   HISTORY_PAYMENT_NAMES,
+  ORDER_STATUS_NAMES,
   HistoryPaymentStatus,
   OrderStatus,
 } from "./order.models";
@@ -23,14 +24,8 @@ import { OrdersService } from "./orders.service";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
-const statuses = {
-  in_progress: "En proceso",
-  completed: "Terminada",
-  cancelled: "Cancelada",
-} satisfies Record<OrderStatus, string>;
-
 @Component({
-  imports: [DatePipe, RouterLink, OrderIntakeFieldsComponent],
+  imports: [RouterLink, OrderIntakeFieldsComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -48,7 +43,8 @@ export class HistoryOrderDetailPage {
   readonly validDraft = computed(() => validHistoryWork(this.draft()));
   readonly resultsPath = this.auth.hasFeature("history_orders") ? "/orders" : "/history";
   readonly payments = HISTORY_PAYMENT_NAMES;
-  readonly statuses = statuses;
+  readonly statuses = ORDER_STATUS_NAMES;
+  readonly formatShortDate = formatShortDate;
   readonly paymentOptions = Object.keys(
     HISTORY_PAYMENT_NAMES,
   ) as HistoryPaymentStatus[];

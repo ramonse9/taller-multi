@@ -1,33 +1,85 @@
-<main class="mx-auto grid max-w-3xl gap-5 p-4 sm:p-8">
-  <a class="client-action" [routerLink]="resultsPath" queryParamsHandling="preserve"
-    >← Volver a resultados</a
-  >
+<main class="mx-auto grid max-w-5xl gap-4 px-4 py-6 sm:px-8 sm:py-8">
+  <a class="client-action w-fit" [routerLink]="resultsPath" queryParamsHandling="preserve">← Volver a resultados</a>
   @if (error()) {
-  <p role="alert">{{ error() }}</p>
-  } @if (order(); as visit) {
-  <header>
-    <h1 class="text-3xl font-bold">Orden #{{ visit.folio }}</h1>
-    @if (visit.externalFolio) {
-    <p class="break-words">Folio externo · {{ visit.externalFolio }}</p>
-    }
-    @if (visit.mileageKm != null) {
-    <p>Kilometraje de entrada · {{ visit.mileageKm }} km</p>
-    }
-    <p>
-      {{ visit.openedAt | date:'dd/MM/yyyy HH:mm' }} · {{
-      visit.customer.displayName }}
-    </p>
-    <p>
-      {{ visit.vehicle.brandName }} {{ visit.vehicle.modelName }} · {{
-      visit.vehicle.year }} · {{ visit.vehicle.licensePlate ||
-      visit.vehicle.numeroSerie }}
-    </p>
+  <p class="form-error" role="alert">{{ error() }}</p>
+  }
+  @if (order(); as visit) {
+  <header class="border-b border-[#d5dce3] pb-5 dark:border-[#38516d]">
+    <h1 class="font-[var(--display)] text-4xl font-semibold tracking-tight sm:text-5xl">Orden #{{ visit.folio }}</h1>
+    <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      @if (visit.externalFolio) {
+      <span class="break-all">Folio externo: <strong>{{ visit.externalFolio }}</strong></span>
+      }
+      <time [attr.datetime]="visit.openedAt">{{ formatShortDate(visit.openedAt) }}</time>
+    </div>
   </header>
-  <section class="form-card-tw grid gap-3 p-5">
-    <h2 class="font-bold">Trabajo realizado</h2>
-    <p class="whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {{ visit.workPerformed }}
-    </p>
+
+  <section aria-label="Cliente y vehículo" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+    <dl class="min-w-0">
+      <dt class="detail-label">Cliente</dt>
+      <dd class="mt-1 break-words text-xl font-semibold">{{ visit.customer.displayName }}</dd>
+    </dl>
+    <dl class="grid min-w-0 content-start gap-2">
+      <div>
+        <dt class="detail-label">Vehículo</dt>
+        <dd class="mt-1 break-words text-xl font-semibold">{{ visit.vehicle.brandName }} {{ visit.vehicle.modelName }}</dd>
+      </div>
+      <div class="text-sm">
+        <dt class="inline font-semibold">Placa: </dt>
+        <dd class="inline">{{ visit.vehicle.licensePlate || 'Sin placa' }}</dd>
+        @if (!visit.vehicle.licensePlate && visit.vehicle.numeroSerie) {
+        <dt class="inline font-semibold"> · Serie: </dt><dd class="inline">{{ visit.vehicle.numeroSerie }}</dd>
+        }
+      </div>
+      <div class="text-sm">
+        <dt class="sr-only">Año y color</dt><dd>{{ visit.vehicle.year }} · {{ visit.vehicle.color }}</dd>
+      </div>
+      <div>
+        <dt class="detail-label">Kilometraje de entrada</dt>
+        <dd class="mt-1">
+          @if (visit.mileageKm != null) { <strong>{{ visit.mileageKm }} km</strong> }
+          @else { <em>KM no especificados</em> }
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section aria-label="Seguimiento" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+    <div>
+      <h2 class="detail-label">Estatus</h2>
+      <p class="mt-1 font-semibold">{{ statuses[visit.status] }}</p>
+      @if (transitions().length) {
+      <div class="mt-2 flex flex-wrap gap-2">
+        @for (status of transitions(); track status) {
+        <button class="secondary-tw" [disabled]="saving() || editing()" (click)="changeStatus(status)">
+          {{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ? 'Terminar orden' : 'Cancelar orden' }}
+        </button>
+        }
+      </div>
+      }
+    </div>
+    <div>
+      <h2 class="detail-label">Pago</h2>
+      <p class="mt-1 font-semibold">{{ visit.paymentStatus ? payments[visit.paymentStatus] : '—' }}</p>
+      @if (visit.paymentStatus && canPay()) {
+      <div class="mt-2 flex flex-wrap gap-2">
+        @for (payment of paymentOptions; track payment) {
+        <button class="secondary-tw" [disabled]="payment === visit.paymentStatus || saving() || editing()" (click)="pay(payment)">
+          {{ payments[payment] }}
+        </button>
+        }
+      </div>
+      }
+    </div>
+  </section>
+
+  <section class="form-card-tw grid min-w-0 gap-4 p-5 sm:p-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="font-[var(--display)] text-2xl font-semibold">Trabajo realizado</h2>
+      @if (!editing() && canEdit()) {
+      <button class="secondary-tw" (click)="edit()" [disabled]="saving()">Editar trabajo y datos de entrada</button>
+      }
+    </div>
     @if (editing()) {
     <fieldset [disabled]="saving()"><app-order-intake-fields [form]="intake" /></fieldset>
     <label for="edit-work">Corregir trabajo realizado</label>
@@ -61,46 +113,9 @@
         Descartar cambios
       </button>
     </div>
-    } @else if (canEdit()) {
-    <button class="secondary-tw" (click)="edit()" [disabled]="saving()">
-      Editar trabajo y datos de entrada
-    </button>
+    } @else {
+    <p class="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{{ visit.workPerformed }}</p>
     }
-  </section>
-  @if (visit.paymentStatus; as paymentStatus) {
-  <section class="form-card-tw grid gap-3 p-5">
-    <h2 class="font-bold">Estado de pago</h2>
-    <p>{{ payments[paymentStatus] }}</p>
-    @if (canPay()) {
-    <div class="flex flex-wrap gap-2">
-      @for (payment of paymentOptions; track payment) {
-      <button
-        class="secondary-tw"
-        [disabled]="payment === visit.paymentStatus || saving() || editing()"
-        (click)="pay(payment)"
-      >
-        {{ payments[payment] }}
-      </button>
-      }
-    </div>
-    }
-  </section>
-  }
-  <section class="form-card-tw grid gap-3 p-5">
-    <h2 class="font-bold">Estado operativo</h2>
-    <p>{{ statuses[visit.status] }}</p>
-    <div class="flex flex-wrap gap-2">
-      @for (status of transitions(); track status) {
-      <button
-        class="secondary-tw"
-        [disabled]="saving() || editing()"
-        (click)="changeStatus(status)"
-      >
-        {{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ?
-        'Terminar orden' : 'Cancelar orden' }}
-      </button>
-      }
-    </div>
   </section>
   } @else if (!error()) {
   <p role="status">Cargando orden…</p>
