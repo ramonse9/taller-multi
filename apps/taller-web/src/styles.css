@@ -856,6 +856,31 @@ textarea {
   }
 }
 
+@utility order-payment-pending {
+  background-color: #ffe3ab;
+  color: #805719;
+}
+
+@utility order-payment-paid {
+  background-color: #cfe3fb;
+  color: #285f8a;
+
+  .dark & {
+    background-color: #233f58;
+    color: #b9dcf5;
+  }
+}
+
+@utility order-payment-deposit {
+  background-color: #dbeafe;
+  color: #1e40af;
+
+  .dark & {
+    background-color: #172554;
+    color: #bfdbfe;
+  }
+}
+
 @utility client-th {
   padding: 1rem 1.2rem;
   color: #63717d;

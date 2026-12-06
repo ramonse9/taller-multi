@@ -54,8 +54,26 @@
           <span class="detail-label lg:hidden">Trabajo realizado</span>
           <p class="line-clamp-2 [overflow-wrap:anywhere]">{{ visit.workPerformed || 'Sin descripción registrada' }}</p>
         </td>
-        <td class="align-top lg:p-4"><span class="detail-label lg:hidden">ESTATUS</span><span class="block">{{ statuses[visit.status] }}</span></td>
-        <td class="align-top lg:p-4"><span class="detail-label lg:hidden">Pago</span><span class="block">{{ visit.paymentStatus ? payments[visit.paymentStatus] : '—' }}</span></td>
+        <td class="align-top lg:p-4">
+          <span class="detail-label lg:hidden">ESTATUS</span>
+          <span class="order-status"
+            [class.order-status-in-progress]="visit.status === 'in_progress'"
+            [class.order-status-completed]="visit.status === 'completed'"
+            [class.order-status-cancelled]="visit.status === 'cancelled'"
+          >{{ statuses[visit.status] }}</span>
+        </td>
+        <td class="align-top lg:p-4">
+          <span class="detail-label lg:hidden">Pago</span>
+          @if (visit.paymentStatus; as payment) {
+          <span class="inline-block px-2 py-1 text-xs font-bold"
+            [class.order-payment-pending]="payment === 'pending'"
+            [class.order-payment-deposit]="payment === 'deposit'"
+            [class.order-payment-paid]="payment === 'paid'"
+          >{{ payments[payment] }}</span>
+          } @else {
+          <span>—</span>
+          }
+        </td>
       </tr>
       }
     </tbody>
