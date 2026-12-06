@@ -1,5 +1,5 @@
 <main class="mx-auto grid max-w-3xl gap-5 p-4 sm:p-8">
-  <a class="client-action" routerLink="/history" queryParamsHandling="preserve"
+  <a class="client-action" [routerLink]="resultsPath" queryParamsHandling="preserve"
     >← Volver a resultados</a
   >
   @if (error()) {

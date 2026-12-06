@@ -46,6 +46,7 @@ export class HistoryOrderDetailPage {
   readonly editing = signal(false);
   readonly draft = signal("");
   readonly validDraft = computed(() => validHistoryWork(this.draft()));
+  readonly resultsPath = this.auth.hasFeature("history_orders") ? "/orders" : "/history";
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly statuses = statuses;
   readonly paymentOptions = Object.keys(

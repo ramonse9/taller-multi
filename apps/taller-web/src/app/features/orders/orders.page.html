@@ -5,25 +5,27 @@
     class="flex flex-wrap items-end justify-between gap-5 border-b border-[#d5dce3] px-[clamp(1.25rem,5vw,5rem)] py-9 max-sm:items-start max-sm:py-6 dark:border-[#38516d]"
   >
     <div>
-      <p class="eyebrow">OPERACIÓN / PAQUETE ESENCIAL</p>
+      <p class="eyebrow">{{ historyPlan ? 'OPERACIÓN / HISTORIAL' : 'OPERACIÓN' }}</p>
       <h1
         class="m-0 font-[var(--display)] text-[clamp(2.25rem,10vw,4.5rem)] font-semibold leading-[.9] tracking-[-.05em]"
       >
-        Órdenes
+        {{ serviceHistory && !historyPlan ? 'Buscar historial' : 'Órdenes' }}
       </h1>
       <p class="mt-3 text-sm text-[#63717d] dark:text-[#afbed0]">
-        Historial de servicios, conceptos libres y seguimiento del trabajo.
+        {{ serviceHistory ? 'Consulta el trabajo realizado por cliente o placa.' : 'Historial de servicios, conceptos libres y seguimiento del trabajo.' }}
       </p>
     </div>
     <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
       <button class="theme-toggle" type="button" (click)="theme.toggle()">
         {{ theme.isDark() ? '☀' : '◐' }}
       </button>
+      @if (!serviceHistory) {
       <a class="secondary-tw" routerLink="/history" [queryParams]="{ search: search.value || null, customerId: customerId || null, vehicleId: vehicleId || null }">Buscar historial</a>
+      }
       @if (auth.hasPermission('orders.create') &&
       auth.hasPermission('clients.view') && auth.hasPermission('vehicles.view')
-      && auth.hasPermission('vehicle_catalog.view')) {
-      <a class="primary no-underline max-sm:px-3" routerLink="/orders/new"
+      && (historyPlan || auth.hasPermission('vehicle_catalog.view'))) {
+      <a class="primary no-underline max-sm:px-3" [routerLink]="historyPlan ? '/history/new' : '/orders/new'"
         >＋ Nueva orden</a
       >
       }
@@ -31,6 +33,9 @@
   </header>
 
   <section class="px-[clamp(1.25rem,5vw,5rem)] pb-16 pt-8">
+    @if (serviceHistory) {
+    <app-service-history-list />
+    } @else {
     @if (customerId || vehicleId) {
     <div
       class="mb-5 flex flex-wrap items-center justify-between gap-3 border border-[#d9c6b8] bg-[#fff4eb] px-4 py-3 text-sm dark:border-[#664431] dark:bg-[#35271f]"
@@ -431,5 +436,6 @@
         </button>
       </div>
     </footer>
+    }
   </section>
 </main>

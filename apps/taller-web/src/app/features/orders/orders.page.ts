@@ -23,6 +23,7 @@ import {
   PaginatedOrders,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
+import { HistoryPage } from "../history/history.page";
 import { OrderBillingAction, orderBillingAction } from "./order-billing-ui";
 
 const orderStatusFromQuery = (value: string | null): OrderStatus | "" =>
@@ -40,7 +41,7 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
 
 @Component({
   selector: "app-orders-page",
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, HistoryPage],
   templateUrl: "./orders.page.html",
   host: {
     class: "block min-h-screen",
@@ -54,6 +55,8 @@ export class OrdersPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
+  readonly historyPlan = this.auth.hasFeature("history_orders");
+  readonly serviceHistory = this.historyPlan || this.route.snapshot.routeConfig?.path === "history";
   readonly formatShortDate = formatShortDate;
 
   readonly customerId =
@@ -88,6 +91,7 @@ export class OrdersPage implements OnInit {
   });
 
   ngOnInit(): void {
+    if (this.serviceHistory) return;
     this.search.valueChanges
       .pipe(
         debounceTime(300),

@@ -109,7 +109,7 @@ export const routes: Routes = [
           permission: "orders.view",
         },
         loadComponent: () =>
-          import("./features/history/history.page").then((m) => m.HistoryPage),
+          import("./features/orders/orders.page").then((m) => m.OrdersPage),
       },
       {
         path: "history/service/:id",
@@ -196,6 +196,7 @@ export const routes: Routes = [
         data: {
           roles: ["company_admin", "admin", "user"],
           feature: "service_orders",
+          alternateFeature: "history_orders",
           permission: "orders.view",
         },
         loadComponent: () =>

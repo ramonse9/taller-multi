@@ -9,9 +9,10 @@ import { DatePipe } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { environment } from "../../../environments/environment";
-import { HISTORY_PAYMENT_NAMES, ServiceVisit } from "../orders/order.models";
+import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orders/order.models";
 
 @Component({
+  selector: "app-service-history-list",
   imports: [DatePipe, RouterLink],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,6 +28,7 @@ export class HistoryPage {
     const page = Number(this.filters().get("page"));
     return Number.isSafeInteger(page) && page > 0 ? page : 1;
   });
+  readonly statuses = ORDER_STATUS_NAMES;
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly visits = httpResource<{
     items: ServiceVisit[];

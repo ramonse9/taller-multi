@@ -84,9 +84,9 @@ export const TENANT_NAVIGATION: readonly TenantNavigationItem[] = [
     feature: "service_orders",
   },
   {
-    label: "Historial",
+    label: "Órdenes",
     description: "Busca trabajos por cliente o placa.",
-    link: "/history",
+    link: "/orders",
     icon: "orders",
     homeGroup: "main",
     feature: "history_orders",
@@ -222,7 +222,7 @@ export const TENANT_HOME_ACTIONS: readonly TenantHomeAction[] = [
   {
     label: "Buscar historial",
     description: "Consulta trabajos por cliente o placa.",
-    link: "/history",
+    link: "/orders",
     icon: "vehicles",
     tone: "blue",
     feature: "history_orders",
@@ -293,7 +293,7 @@ export function tenantSectionForUrl(
   url: string,
   items: readonly TenantNavigationItem[],
 ): TenantNavigationItem | null {
-  const path = url.split(/[?#]/, 1)[0]?.replace(/\/+$/, "") || "/";
+  const path = url.replace(/^\/history(?=[/?#]|$)/, "/orders").split(/[?#]/, 1)[0]?.replace(/\/+$/, "") || "/";
   return (
     items
       .filter(

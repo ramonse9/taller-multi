@@ -527,7 +527,7 @@ test("Historial ofrece al administrador solo las acciones y módulos contratados
   const admin = { ...historyContext, role: "company_admin", permissions: [] };
   assert.deepEqual(visibleActions(admin), ["Nueva orden", "Buscar historial"]);
   assert.deepEqual(visibleModules(admin), [
-    "Historial",
+    "Órdenes",
     "Clientes",
     "Marcas y modelos",
     "Usuarios",
@@ -547,10 +547,10 @@ test("el usuario de consulta puede buscar sin permisos de creación ni acceso fi
     ],
   };
   assert.deepEqual(visibleActions(viewer), ["Buscar historial"]);
-  assert.deepEqual(visibleModules(viewer), ["Historial", "Seguridad"]);
+  assert.deepEqual(visibleModules(viewer), ["Órdenes", "Seguridad"]);
   assert.equal(
     tenantSectionForUrl("/history/new", TENANT_NAVIGATION)?.label,
-    "Historial",
+    "Órdenes",
   );
 });
 
