@@ -8,12 +8,13 @@ import { httpResource } from "@angular/common/http";
 import { DatePipe } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
+import { OrderListVehicleComponent } from "../orders/order-list-vehicle.component";
 import { environment } from "../../../environments/environment";
 import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orders/order.models";
 
 @Component({
   selector: "app-service-history-list",
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, OrderListVehicleComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -392,3 +392,21 @@ test("el asistente monetario conserva conceptos y precios al crear y editar la e
     })
     .flush({ id: "o" });
 });
+
+test("el kilometraje de cada fila solo usa cursiva cuando falta la lectura", async () => {
+  const { OrderListVehicleComponent } = await import(
+    "../src/app/features/orders/order-list-vehicle.component.ts"
+  );
+  const cell = new OrderListVehicleComponent();
+  const vehicle = { year: 2020, color: "Gris" };
+  for (const [order, label, italic] of [
+    [{ vehicle, mileageKm: 82400 }, "82400 km", false],
+    [{ vehicle, mileageKm: 0 }, "0 km", false],
+    [{ vehicle, mileageKm: null }, "KM no especificados", true],
+    [{ vehicle }, "KM no especificados", true],
+  ]) {
+    cell.order = order;
+    assert.equal(cell.mileageLabel, label);
+    assert.equal(cell.missingMileage, italic);
+  }
+});

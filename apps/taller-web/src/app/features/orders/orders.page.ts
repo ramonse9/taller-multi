@@ -23,6 +23,7 @@ import {
   PaginatedOrders,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
+import { OrderListVehicleComponent } from "./order-list-vehicle.component";
 import { HistoryPage } from "../history/history.page";
 import { OrderBillingAction, orderBillingAction } from "./order-billing-ui";
 
@@ -41,7 +42,7 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
 
 @Component({
   selector: "app-orders-page",
-  imports: [ReactiveFormsModule, RouterLink, HistoryPage],
+  imports: [ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
   templateUrl: "./orders.page.html",
   host: {
     class: "block min-h-screen",

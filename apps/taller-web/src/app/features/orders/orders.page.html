@@ -207,14 +207,7 @@
             </div>
             <div>
               <span class="detail-label">VEHÍCULO</span>
-              <strong class="mt-1 block"
-                >{{ order.vehicle.brandName }} {{ order.vehicle.modelName
-                }}</strong
-              >
-              <span class="text-xs text-[#63717d] dark:text-[#afbed0]"
-                >{{ order.vehicle.year }} · {{ order.vehicle.licensePlate ||
-                order.vehicle.color }}</span
-              >
+              <app-order-list-vehicle [order]="order" />
             </div>
           </div>
 
@@ -312,13 +305,7 @@
                 >
               </td>
               <td class="p-4">
-                <strong class="block"
-                  >{{ order.vehicle.brandName }} {{ order.vehicle.modelName
-                  }}</strong
-                ><span class="text-xs text-[#63717d] dark:text-[#afbed0]"
-                  >{{ order.vehicle.year }} · {{ order.vehicle.licensePlate ||
-                  order.vehicle.color }}</span
-                >
+                <app-order-list-vehicle [order]="order" />
               </td>
               <td class="p-4">{{ order.itemCount }}</td>
               <td class="p-4">

@@ -37,10 +37,7 @@
         <td class="align-top lg:p-4"><span class="detail-label lg:hidden">Cliente</span><strong class="block">{{ visit.customer.displayName }}</strong></td>
         <td class="align-top lg:p-4">
           <span class="detail-label lg:hidden">Vehículo</span>
-          <strong class="block">{{ visit.vehicle.brandName }} {{ visit.vehicle.modelName }}</strong>
-          @if (visit.vehicle.licensePlate) { <span class="block">{{ visit.vehicle.licensePlate }}</span> }
-          <span class="block text-sm">{{ visit.vehicle.year }} · {{ visit.vehicle.color }}</span>
-          @if (visit.mileageKm != null) { <span class="block text-sm">{{ visit.mileageKm }} km</span> }
+          <app-order-list-vehicle [order]="visit" />
         </td>
         <td class="min-w-0 align-top lg:max-w-xs lg:p-4">
           <span class="detail-label lg:hidden">Trabajo realizado</span>
