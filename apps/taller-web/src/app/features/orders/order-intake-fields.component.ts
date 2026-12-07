@@ -5,6 +5,7 @@ import {
   ReactiveFormsModule,
   Validators,
 } from "@angular/forms";
+import { MileageInputDirective } from "./mileage-input.directive";
 import { OrderIntake } from "./order.models";
 
 export class OrderIntakeForm extends FormGroup<{
@@ -54,28 +55,31 @@ export class OrderIntakeForm extends FormGroup<{
 
 @Component({
   selector: "app-order-intake-fields",
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, MileageInputDirective],
   template: `
-    <div class="grid gap-4 sm:grid-cols-2">
-      <label class="field-label"
-        >Folio externo <span class="font-normal">(opcional)</span>
+    <div class="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+      <div class="row-span-3 grid grid-rows-subgrid">
+        <label class="field-label" for="order-external-folio"
+          >Folio externo <span class="font-normal">(opcional)</span></label>
         <input
-          class="field-control mt-1"
+          class="field-control"
           id="order-external-folio"
           maxlength="50"
           placeholder="Ej. ORD-EXCEL-2026-084"
           autocomplete="off"
           [formControl]="form().controls.externalFolio"
         />
-      </label>
-      <div>
+      </div>
+      <div class="row-span-3 grid grid-rows-subgrid">
         <label class="field-label" for="order-mileage"
           >Kilometraje de entrada (km)
           <span class="font-normal">(opcional)</span></label
         >
         <input
-          class="field-control mt-1"
+          class="field-control"
           id="order-mileage"
+          appMileageInput
+          placeholder="Ej. 120 000"
           type="text"
           inputmode="numeric"
           autocomplete="off"

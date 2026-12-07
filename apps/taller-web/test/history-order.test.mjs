@@ -523,3 +523,49 @@ test("el trabajo se expande solo si supera cuatro líneas y se adapta al ancho d
   assert.equal(disconnected, true);
   assert.equal(measure, undefined);
 });
+
+test("la captura de kilometraje agrupa miles y conserva valores sin separadores para validar y guardar", async (t) => {
+  const { ElementRef } = await import("@angular/core");
+  const { MileageInputDirective } = await import("../src/app/features/orders/mileage-input.directive.ts");
+  const { OrderIntakeForm } = await import("../src/app/features/orders/order-intake-fields.component.ts");
+  const input = { value: "", selectionStart: 0, disabled: false, setSelectionRange(start) { this.selectionStart = start; } };
+  const injector = createEnvironmentInjector([{ provide: ElementRef, useValue: { nativeElement: input } }]);
+  t.after(() => injector.destroy());
+  const accessor = runInInjectionContext(injector, () => new MileageInputDirective());
+  const form = new OrderIntakeForm();
+  accessor.registerOnChange((value) => form.controls.mileageKm.setValue(value));
+  accessor.registerOnTouched(() => form.controls.mileageKm.markAsTouched());
+  const type = (value, position = value.length, inputType = "insertText") => {
+    input.value = value; input.selectionStart = position; accessor.input({ inputType });
+  };
+  for (const [raw, display] of [["220000", "220 000"], ["1320432", "1 320 432"], ["34000", "34 000"], ["0", "0"], ["", ""]]) {
+    type(raw);
+    assert.equal(input.value, display);
+    assert.equal(form.controls.mileageKm.value, raw);
+    assert.equal(form.invalid, false);
+    assert.equal(form.changes().mileageKm ?? null, raw === "" ? null : Number(raw));
+  }
+  type("1\u00a0320\u00a0432");
+  assert.equal(input.value, "1 320 432");
+  assert.equal(form.changes().mileageKm, 1320432);
+  accessor.writeValue("220000");
+  type("220000", 3, "deleteContentBackward");
+  assert.equal(input.value, "22 000");
+  assert.equal(input.selectionStart, 2);
+  accessor.writeValue("220000");
+  type("220000", 3, "deleteContentForward");
+  assert.equal(form.controls.mileageKm.value, "22000");
+  type("2290 000", 3);
+  assert.equal(input.value, "2 290 000");
+  assert.equal(input.selectionStart, 4);
+  for (const invalid of ["-1", "1.5", "2 147 483 648", "abc"]) {
+    type(invalid);
+    assert.equal(form.invalid, true);
+  }
+  accessor.writeValue("85000");
+  assert.equal(input.value, "85 000");
+  accessor.setDisabledState(true);
+  assert.equal(input.disabled, true);
+  accessor.blur();
+  assert.equal(form.controls.mileageKm.touched, true);
+});
