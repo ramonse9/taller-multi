@@ -400,7 +400,10 @@ test("el kilometraje de cada fila solo usa cursiva cuando falta la lectura", asy
   const cell = new OrderListVehicleComponent();
   const vehicle = { year: 2020, color: "Gris" };
   for (const [order, label, italic] of [
-    [{ vehicle, mileageKm: 82400 }, "82400 km", false],
+    [{ vehicle, mileageKm: 82400 }, "82\u00a0400 km", false],
+    [{ vehicle, mileageKm: 120000 }, "120\u00a0000 km", false],
+    [{ vehicle, mileageKm: 1500 }, "1\u00a0500 km", false],
+    [{ vehicle, mileageKm: 1000000 }, "1\u00a0000\u00a0000 km", false],
     [{ vehicle, mileageKm: 0 }, "0 km", false],
     [{ vehicle, mileageKm: null }, "KM no especificados", true],
     [{ vehicle }, "KM no especificados", true],

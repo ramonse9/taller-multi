@@ -37,7 +37,7 @@
       <div>
         <dt class="detail-label">Kilometraje de entrada</dt>
         <dd class="mt-1">
-          @if (visit.mileageKm != null) { <strong>{{ visit.mileageKm }} km</strong> }
+          @if (visit.mileageKm != null) { <strong>{{ formatMileageKm(visit.mileageKm) }}</strong> }
           @else { <em>KM no especificados</em> }
         </dd>
       </div>

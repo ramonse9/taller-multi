@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
 import type { OrderVehicle } from "./order.models";
+import { formatMileageKm } from "./mileage-format";
 
 @Component({
   selector: "app-order-list-vehicle",
@@ -21,6 +22,6 @@ export class OrderListVehicleComponent {
   }
 
   get mileageLabel(): string {
-    return this.missingMileage ? "KM no especificados" : `${this.order.mileageKm} km`;
+    return this.order.mileageKm == null ? "KM no especificados" : formatMileageKm(this.order.mileageKm);
   }
 }

@@ -35,7 +35,7 @@
           @if (order(); as currentOrder) { @if (currentOrder.mileageKm != null) {
           <div>
             <span class="detail-label">KILOMETRAJE DE ENTRADA</span>
-            <strong class="block font-[var(--mono)] text-lg">{{ currentOrder.mileageKm }} km</strong>
+            <strong class="block font-[var(--mono)] text-lg">{{ formatMileageKm(currentOrder.mileageKm) }}</strong>
           </div>
           } }
         </div>

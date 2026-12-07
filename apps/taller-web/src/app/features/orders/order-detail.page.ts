@@ -12,6 +12,7 @@ import { FormControl, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { finalize } from "rxjs";
 import { formatShortDate } from "../../core/dates/date-format";
+import { formatMileageKm } from "./mileage-format";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { ThemeService } from "../../core/theme/theme.service";
 import { AuthService } from "../../core/auth/auth.service";
@@ -49,6 +50,7 @@ export class OrderDetailPage implements OnInit {
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
   readonly formatShortDate = formatShortDate;
+  readonly formatMileageKm = formatMileageKm;
   readonly orderId = this.route.snapshot.paramMap.get("id") ?? "";
   readonly order = signal<Order | null>(null);
   readonly loading = signal(true);

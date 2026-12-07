@@ -9,6 +9,7 @@ import {
   ViewChild,
 } from "@angular/core";
 import { formatShortDate } from "../../core/dates/date-format";
+import { formatMileageKm } from "./mileage-format";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { catchError, EMPTY, Observable, switchMap } from "rxjs";
@@ -51,6 +52,7 @@ export class HistoryOrderDetailPage {
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly formatShortDate = formatShortDate;
+  readonly formatMileageKm = formatMileageKm;
   readonly paymentOptions = Object.keys(
     HISTORY_PAYMENT_NAMES,
   ) as HistoryPaymentStatus[];
