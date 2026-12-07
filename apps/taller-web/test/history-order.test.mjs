@@ -603,3 +603,72 @@ test("el único vehículo activo se selecciona sin avanzar y se descartan respue
   assert.equal(page.vehicles().length, 0);
   assert.equal(page.step(), 2);
 });
+
+test("editar una tarjeta conserva selección y paso en ambos asistentes", (t) => {
+  for (const feature of ["history_orders", "service_orders"]) {
+    const f = fixture(t, ["vehicles.edit", "vehicle_catalog.view"], feature);
+    const page = f.component(OrderWizardPage);
+    const first = { id: "one", isActive: true, licensePlate: null };
+    const second = { id: "two", isActive: true, licensePlate: null };
+    page.orderForm.patchValue({ customerId: "client", vehicleId: "one" });
+    page.vehicles.set([first, second]);
+    page.goTo(2);
+    page.openVehicleEditor(second);
+    assert.equal(page.editingVehicle().vehicle.id, "two");
+    assert.equal(page.orderForm.controls.vehicleId.value, "one");
+    assert.equal(page.step(), 2);
+    page.editingVehicle.set(null);
+    assert.equal(page.orderForm.controls.vehicleId.value, "one");
+    page.openVehicleEditor(first);
+    page.vehicleUpdated({ ...first, licensePlate: "ABC-123", numeroSerie: "1234567890" });
+    assert.equal(page.orderForm.controls.vehicleId.value, "one");
+    assert.equal(page.selectedVehicle().licensePlate, "ABC-123");
+    assert.equal(page.step(), 2);
+    assert.equal(page.editingVehicle(), null);
+  }
+  for (const permissions of [[], ["vehicles.edit"], ["vehicle_catalog.view"]]) {
+    const page = fixture(t, permissions).component(OrderWizardPage);
+    assert.equal(page.canEditVehicle(), false);
+    page.openVehicleEditor({ id: "one" });
+    assert.equal(page.editingVehicle(), null);
+  }
+});
+
+test("el editor compartido conserva validaciones y actualiza placa y serie sin campos no autorizados", async (t) => {
+  const { VehicleEditorComponent } = await import("../src/app/features/vehicles/vehicle-editor.component.ts");
+  const calls = [];
+  const pending = new Subject();
+  const vehicle = { id: "v", brandId: "b", modelId: "m", brandName: "Marca", modelName: "Modelo", year: 2020, color: "Gris", numeroSerie: null, licensePlate: null, isActive: true };
+  const injector = createEnvironmentInjector([
+    { provide: AuthService, useValue: { hasPermission: (p) => ["vehicles.edit", "vehicle_catalog.view"].includes(p), hasFeature: () => true } },
+    { provide: VehicleCatalogService, useValue: { listBrands: () => of({ items: [{ id: "b", name: "Marca" }] }), listModels: () => of({ items: [{ id: "m", name: "Modelo" }] }) } },
+    { provide: VehiclesService, useValue: { update: (...args) => { calls.push(args); return pending; } } },
+  ]);
+  t.after(() => injector.destroy());
+  const editor = runInInjectionContext(injector, () => new VehicleEditorComponent());
+  editor.clientId = "client";
+  editor.vehicle = vehicle;
+  editor.ngOnInit();
+  let saved;
+  let closed = 0;
+  editor.saved.subscribe((value) => { saved = value; });
+  editor.closed.subscribe(() => closed++);
+  editor.form.controls.numeroSerie.setValue("123");
+  editor.save();
+  assert.equal(calls.length, 0);
+  editor.form.patchValue({ numeroSerie: "abcd123456", licensePlate: "abc-123" });
+  editor.formatNumeroSerie();
+  editor.formatPlate();
+  editor.save();
+  editor.save();
+  editor.closeEditor();
+  assert.equal(closed, 0);
+  assert.deepEqual(calls, [["client", "v", { brandId: "b", modelId: "m", year: 2020, color: "Gris", numeroSerie: "ABCD123456", licensePlate: "ABC-123" }]]);
+  const updated = { ...vehicle, numeroSerie: "ABCD123456", licensePlate: "ABC-123" };
+  pending.next(updated);
+  pending.complete();
+  assert.deepEqual(saved, updated);
+  assert.equal(editor.saving(), false);
+  editor.closeEditor();
+  assert.equal(closed, 1);
+});

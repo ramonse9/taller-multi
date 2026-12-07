@@ -1,0 +1,187 @@
+<div
+  class="fixed inset-0 z-30 flex justify-end bg-[#0d1913]/65 backdrop-blur-[3px]"
+  (click)="closeEditor()"
+  role="presentation"
+>
+  <section
+    class="h-full w-full max-w-2xl overflow-y-auto bg-[#fbfaf7] text-[#17251e] shadow-[-20px_0_60px_rgb(0_0_0/0.18)] dark:bg-[#162438] dark:text-[#edf4fb]"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="vehicle-editor-title"
+    (click)="$event.stopPropagation()"
+  >
+    <header class="flex items-start justify-between border-b border-[#d5dce3] px-6 py-7 sm:px-10 dark:border-[#38516d]">
+      <div>
+        <p class="eyebrow">{{ editing() ? 'EDITAR VEHÍCULO' : 'NUEVO VEHÍCULO' }}</p>
+        <h2 class="m-0 font-[var(--display)] text-3xl font-semibold" id="vehicle-editor-title">
+          {{ editing() ? 'Actualizar vehículo' : 'Registrar vehículo' }}
+        </h2>
+        <p class="mt-2 text-sm text-[#63717d] dark:text-[#afbed0]">{{ clientName }}</p>
+      </div>
+      <button
+        class="bg-transparent p-0 text-3xl text-inherit"
+        type="button"
+        aria-label="Cerrar"
+        (click)="closeEditor()"
+      >
+        ×
+      </button>
+    </header>
+    @if (editing()) {
+    <p class="px-6 pt-4 text-sm sm:px-10">Los cambios actualizarán el registro del vehículo.</p>
+    }
+    @if (error()) { <p class="field-error px-6 sm:px-10" role="alert">{{ error() }}</p> }
+    <form class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2 sm:p-10" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <div>
+        <label class="field-label" for="vehicle-brand">Marca <b>*</b></label>
+        <input
+          class="field-control"
+          id="vehicle-brand"
+          type="search"
+          [formControl]="brandSearch"
+          list="vehicle-brand-options"
+          autocomplete="off"
+          placeholder="Buscar o escribir una marca"
+          (input)="brandSearchChanged()"
+        />
+        <datalist id="vehicle-brand-options">
+          @for (brand of brands(); track brand.id) {
+          <option [value]="brand.name"></option>
+          }
+        </datalist>
+        @if (canCreateBrand()) {
+        <button
+          class="mt-2 bg-transparent p-0 text-left text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
+          type="button"
+          [disabled]="savingCatalog()"
+          (click)="createBrand()"
+        >
+          {{ savingCatalog() ? 'Creando marca…' : '＋ Crear marca “' + brandSearch.value.trim() + '”' }}
+        </button>
+        } @else if (brandSearch.value && !form.controls.brandId.value && !canManageCatalog()) {
+        <span class="field-hint"
+          >La marca no existe. Solicita su creación a una persona con permiso para administrar marcas y modelos.</span
+        >
+        } @if (form.controls.brandId.touched && form.controls.brandId.invalid) {
+        <small class="field-error">Selecciona o crea una marca.</small> }
+      </div>
+      <div>
+        <label class="field-label" for="vehicle-model">Modelo <b>*</b></label>
+        <input
+          class="field-control"
+          id="vehicle-model"
+          type="search"
+          [formControl]="modelSearch"
+          list="vehicle-model-options"
+          autocomplete="off"
+          placeholder="Buscar o escribir un modelo"
+          [readOnly]="!form.controls.brandId.value || loadingModels()"
+          [class.opacity-60]="!form.controls.brandId.value || loadingModels()"
+          (input)="modelSearchChanged()"
+        />
+        <datalist id="vehicle-model-options">
+          @for (model of models(); track model.id) {
+          <option [value]="model.name"></option>
+          }
+        </datalist>
+        @if (loadingModels()) {
+        <span class="field-hint">Cargando modelos…</span>
+        } @else if (canCreateModel()) {
+        <button
+          class="mt-2 bg-transparent p-0 text-left text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
+          type="button"
+          [disabled]="savingCatalog()"
+          (click)="createModel()"
+        >
+          {{ savingCatalog() ? 'Creando modelo…' : '＋ Crear modelo “' + modelSearch.value.trim() + '”' }}
+        </button>
+        } @else if (modelSearch.value && !form.controls.modelId.value && !canManageCatalog()) {
+        <span class="field-hint"
+          >El modelo no existe. Solicita su creación a una persona con permiso para administrar marcas y modelos.</span
+        >
+        } @if (form.controls.modelId.touched && form.controls.modelId.invalid) {
+        <small class="field-error">Selecciona o crea un modelo.</small> }
+      </div>
+      @if (catalogNotice()) {
+      <div
+        class="col-span-full bg-[#cfe9da] px-4 py-3 text-sm text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]"
+        role="status"
+      >
+        ✓ {{ catalogNotice() }}
+      </div>
+      } @if (catalogError()) {
+      <div
+        class="col-span-full bg-[#ffdcd2] px-4 py-3 text-sm text-[#8e3214] dark:bg-[#633d3d] dark:text-[#ffd9d4]"
+        role="alert"
+      >
+        {{ catalogError() }}
+      </div>
+      }
+      <div>
+        <label class="field-label" for="vehicle-year">Año <b>*</b></label
+        ><input
+          class="field-control"
+          id="vehicle-year"
+          type="number"
+          inputmode="numeric"
+          formControlName="year"
+          min="1886"
+          [max]="maxYear"
+          placeholder="2024"
+        />@if (form.controls.year.touched && form.controls.year.invalid) {
+        <small class="field-error">Usa un año entre 1886 y {{ maxYear }}.</small>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="vehicle-color">Color <b>*</b></label
+        ><input
+          class="field-control"
+          id="vehicle-color"
+          formControlName="color"
+          maxlength="50"
+          placeholder="Blanco"
+        />@if (form.controls.color.touched && form.controls.color.invalid) {
+        <small class="field-error">Escribe el color del vehículo.</small> }
+      </div>
+      <div>
+        <label class="field-label" for="vehicle-serial">Número de serie (opcional)</label
+        ><input
+          class="field-control font-[var(--mono)] uppercase"
+          id="vehicle-serial"
+          formControlName="numeroSerie"
+          maxlength="10"
+          autocomplete="off"
+          placeholder="Últimos 10 caracteres"
+          (input)="formatNumeroSerie()"
+        />@if (form.controls.numeroSerie.touched && form.controls.numeroSerie.invalid) {
+        <small class="field-error">Captura exactamente 10 caracteres válidos, sin I, O ni Q.</small>
+        } @else {
+        <span class="field-hint">Permite consultar el historial con otros clientes.</span>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="vehicle-plate">Placa (opcional)</label
+        ><input
+          class="field-control uppercase"
+          id="vehicle-plate"
+          formControlName="licensePlate"
+          maxlength="20"
+          autocomplete="off"
+          placeholder="ABC-123-D"
+          (input)="formatPlate()"
+        />
+      </div>
+      @if (editing() && auth.hasPermission('vehicles.deactivate')) {
+      <label class="col-span-full flex items-center gap-3 text-sm"
+        ><input class="size-auto accent-[#e86a33]" type="checkbox" formControlName="isActive" /> Vehículo activo</label
+      >
+      }
+      <footer class="col-span-full mt-3 flex justify-end gap-3 border-t border-[#d5dce3] pt-6 dark:border-[#38516d]">
+        <button class="ghost-tw" type="button" (click)="closeEditor()">Cancelar</button
+        ><button class="primary" type="submit" [disabled]="saving() || savingCatalog() || loadingModels()">
+          {{ saving() ? 'Guardando…' : 'Guardar vehículo' }}
+        </button>
+      </footer>
+    </form>
+  </section>
+</div>

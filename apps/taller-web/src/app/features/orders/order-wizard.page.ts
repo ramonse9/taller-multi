@@ -40,6 +40,7 @@ import {
 } from "../vehicle-catalog/vehicle-catalog.models";
 import { VehicleCatalogService } from "../vehicle-catalog/vehicle-catalog.service";
 import { CreateVehicleInput, Vehicle } from "../vehicles/vehicle.models";
+import { VehicleEditorComponent } from "../vehicles/vehicle-editor.component";
 import { VehiclesService } from "../vehicles/vehicles.service";
 import { Order, OrderInput, OrderItemKind } from "./order.models";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
@@ -48,7 +49,7 @@ import { OrdersService } from "./orders.service";
 
 @Component({
   selector: "app-order-wizard-page",
-  imports: [ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent],
+  imports: [ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, VehicleEditorComponent],
   templateUrl: "./order-wizard.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -94,6 +95,10 @@ export class OrderWizardPage implements OnInit {
   readonly systemFolio = signal<string | null>(null);
   readonly showClientForm = signal(false);
   readonly showVehicleForm = signal(false);
+  readonly editingVehicle = signal<{ customerId: string; vehicle: Vehicle } | null>(null);
+  readonly canEditVehicle = computed(() =>
+    this.auth.hasPermission("vehicles.edit") && this.auth.hasPermission("vehicle_catalog.view"),
+  );
   readonly clientSearch = new FormControl("", { nonNullable: true });
   readonly conceptSearch = new FormControl("", { nonNullable: true });
   readonly brandSearch = new FormControl("", { nonNullable: true });
@@ -287,11 +292,28 @@ export class OrderWizardPage implements OnInit {
       id: client.id,
       displayName: client.displayName,
     });
+    this.editingVehicle.set(null);
     this.orderForm.controls.customerId.setValue(client.id);
     this.orderForm.controls.vehicleId.setValue("");
     this.vehicles.set([]);
     this.showClientForm.set(false);
     this.loadVehicles(client.id);
+  }
+
+  openVehicleEditor(vehicle: Vehicle): void {
+    if (!this.canEditVehicle() || this.saving()) return;
+    this.editingVehicle.set({ customerId: this.orderForm.controls.customerId.value, vehicle });
+  }
+
+  vehicleUpdated(vehicle: Vehicle): void {
+    const editor = this.editingVehicle();
+    if (!editor || editor.customerId !== this.orderForm.controls.customerId.value) return;
+    this.vehicles.update((vehicles) => vehicles.flatMap((current) =>
+      current.id !== vehicle.id ? [current] : vehicle.isActive ? [vehicle] : [],
+    ));
+    if (!vehicle.isActive && this.orderForm.controls.vehicleId.value === vehicle.id)
+      this.orderForm.controls.vehicleId.setValue("");
+    this.editingVehicle.set(null);
   }
 
   selectVehicle(vehicle: Vehicle): void {
