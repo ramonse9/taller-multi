@@ -76,7 +76,7 @@
         [class.order-payment-paid]="visit.paymentStatus === 'paid'"
         [disabled]="saving() || editing()" [value]="visit.paymentStatus" (change)="selectPayment(paymentSelect)">
         @for (payment of paymentOptions; track payment) {
-        <option [value]="payment">{{ payments[payment] }}{{ payment === visit.paymentStatus ? ' ✓' : '' }}</option>
+        <option [value]="payment" [selected]="payment === visit.paymentStatus">{{ payments[payment] }}{{ payment === visit.paymentStatus ? ' ✓' : '' }}</option>
         }
       </select>
       } @else if (visit.paymentStatus) {

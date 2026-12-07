@@ -881,6 +881,27 @@ textarea {
   }
 }
 
+/* Native selectors must retain the badges' palette over the global form styles. */
+select.order-status-in-progress {
+  @apply order-status-in-progress;
+}
+select.order-status-completed {
+  @apply order-status-completed;
+}
+select.order-status-cancelled {
+  @apply order-status-cancelled;
+}
+select.order-payment-pending,
+:root.dark select.order-payment-pending {
+  @apply order-payment-pending;
+}
+select.order-payment-paid {
+  @apply order-payment-paid;
+}
+select.order-payment-deposit {
+  @apply order-payment-deposit;
+}
+
 @utility client-th {
   padding: 1rem 1.2rem;
   color: #63717d;
