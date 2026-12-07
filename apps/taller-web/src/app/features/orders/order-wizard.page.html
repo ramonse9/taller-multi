@@ -425,7 +425,19 @@
         {{ simple ? "Continuar con trabajo realizado" : "Continuar con conceptos" }} →
       </button>
     </div>
-    } @if (simple && !loading() && step() === 3) {
+    }
+    @if (!loading() && step() === 3) {
+      @if (selectedVehicle(); as vehicle) {
+      <section class="form-card-tw mb-4 p-5 text-sm" aria-label="Resumen del vehículo seleccionado">
+        <span class="detail-label">{{ selectedClient()?.displayName }}</span>
+        <strong class="block text-lg">{{ vehicle.brandName }} {{ vehicle.modelName }}</strong>
+        <p>{{ vehicle.year }} · {{ vehicle.color }}</p>
+        <p>Placa: {{ vehicle.licensePlate || 'No registrada' }}</p>
+        <p>Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
+      </section>
+      }
+    }
+    @if (simple && !loading() && step() === 3) {
     <section class="form-card-tw grid gap-3 p-5 sm:p-7">
       <p class="eyebrow">PASO 3</p>
       <app-order-intake-fields [form]="intake" />
@@ -817,6 +829,8 @@
             >{{ selectedVehicle()?.year }} · {{ selectedVehicle()?.color
             }}</span
           >
+          <p class="text-sm">Placa: {{ selectedVehicle()?.licensePlate || 'No registrada' }}</p>
+          <p class="text-sm">Serie: {{ selectedVehicle()?.numeroSerie || 'No registrado' }}</p>
         </div>
       </div>
       <div class="p-6">

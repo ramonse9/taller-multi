@@ -760,3 +760,35 @@ test("el editor conserva el borrador tras un error HTTP y reintenta sin duplicar
   assert.deepEqual(saved, [confirmed]);
   assert.equal(editor.saving(), false);
 });
+
+test("cancelar conserva el vehículo original y destruir el editor cancela una petición pendiente", async () => {
+  const { VehicleEditorComponent } = await import("../src/app/features/vehicles/vehicle-editor.component.ts");
+  const original = { id: "v", brandId: "b", modelId: "m", brandName: "Marca", modelName: "Modelo", year: 2020, color: "Gris", numeroSerie: null, licensePlate: null, isActive: true };
+  const pending = new Subject();
+  let calls = 0;
+  const injector = createEnvironmentInjector([
+    { provide: AuthService, useValue: { hasPermission: (p) => ["vehicles.edit", "vehicle_catalog.view"].includes(p), hasFeature: () => true } },
+    { provide: VehicleCatalogService, useValue: { listBrands: () => of({ items: [] }), listModels: () => of({ items: [] }) } },
+    { provide: VehiclesService, useValue: { update: () => { calls++; return pending; } } },
+  ]);
+  const editor = runInInjectionContext(injector, () => new VehicleEditorComponent());
+  editor.clientId = "a";
+  editor.vehicle = original;
+  editor.ngOnInit();
+  const saved = [];
+  let closed = 0;
+  editor.saved.subscribe((value) => saved.push(value));
+  editor.closed.subscribe(() => closed++);
+  editor.form.patchValue({ licensePlate: "BORRADOR", numeroSerie: "ABCD123456" });
+  editor.closeEditor();
+  assert.equal(closed, 1);
+  assert.equal(calls, 0);
+  assert.equal(original.licensePlate, null);
+  assert.equal(original.numeroSerie, null);
+  editor.save();
+  assert.equal(pending.observed, true);
+  injector.destroy();
+  assert.equal(pending.observed, false);
+  pending.next({ ...original, licensePlate: "TARDIA" });
+  assert.deepEqual(saved, []);
+});
