@@ -71,7 +71,7 @@
         </td>
         <td class="min-w-0 align-top lg:px-3 lg:py-4">
           <span class="detail-label lg:hidden">Trabajo realizado</span>
-          <p class="line-clamp-4 whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{{ visit.workPerformed || 'Sin descripción registrada' }}</p>
+          <app-work-preview [text]="visit.workPerformed" [contentId]="'work-' + visit.id" />
         </td>
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
           <span class="detail-label lg:hidden">ESTATUS</span>

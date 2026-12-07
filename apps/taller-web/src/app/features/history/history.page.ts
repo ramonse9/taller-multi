@@ -9,12 +9,13 @@ import { formatShortDate } from "../../core/dates/date-format";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { OrderListVehicleComponent } from "../orders/order-list-vehicle.component";
+import { WorkPreviewComponent } from "./work-preview.component";
 import { environment } from "../../../environments/environment";
 import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orders/order.models";
 
 @Component({
   selector: "app-service-history-list",
-  imports: [RouterLink, OrderListVehicleComponent],
+  imports: [RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

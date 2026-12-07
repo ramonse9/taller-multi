@@ -462,3 +462,64 @@ test("los selectores mantienen el valor confirmado mientras guarda y después de
   page.changeStatus("cancelled");
   assert.equal(page.saving(), false);
 });
+
+test("el trabajo se expande solo si supera cuatro líneas y se adapta al ancho disponible", async (t) => {
+  const { WorkPreviewComponent } = await import(
+    "../src/app/features/history/work-preview.component.ts"
+  );
+  let resize;
+  let measure;
+  let disconnected = false;
+  const previous = Object.fromEntries(
+    ["ResizeObserver", "requestAnimationFrame", "cancelAnimationFrame", "getComputedStyle"]
+      .map((key) => [key, globalThis[key]]),
+  );
+  t.after(() => Object.assign(globalThis, previous));
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  };
+  globalThis.requestAnimationFrame = (callback) => { measure = callback; return 1; };
+  globalThis.cancelAnimationFrame = () => { measure = undefined; };
+  globalThis.getComputedStyle = () => ({ lineHeight: "24px" });
+  const preview = new WorkPreviewComponent();
+  const element = { scrollHeight: 24 };
+  preview.content = { nativeElement: element };
+  preview.text = "Revisión general";
+  preview.ngAfterViewInit();
+  measure();
+  assert.equal(preview.overflows(), false);
+  preview.toggle();
+  assert.equal(preview.expanded(), false);
+  element.scrollHeight = 96;
+  resize(); measure();
+  assert.equal(preview.overflows(), false);
+  preview.text = "Primera línea\nSegunda línea\nTercera línea\nCuarta línea\nQuinta línea";
+  preview.ngOnChanges();
+  element.scrollHeight = 120;
+  measure();
+  assert.equal(preview.overflows(), true);
+  preview.toggle();
+  assert.equal(preview.expanded(), true);
+  assert.equal(preview.text.split("\n").length, 5);
+  preview.toggle();
+  assert.equal(preview.expanded(), false);
+  preview.toggle();
+  // A wider viewport can make the complete text fit in four lines.
+  element.scrollHeight = 72;
+  resize(); measure();
+  assert.equal(preview.overflows(), false);
+  assert.equal(preview.expanded(), false);
+  // A narrower viewport needs the expansion control again.
+  element.scrollHeight = 144;
+  resize(); measure();
+  assert.equal(preview.overflows(), true);
+  preview.toggle();
+  preview.text = "Otro trabajo";
+  preview.ngOnChanges();
+  assert.equal(preview.expanded(), false);
+  preview.ngOnDestroy();
+  assert.equal(disconnected, true);
+  assert.equal(measure, undefined);
+});
