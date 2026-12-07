@@ -305,9 +305,10 @@ export class OrderWizardPage implements OnInit {
     this.editingVehicle.set({ customerId: this.orderForm.controls.customerId.value, vehicle });
   }
 
-  vehicleUpdated(vehicle: Vehicle): void {
+  vehicleUpdated(vehicle: Vehicle, source = this.editingVehicle()): void {
     const editor = this.editingVehicle();
-    if (!editor || editor.customerId !== this.orderForm.controls.customerId.value) return;
+    if (!editor || source !== editor || vehicle.id !== editor.vehicle.id ||
+      editor.customerId !== this.orderForm.controls.customerId.value) return;
     this.vehicles.update((vehicles) => vehicles.flatMap((current) =>
       current.id !== vehicle.id ? [current] : vehicle.isActive ? [vehicle] : [],
     ));

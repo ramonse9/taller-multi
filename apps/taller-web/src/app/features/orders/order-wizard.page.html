@@ -889,5 +889,5 @@
 
 @if (editingVehicle(); as editor) {
 <app-vehicle-editor [clientId]="editor.customerId" [clientName]="selectedClient()?.displayName || ''" [vehicle]="editor.vehicle"
-  (closed)="editingVehicle.set(null)" (saved)="vehicleUpdated($event)" />
+  (closed)="editingVehicle.set(null)" (saved)="vehicleUpdated($event, editor)" />
 }

@@ -672,3 +672,91 @@ test("el editor compartido conserva validaciones y actualiza placa y serie sin c
   editor.closeEditor();
   assert.equal(closed, 1);
 });
+
+test("guardar o cancelar la edición conserva todos los datos de la orden y descarta respuestas antiguas", (t) => {
+  for (const feature of ["history_orders", "service_orders"]) {
+    const page = fixture(t, ["vehicles.edit", "vehicle_catalog.view"], feature).component(OrderWizardPage);
+    const selected = { id: "one", isActive: true, licensePlate: "ORIGINAL" };
+    const other = { id: "two", isActive: true, licensePlate: null };
+    page.selectClient({ id: "a", displayName: "Cliente A" });
+    page.vehicles.set([selected, other]);
+    page.selectVehicle(selected);
+    page.work.set("Trabajo capturado\nSegunda línea");
+    page.intake.patchValue({ externalFolio: "F-123", mileageKm: "120000" });
+    if (!page.simple) page.items.at(0).patchValue({ description: "Afinación", quantity: 2, unitPrice: 150 });
+    page.goTo(2);
+    const snapshot = () => ({ order: page.orderForm.getRawValue(), intake: page.intake.getRawValue(), work: page.work(), step: page.step(), client: page.selectedClient() });
+    const before = snapshot();
+    page.openVehicleEditor(other);
+    const abandoned = page.editingVehicle();
+    page.editingVehicle.set(null);
+    assert.deepEqual(page.vehicles(), [selected, other]);
+    assert.deepEqual(snapshot(), before);
+    page.openVehicleEditor(other);
+    const current = page.editingVehicle();
+    page.vehicleUpdated({ ...other, licensePlate: "STALE" }, abandoned);
+    assert.equal(page.editingVehicle(), current);
+    assert.equal(page.vehicles()[1].licensePlate, null);
+    page.vehicleUpdated({ ...other, licensePlate: "OTHER" }, current);
+    assert.equal(page.vehicles()[1].licensePlate, "OTHER");
+    assert.deepEqual(snapshot(), before);
+    page.openVehicleEditor(selected);
+    page.vehicleUpdated({ ...selected, licensePlate: "SERVER" }, page.editingVehicle());
+    assert.equal(page.selectedVehicle().licensePlate, "SERVER");
+    assert.deepEqual(snapshot(), before);
+    page.openVehicleEditor(page.selectedVehicle());
+    const oldClient = page.editingVehicle();
+    page.selectClient({ id: "b", displayName: "Cliente B" });
+    const nextVehicle = { id: "three", isActive: true, licensePlate: "NEW" };
+    page.vehicles.set([nextVehicle]);
+    page.selectVehicle(nextVehicle);
+    page.openVehicleEditor(nextVehicle);
+    const newEditor = page.editingVehicle();
+    page.vehicleUpdated({ ...selected, licensePlate: "LATE" }, oldClient);
+    assert.deepEqual(page.vehicles(), [nextVehicle]);
+    assert.equal(page.editingVehicle(), newEditor);
+    assert.equal(page.orderForm.controls.customerId.value, "b");
+    assert.equal(page.orderForm.controls.vehicleId.value, "three");
+    assert.equal(page.work(), before.work);
+    assert.deepEqual(page.intake.getRawValue(), before.intake);
+  }
+});
+
+test("el editor conserva el borrador tras un error HTTP y reintenta sin duplicar ni publicar datos anticipados", async (t) => {
+  const { VehicleEditorComponent } = await import("../src/app/features/vehicles/vehicle-editor.component.ts");
+  const vehicle = { id: "v", brandId: "b", modelId: "m", brandName: "Marca", modelName: "Modelo", year: 2020, color: "Gris", numeroSerie: null, licensePlate: null, isActive: true };
+  const injector = createEnvironmentInjector([
+    ...provideHttpClientTesting(),
+    { provide: HttpClient, useFactory: () => new HttpClient(inject(HttpBackend)) },
+    { provide: VehiclesService, useFactory: () => new VehiclesService() },
+    { provide: AuthService, useValue: { hasPermission: (p) => ["vehicles.edit", "vehicle_catalog.view"].includes(p), hasFeature: () => true } },
+    { provide: VehicleCatalogService, useValue: { listBrands: () => of({ items: [] }), listModels: () => of({ items: [] }) } },
+  ]);
+  const http = injector.get(HttpTestingController);
+  t.after(() => { try { http.verify(); } finally { injector.destroy(); } });
+  const editor = runInInjectionContext(injector, () => new VehicleEditorComponent());
+  editor.clientId = "a";
+  editor.vehicle = vehicle;
+  editor.ngOnInit();
+  const saved = [];
+  editor.saved.subscribe((value) => saved.push(value));
+  editor.form.patchValue({ licensePlate: "ABC-123", numeroSerie: "ABCD123456" });
+  const draft = editor.form.getRawValue();
+  editor.save(); editor.save();
+  assert.equal(saved.length, 0);
+  const failed = http.expectOne((r) => r.method === "PATCH" && r.url.endsWith("/clients/a/vehicles/v"));
+  failed.flush({ message: "No fue posible guardar" }, { status: 500, statusText: "Error" });
+  assert.equal(editor.error(), "No fue posible guardar");
+  assert.equal(editor.saving(), false);
+  assert.deepEqual(editor.form.getRawValue(), draft);
+  assert.equal(vehicle.licensePlate, null);
+  assert.equal(saved.length, 0);
+  editor.save(); editor.save();
+  assert.equal(editor.error(), "");
+  const retry = http.expectOne((r) => r.method === "PATCH" && r.url.endsWith("/clients/a/vehicles/v"));
+  assert.equal(retry.request.body.licensePlate, "ABC-123");
+  const confirmed = { ...vehicle, licensePlate: "ABC-123", numeroSerie: "ABCD123456" };
+  retry.flush(confirmed);
+  assert.deepEqual(saved, [confirmed]);
+  assert.equal(editor.saving(), false);
+});

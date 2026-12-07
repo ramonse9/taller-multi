@@ -22,6 +22,7 @@
         class="bg-transparent p-0 text-3xl text-inherit"
         type="button"
         aria-label="Cerrar"
+        [disabled]="saving() || savingCatalog()"
         (click)="closeEditor()"
       >
         ×
@@ -32,6 +33,7 @@
     }
     @if (error()) { <p class="field-error px-6 sm:px-10" role="alert">{{ error() }}</p> }
     <form class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2 sm:p-10" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <fieldset class="contents" [disabled]="saving() || savingCatalog()">
       <div>
         <label class="field-label" for="vehicle-brand">Marca <b>*</b></label>
         <input
@@ -182,6 +184,7 @@
           {{ saving() ? 'Guardando…' : 'Guardar vehículo' }}
         </button>
       </footer>
+      </fieldset>
     </form>
   </section>
 </div>
