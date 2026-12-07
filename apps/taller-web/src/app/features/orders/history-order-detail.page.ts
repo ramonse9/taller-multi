@@ -3,8 +3,10 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   signal,
+  ViewChild,
 } from "@angular/core";
 import { formatShortDate } from "../../core/dates/date-format";
 import { ActivatedRoute, RouterLink } from "@angular/router";
@@ -30,6 +32,8 @@ import { validHistoryWork } from "./history-work";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HistoryOrderDetailPage {
+  @ViewChild("cancelDialog") private cancelDialog?: ElementRef<HTMLDialogElement>;
+  readonly confirmingCancellation = signal(false);
   private readonly route = inject(ActivatedRoute);
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
@@ -89,6 +93,7 @@ export class HistoryOrderDetailPage {
       .pipe(
         switchMap((params) => {
           this.order.set(null);
+          this.dismissCancellation();
           this.editing.set(false);
           this.saving.set(false);
           this.error.set("");
@@ -142,8 +147,25 @@ export class HistoryOrderDetailPage {
   changeStatus(status: OrderStatus) {
     const order = this.order();
     if (!order || this.saving() || this.editing() || !this.transitions().includes(status)) return;
-    if (status === "cancelled" && !window.confirm("¿Cancelar esta orden?")) return;
+    if (status === "cancelled") {
+      this.statusError.set("");
+      this.confirmingCancellation.set(true);
+      this.cancelDialog?.nativeElement.showModal();
+      return;
+    }
     this.update(order, this.orders.changeHistoryStatus(order.id, status), this.statusError);
+  }
+  closeCancellation() {
+    if (!this.saving()) this.dismissCancellation();
+  }
+  confirmCancellation() {
+    const order = this.order();
+    if (!this.confirmingCancellation() || !order || this.saving() || this.editing() || !this.transitions().includes("cancelled")) return;
+    this.update(order, this.orders.changeHistoryStatus(order.id, "cancelled"), this.statusError);
+  }
+  private dismissCancellation() {
+    this.confirmingCancellation.set(false);
+    this.cancelDialog?.nativeElement.close();
   }
   selectPayment(select: HTMLSelectElement) {
     const payment = select.value as HistoryPaymentStatus;
@@ -167,6 +189,7 @@ export class HistoryOrderDetailPage {
       next: (order) => {
         if (this.order() !== current) return;
         this.order.set(order);
+        this.dismissCancellation();
         this.saving.set(false);
         this.editing.set(false);
       },

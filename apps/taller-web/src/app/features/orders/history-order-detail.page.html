@@ -76,7 +76,7 @@
         [class.order-payment-paid]="visit.paymentStatus === 'paid'"
         [disabled]="saving() || editing()" [value]="visit.paymentStatus" (change)="selectPayment(paymentSelect)">
         @for (payment of paymentOptions; track payment) {
-        <option [value]="payment" [selected]="payment === visit.paymentStatus">{{ payments[payment] }}{{ payment === visit.paymentStatus ? ' ✓' : '' }}</option>
+        <option [value]="payment" [selected]="payment === visit.paymentStatus">{{ payments[payment] }}</option>
         }
       </select>
       } @else if (visit.paymentStatus) {
@@ -136,3 +136,20 @@
   <p role="status">Cargando orden…</p>
   }
 </main>
+<dialog #cancelDialog class="dialog-tw m-auto max-h-[90dvh] overflow-y-auto border-0 text-[var(--ink)] backdrop:bg-black/50"
+  aria-labelledby="cancel-order-title" aria-describedby="cancel-order-description"
+  (cancel)="$event.preventDefault(); closeCancellation()"
+  (click)="$event.target === $event.currentTarget && closeCancellation()">
+  <div (click)="$event.stopPropagation()">
+    <p class="eyebrow">CONFIRMAR CAMBIO DE ESTATUS</p>
+    <h2 id="cancel-order-title">¿Cancelar la orden #{{ order()?.folio }}?</h2>
+    <p id="cancel-order-description" class="mt-3">La orden quedará como Cancelada. El trabajo realizado y el estado de pago se conservarán.</p>
+    @if (statusError()) {
+    <p class="field-error mt-3" role="alert">{{ statusError() }}</p>
+    }
+    <footer class="dialog-footer">
+      <button type="button" class="ghost-tw" autofocus [disabled]="saving()" (click)="closeCancellation()">Volver</button>
+      <button type="button" class="primary" [disabled]="saving()" (click)="confirmCancellation()">{{ saving() ? 'Cancelando…' : 'Sí, cancelar orden' }}</button>
+    </footer>
+  </div>
+</dialog>

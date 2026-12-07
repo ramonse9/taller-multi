@@ -415,14 +415,18 @@ test("cancelación confirmada, fallo de estatus y bloqueo de envíos duplicados"
   const f = fixture(t, ["orders.edit", "orders.change_status", "orders.cancel"]);
   const page = f.component(HistoryOrderDetailPage);
   f.request("GET", "history-orders/visit").flush(order);
-  const previousWindow = globalThis.window;
-  let confirmed = false;
-  globalThis.window = { confirm: () => confirmed };
-  t.after(() => { globalThis.window = previousWindow; });
   page.changeStatus("cancelled");
   assert.equal(page.saving(), false);
-  confirmed = true;
+  assert.equal(page.confirmingCancellation(), true);
+  page.closeCancellation();
+  assert.equal(page.confirmingCancellation(), false);
+  assert.equal(page.order().status, "in_progress");
+  page.confirmCancellation();
   page.changeStatus("cancelled");
+  page.confirmCancellation();
+  page.confirmCancellation();
+  page.closeCancellation();
+  assert.equal(page.confirmingCancellation(), true);
   page.changeStatus("completed");
   page.pay("paid");
   f.request("POST", "history-orders/visit/status", { status: "cancelled" })
@@ -431,10 +435,12 @@ test("cancelación confirmada, fallo de estatus y bloqueo de envíos duplicados"
   assert.equal(page.order().paymentStatus, "pending");
   assert.equal(page.statusError(), "No se pudo cancelar");
   assert.equal(page.paymentError(), "");
-  page.changeStatus("cancelled");
+  assert.equal(page.confirmingCancellation(), true);
+  page.confirmCancellation();
   f.request("POST", "history-orders/visit/status", { status: "cancelled" })
     .flush({ ...order, status: "cancelled" });
   assert.equal(page.statusError(), "");
+  assert.equal(page.confirmingCancellation(), false);
   assert.equal(page.order().paymentStatus, "pending");
 });
 
