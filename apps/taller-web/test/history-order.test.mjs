@@ -15,7 +15,7 @@ import {
   HttpTestingController,
 } from "@angular/common/http/testing";
 import { ActivatedRoute, Router, convertToParamMap } from "@angular/router";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 
 // Load the Angular components with TypeScript decorators in the project's Node test runner.
 registerHooks({
@@ -76,6 +76,7 @@ function fixture(
   feature = "history_orders",
   routeData = {},
   orderId = null,
+  vehiclesService = { list: () => of([]) },
 ) {
   const navigation = [];
   const injector = createEnvironmentInjector(
@@ -107,7 +108,7 @@ function fixture(
           paramMap: of(convertToParamMap({ id: "visit" })),
         },
       },
-      { provide: VehiclesService, useValue: { list: () => of([]) } },
+      { provide: VehiclesService, useValue: vehiclesService },
       ...[
         ThemeService,
         ClientsService,
@@ -568,4 +569,37 @@ test("la captura de kilometraje agrupa miles y conserva valores sin separadores 
   assert.equal(input.disabled, true);
   accessor.blur();
   assert.equal(form.controls.mileageKm.touched, true);
+});
+
+test("el único vehículo activo se selecciona sin avanzar y se descartan respuestas de otro cliente", (t) => {
+  const responses = new Map();
+  const f = fixture(t, ["orders.create"], "history_orders", {}, null, {
+    list: (id) => { const response = new Subject(); responses.set(id, response); return response; },
+  });
+  const page = f.component(OrderWizardPage);
+  page.selectClient({ id: "a", displayName: "Cliente A" });
+  page.goTo(2);
+  responses.get("a").next([{ id: "v1", isActive: true }, { id: "inactive", isActive: false }]);
+  assert.equal(page.orderForm.controls.vehicleId.value, "v1");
+  assert.equal(page.step(), 2);
+  page.goTo(3);
+  assert.equal(page.step(), 3);
+  page.goTo(2);
+  assert.equal(page.orderForm.controls.vehicleId.value, "v1");
+  page.selectClient({ id: "b", displayName: "Cliente B" });
+  assert.equal(page.orderForm.controls.vehicleId.value, "");
+  responses.get("a").next([{ id: "stale", isActive: true }]);
+  assert.equal(page.orderForm.controls.vehicleId.value, "");
+  responses.get("b").next([{ id: "v2", isActive: true }, { id: "v3", isActive: true }]);
+  assert.equal(page.orderForm.controls.vehicleId.value, "");
+  page.goTo(3);
+  assert.equal(page.step(), 2);
+  page.selectVehicle({ id: "v3" });
+  assert.equal(page.orderForm.controls.vehicleId.value, "v3");
+  assert.equal(page.step(), 2);
+  page.selectClient({ id: "c", displayName: "Cliente C" });
+  responses.get("c").next([{ id: "inactive", isActive: false }]);
+  assert.equal(page.orderForm.controls.vehicleId.value, "");
+  assert.equal(page.vehicles().length, 0);
+  assert.equal(page.step(), 2);
 });

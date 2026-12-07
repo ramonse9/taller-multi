@@ -918,6 +918,8 @@ export class OrderWizardPage implements OnInit {
           );
           if (selectedVehicleId)
             this.orderForm.controls.vehicleId.setValue(selectedVehicleId);
+          else if (!this.orderForm.controls.vehicleId.value && this.vehicles().length === 1)
+            this.selectVehicle(this.vehicles()[0]);
         },
         error: (error: unknown) =>
           this.error.set(
