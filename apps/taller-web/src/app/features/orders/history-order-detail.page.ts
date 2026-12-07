@@ -36,6 +36,8 @@ export class HistoryOrderDetailPage {
   private readonly destroyRef = inject(DestroyRef);
   readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
   readonly error = signal("");
+  readonly paymentError = signal("");
+  readonly statusError = signal("");
   readonly saving = signal(false);
   readonly intake = new OrderIntakeForm();
   readonly editing = signal(false);
@@ -90,6 +92,8 @@ export class HistoryOrderDetailPage {
           this.editing.set(false);
           this.saving.set(false);
           this.error.set("");
+          this.paymentError.set("");
+          this.statusError.set("");
           const id = params.get("id")!;
           const request: Observable<HistoryOrder | ServiceVisit> = this.route
             .snapshot.data?.["serviceProjection"]
@@ -132,21 +136,33 @@ export class HistoryOrderDetailPage {
   }
   pay(payment: HistoryPaymentStatus) {
     const order = this.order();
-    if (order && this.canPay() && payment !== order.paymentStatus)
-      this.update(order, this.orders.changeHistoryPayment(order.id, payment));
+    if (order && !this.editing() && this.paymentOptions.includes(payment) && this.canPay() && payment !== order.paymentStatus)
+      this.update(order, this.orders.changeHistoryPayment(order.id, payment), this.paymentError);
   }
   changeStatus(status: OrderStatus) {
     const order = this.order();
-    if (order && this.transitions().includes(status))
-      this.update(order, this.orders.changeHistoryStatus(order.id, status));
+    if (!order || this.saving() || this.editing() || !this.transitions().includes(status)) return;
+    if (status === "cancelled" && !window.confirm("¿Cancelar esta orden?")) return;
+    this.update(order, this.orders.changeHistoryStatus(order.id, status), this.statusError);
+  }
+  selectPayment(select: HTMLSelectElement) {
+    const payment = select.value as HistoryPaymentStatus;
+    select.value = this.order()?.paymentStatus ?? "";
+    this.pay(payment);
+  }
+  selectStatus(select: HTMLSelectElement) {
+    const status = select.value as OrderStatus;
+    select.value = this.order()?.status ?? "";
+    this.changeStatus(status);
   }
   private update(
     current: HistoryOrder | ServiceVisit,
     request: Observable<HistoryOrder>,
+    errorTarget = this.error,
   ) {
     if (this.saving() || current.mode !== "simple") return;
     this.saving.set(true);
-    this.error.set("");
+    errorTarget.set("");
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (order) => {
         if (this.order() !== current) return;
@@ -156,7 +172,7 @@ export class HistoryOrderDetailPage {
       },
       error: (err: unknown) => {
         if (this.order() !== current) return;
-        this.error.set(apiErrorMessage(err, "No pudimos actualizar la orden."));
+        errorTarget.set(apiErrorMessage(err, "No pudimos actualizar la orden."));
         this.saving.set(false);
       },
     });

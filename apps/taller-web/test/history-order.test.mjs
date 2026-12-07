@@ -218,7 +218,7 @@ test("edición, pagos y estado operativo usan peticiones independientes tras sub
     { status: 409, statusText: "Conflict" },
   );
   assert.equal(page.order().paymentStatus, "pending");
-  assert.equal(page.error(), "Error de actualización");
+  assert.equal(page.paymentError(), "Error de actualización");
   for (const paymentStatus of ["deposit", "paid"]) {
     page.pay(paymentStatus);
     f.request("PATCH", "history-orders/visit/payment-status", {
@@ -409,4 +409,47 @@ test("el kilometraje de cada fila solo usa cursiva cuando falta la lectura", asy
     assert.equal(cell.mileageLabel, label);
     assert.equal(cell.missingMileage, italic);
   }
+});
+
+test("cancelación confirmada, fallo de estatus y bloqueo de envíos duplicados", (t) => {
+  const f = fixture(t, ["orders.edit", "orders.change_status", "orders.cancel"]);
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush(order);
+  const previousWindow = globalThis.window;
+  let confirmed = false;
+  globalThis.window = { confirm: () => confirmed };
+  t.after(() => { globalThis.window = previousWindow; });
+  page.changeStatus("cancelled");
+  assert.equal(page.saving(), false);
+  confirmed = true;
+  page.changeStatus("cancelled");
+  page.changeStatus("completed");
+  page.pay("paid");
+  f.request("POST", "history-orders/visit/status", { status: "cancelled" })
+    .flush({ message: "No se pudo cancelar" }, { status: 500, statusText: "Error" });
+  assert.equal(page.order().status, "in_progress");
+  assert.equal(page.order().paymentStatus, "pending");
+  assert.equal(page.statusError(), "No se pudo cancelar");
+  assert.equal(page.paymentError(), "");
+  page.changeStatus("cancelled");
+  f.request("POST", "history-orders/visit/status", { status: "cancelled" })
+    .flush({ ...order, status: "cancelled" });
+  assert.equal(page.statusError(), "");
+  assert.equal(page.order().paymentStatus, "pending");
+});
+
+test("los selectores mantienen el valor confirmado mientras guarda y después de un error", (t) => {
+  const f = fixture(t, ["orders.edit"]);
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush(order);
+  const select = { value: "deposit" };
+  page.selectPayment(select);
+  assert.equal(select.value, "pending");
+  assert.equal(page.order().paymentStatus, "pending");
+  f.request("PATCH", "history-orders/visit/payment-status", { paymentStatus: "deposit" })
+    .flush({ message: "Falló el pago" }, { status: 500, statusText: "Error" });
+  assert.equal(page.order().paymentStatus, "pending");
+  assert.equal(page.paymentError(), "Falló el pago");
+  page.changeStatus("cancelled");
+  assert.equal(page.saving(), false);
 });

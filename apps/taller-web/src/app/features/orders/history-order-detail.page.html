@@ -46,30 +46,45 @@
 
   <section aria-label="Seguimiento" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
     <div>
-      <h2 class="detail-label">Estatus</h2>
-      <p class="mt-1 font-semibold">{{ statuses[visit.status] }}</p>
+      <h2 class="detail-label" id="status-label">Estatus</h2>
       @if (transitions().length) {
-      <div class="mt-2 flex flex-wrap gap-2">
+      <select #statusSelect class="order-status mt-1 min-h-11 cursor-pointer"
+        aria-labelledby="status-label" aria-describedby="status-error"
+        [class.order-status-in-progress]="visit.status === 'in_progress'"
+        [class.order-status-completed]="visit.status === 'completed'"
+        [class.order-status-cancelled]="visit.status === 'cancelled'"
+        [disabled]="saving() || editing()" [value]="visit.status" (change)="selectStatus(statusSelect)">
+        <option [value]="visit.status">{{ statuses[visit.status] }}</option>
         @for (status of transitions(); track status) {
-        <button class="secondary-tw" [disabled]="saving() || editing()" (click)="changeStatus(status)">
-          {{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ? 'Terminar orden' : 'Cancelar orden' }}
-        </button>
+        <option [value]="status">{{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ? 'Terminar orden' : 'Cancelar orden' }}</option>
         }
-      </div>
+      </select>
+      } @else {
+      <span class="order-status mt-1" [class.order-status-in-progress]="visit.status === 'in_progress'"
+        [class.order-status-completed]="visit.status === 'completed'"
+        [class.order-status-cancelled]="visit.status === 'cancelled'">{{ statuses[visit.status] }}</span>
       }
+      <p id="status-error" role="alert" class="field-error">{{ statusError() }}</p>
     </div>
     <div>
-      <h2 class="detail-label">Pago</h2>
-      <p class="mt-1 font-semibold">{{ visit.paymentStatus ? payments[visit.paymentStatus] : '—' }}</p>
+      <h2 class="detail-label" id="payment-label">Pago</h2>
       @if (visit.paymentStatus && canPay()) {
-      <div class="mt-2 flex flex-wrap gap-2">
+      <select #paymentSelect class="mt-1 min-h-11 cursor-pointer px-3 py-2 text-sm font-bold"
+        aria-labelledby="payment-label" aria-describedby="payment-error"
+        [class.order-payment-pending]="visit.paymentStatus === 'pending'"
+        [class.order-payment-deposit]="visit.paymentStatus === 'deposit'"
+        [class.order-payment-paid]="visit.paymentStatus === 'paid'"
+        [disabled]="saving() || editing()" [value]="visit.paymentStatus" (change)="selectPayment(paymentSelect)">
         @for (payment of paymentOptions; track payment) {
-        <button class="secondary-tw" [disabled]="payment === visit.paymentStatus || saving() || editing()" (click)="pay(payment)">
-          {{ payments[payment] }}
-        </button>
+        <option [value]="payment">{{ payments[payment] }}{{ payment === visit.paymentStatus ? ' ✓' : '' }}</option>
         }
-      </div>
-      }
+      </select>
+      } @else if (visit.paymentStatus) {
+      <span class="mt-1 inline-block px-2 py-1 text-xs font-bold" [class.order-payment-pending]="visit.paymentStatus === 'pending'"
+        [class.order-payment-deposit]="visit.paymentStatus === 'deposit'"
+        [class.order-payment-paid]="visit.paymentStatus === 'paid'">{{ payments[visit.paymentStatus] }}</span>
+      } @else { <p>—</p> }
+      <p id="payment-error" role="alert" class="field-error">{{ paymentError() }}</p>
     </div>
   </section>
 
