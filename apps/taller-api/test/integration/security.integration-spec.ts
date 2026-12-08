@@ -1039,17 +1039,46 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           );
         }
         for (const fragment of [
-          'AB',
           'ZZZZZ',
-          '%',
-          '_',
-          String.fromCharCode(92),
+          '%%%',
+          '___',
+          String.fromCharCode(92).repeat(3),
           "' OR true --",
           'ABCDEFG12345678901',
         ])
           expect((await list(fragment)).items).toEqual([]);
-        for (const fragment of ['Cl', 'PL', '  '])
+        for (const fragment of ['Cl', 'PL', 'A', 'AB', '  A  ', ' AB ', '%', '_']) {
+          const invalid = await request<{ message: string[] }>(
+            'GET',
+            `${endpoint}?search=${encodeURIComponent(fragment)}`,
+            { token },
+          );
+          expect(invalid.status).toBe(400);
+          expect(invalid.body.message).toContain('Escribe al menos 3 caracteres para buscar');
+        }
+        for (const fragment of ['cli', 'plz', '', '  ', ' cli '])
           expect((await list(fragment)).items.length).toBe(3);
+        const absent = await request<{ items: unknown[] }>('GET', endpoint, { token });
+        expect(absent.status).toBe(200);
+        expect(absent.body.items).toHaveLength(3);
+        for (const text of ['', '   ']) {
+          expect(
+            (await list(text, `&vehicleId=${records[2]!.vehicleId}&status=in_progress`)).items.map(
+              (v) => v.id,
+            ),
+          ).toEqual([records[2]!.id]);
+          expect(
+            (await list(text, `&customerId=${records[1]!.customerId}`)).items.map((v) => v.id),
+          ).toEqual([records[1]!.id]);
+          expect((await list(text, '&status=cancelled')).items).toEqual([]);
+          const payment = endpoint === '/orders' ? 'isPaid=true' : 'paymentStatus=paid';
+          expect((await list(text, '&' + payment)).items).toEqual([]);
+          const page1 = await list(text, '&page=1&limit=1');
+          const page2 = await list(text, '&page=2&limit=1');
+          expect(page1.items).toHaveLength(1);
+          expect(page2.items).toHaveLength(1);
+          expect(page1.items[0]!.id).not.toBe(page2.items[0]!.id);
+        }
         expect(
           (await list('1234567890', `&vehicleId=${records[2]!.vehicleId}`)).items.map((v) => v.id),
         ).toEqual([records[2]!.id]);
@@ -1259,6 +1288,20 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(Object.keys(swagger.paths).some((path) => path.includes('password-recovery'))).toBe(
       false,
     );
+  });
+
+  it('documents the common empty-or-three-character search rule in Swagger', () => {
+    const swagger = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    for (const path of ['/api/orders', '/api/history-orders', '/api/service-history']) {
+      const parameters = swagger.paths[path]!.get!.parameters!;
+      const search = parameters.find((p) => 'name' in p && p.name === 'search');
+      expect(search).toMatchObject({
+        name: 'search',
+        required: false,
+        schema: { default: '', maxLength: 100, pattern: '^$|^[\\s\\S]{3,100}$' },
+      });
+      expect(JSON.stringify(search)).toContain('Escribe al menos 3 caracteres para buscar');
+    }
   });
 
   it('documenta en Swagger el comportamiento cobrable de cada concepto', () => {
@@ -10050,10 +10093,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       totalItems: number;
       items: OrderResponse[];
     }>('GET', '/orders?search=2&status=in_progress', { token: tenant.accessToken });
-    expect(listedBySystemFolio.status).toBe(200);
-    expect(listedBySystemFolio.body.items).toEqual([
-      expect.objectContaining({ id: second.body.id, folio: '2', externalFolio: null }),
-    ]);
+    expect(listedBySystemFolio.status).toBe(400);
 
     const duplicatedExternalFolio = await request<OrderResponse>(
       'PATCH',

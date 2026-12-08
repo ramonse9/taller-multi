@@ -61,8 +61,9 @@ export class HistoryOrderQueryDto extends PickType(OrderQueryDto, [
   @ApiPropertyOptional({
     default: '',
     maxLength: 100,
+    pattern: '^$|^[\\s\\S]{3,100}$',
     description:
-      'Buscar por folio, cliente, placa, serie, marca o modelo. Coincidencia parcial literal sin distinguir mayúsculas; la serie participa solo con fragmentos de 3 a 17 caracteres.',
+      'Search ausente, vacío o solo espacios consulta sin filtro de texto. Se eliminan espacios exteriores; 1 o 2 caracteres devuelve HTTP 400: Escribe al menos 3 caracteres para buscar. Desde 3 caracteres busca por folio, cliente, placa, serie, marca o modelo. Coincidencia parcial literal sin distinguir mayúsculas; la serie participa solo con fragmentos de 3 a 17 caracteres.',
   })
   override search = '';
 

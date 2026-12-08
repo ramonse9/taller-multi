@@ -253,12 +253,13 @@ posición, sin distinguir mayúsculas. La coincidencia por serie participa solo
 si el término tiene de 3 a 17 caracteres. No se exige la longitud de captura
 (10 o 17). Una serie de 10 solo coincide con fragmentos realmente almacenados.
 `%`, `_` y `\` no actúan como comodines. El máximo general de `search` sigue
-siendo 100; vacío consulta sin filtro de texto.
-
-En este B2, los términos más cortos o más largos siguen pudiendo coincidir con
-cliente, placa y los demás campos previos del buscador, pero no con la serie.
-Esto es distinto del frontend actual, que exige 3 caracteres para todo el
-buscador. No se añadió un rechazo HTTP 400 general para términos cortos.
+siendo 100. Ausente, vacío o compuesto solo por espacios consulta sin filtro de texto.
+Después de quitar espacios exteriores, un término de 1 o 2 caracteres devuelve
+HTTP 400 con el mensaje «Escribe al menos 3 caracteres para buscar». El mínimo
+de 3 aplica a todos los campos del buscador, incluido cliente, placa y folio.
+Los términos de más de 17 caracteres pueden coincidir con otros campos, pero
+no con la serie. Los filtros por ID, estatus, pago y paginación siguen funcionando
+con `search` vacío.
 
 Los resultados son órdenes/visitas individuales, con identidad del vehículo;
 no se fusionan vehículos por coincidencias. Se conservan autorización por plan
