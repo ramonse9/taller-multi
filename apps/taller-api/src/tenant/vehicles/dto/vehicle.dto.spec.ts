@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { CreateVehicleDto, UpdateVehicleDto } from './vehicle.dto';
+import { CreateVehicleDto, UpdateVehicleDto, VehicleHistoryQueryDto } from './vehicle.dto';
 
 const profile = {
   brandId: '11111111-1111-4111-8111-111111111111',
@@ -48,4 +48,21 @@ describe('Vehicle serial capture', () => {
       }
     });
   }
+});
+
+describe('Exact shared history query', () => {
+  it('accepts registered series of 10 or 17, not partial searches', async () => {
+    for (const serie of ['1234567890', 'ABCDEFG1234567890']) {
+      const query = plainToInstance(VehicleHistoryQueryDto, {
+        numeroSerie: ` ${serie.toLowerCase()} `,
+      });
+      expect(await validate(query)).toEqual([]);
+      expect(query.numeroSerie).toBe(serie);
+    }
+    for (const numeroSerie of ['ABC', '12345', '12345678901', '', null]) {
+      expect(
+        (await validate(plainToInstance(VehicleHistoryQueryDto, { numeroSerie }))).length,
+      ).toBeGreaterThan(0);
+    }
+  });
 });

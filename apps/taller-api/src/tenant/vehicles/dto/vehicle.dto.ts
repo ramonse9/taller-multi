@@ -99,11 +99,18 @@ export class VehicleResponseDto {
 }
 
 export class VehicleHistoryQueryDto {
-  @ApiProperty({ example: 'A123456789', minLength: 10, maxLength: 10 })
+  @ApiProperty({
+    example: '1HGBH41JXMN109186',
+    minLength: 10,
+    maxLength: 17,
+    pattern: '^(?:[A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$',
+    description:
+      'Coincidencia exacta con la serie registrada (10 o 17 caracteres). No busca fragmentos ni equipara un sufijo con una serie completa. Los resultados permanecen agrupados por ID de vehículo dentro de la compañía.',
+  })
   @Transform(normalizeNullableUppercase)
   @IsString()
-  @Matches(/^[A-HJ-NPR-Z0-9]{10}$/, {
-    message: 'numeroSerie debe contener exactamente los últimos 10 caracteres válidos del VIN',
+  @Matches(/^(?:[A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$/, {
+    message: 'numeroSerie debe contener exactamente 10 o 17 caracteres válidos, sin I, O ni Q',
   })
   numeroSerie!: string;
 

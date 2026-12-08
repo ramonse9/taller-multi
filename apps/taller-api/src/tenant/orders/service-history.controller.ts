@@ -32,7 +32,11 @@ export class ServiceHistoryController {
   constructor(private readonly visits: ServiceHistoryService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Buscar trabajos de ambas modalidades por cliente, placa, serie o folio' })
+  @ApiOperation({
+    summary: 'Buscar trabajos de ambas modalidades por cliente, placa, serie o folio',
+    description:
+      'Cada resultado representa una visita y contiene vehicle.id, marca, modelo, placa, serie registrada y customer.id/displayName. Las coincidencias no fusionan vehículos. Para consultar uno seleccionado usa GET /vehicles/:vehicleId/service-history con vehicle.id; agrupa candidatos por ese ID, nunca por serie o sufijo.',
+  })
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryOrderQueryDto) {
     return this.visits.list(user, query);

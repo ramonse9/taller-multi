@@ -120,6 +120,8 @@ export class VehicleHistoryController {
   @ApiOperation({
     summary:
       'Consultar por ID las visitas de un vehículo con o sin número de serie, más recientes primero',
+    description:
+      'Usa vehicle.id del resultado de búsqueda. Solo devuelve visitas de ese ID en la compañía autenticada; no compara series ni sufijos. Requiere vehicles.view y orders.view. Historial recibe únicamente la proyección de servicio sin importes.',
   })
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   serviceHistory(
@@ -132,6 +134,11 @@ export class VehicleHistoryController {
 
   @Get('history')
   @RequiresPermissions('vehicles.view')
+  @ApiOperation({
+    summary: 'Historial compartido por coincidencia exacta de serie dentro de la compañía',
+    description:
+      'Acepta la serie registrada de 10 o 17 caracteres, sin coincidencia parcial. Mantiene cada vehículo en matches con su propio ID y cliente. Sin orders.view solo entrega vehículos, sin órdenes. Para buscar fragmentos usa GET /service-history?search=... y selecciona el ID del vehículo.',
+  })
   @ApiOkResponse({ type: VehicleHistoryResponseDto })
   history(
     @CurrentUser() user: AuthenticatedUser,

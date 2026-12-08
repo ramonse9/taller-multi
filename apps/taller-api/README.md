@@ -267,3 +267,34 @@ y permisos, aislamiento tenant, proyección sin importes y ordenamiento previo.
 paginación; el historial compartido `GET /vehicles/history?numeroSerie=...`
 conserva su contrato anterior y no es el endpoint de búsqueda parcial.
 No se requiere una migración adicional para esta búsqueda.
+
+### Elegir un vehículo sin mezclar historiales
+
+1. Busca candidatos mediante `GET /api/service-history?search=1234567890`.
+   Cada elemento es una visita, no un vehículo fusionado. Contiene `vehicle.id`,
+   `vehicle.brandName`, `modelName`, `licensePlate`, `numeroSerie` y
+   `customer.id`/`displayName`. Si la interfaz agrupa candidatos, debe hacerlo
+   por `vehicle.id`, no por serie ni por sufijo. Un vehículo con varias visitas
+   puede aparecer varias veces en esta búsqueda paginada.
+2. Al seleccionar un candidato, consulta
+   `GET /api/vehicles/:vehicleId/service-history?page=1&limit=20` con ese ID.
+   Requiere `vehicles.view` y `orders.view`, además del plan habilitado. Devuelve
+   solo las visitas de ese vehículo dentro de la compañía autenticada, de más
+   reciente a más antigua. Un ID de otra compañía devuelve 404.
+3. `GET /api/vehicles/history?numeroSerie=ABCDEFG1234567890` conserva su finalidad
+   de historial compartido entre registros de clientes de la misma compañía.
+   Ahora admite **10 o 17 caracteres exactos**; no acepta fragmentos ni compara
+   sufijos. Normaliza mayúsculas y espacios exteriores. Requiere `vehicles.view`;
+   sin `orders.view`, los vehículos se muestran con `orders: []` y `totalOrders: 0`.
+   Cada registro permanece separado en `matches`, con su ID y su cliente.
+
+Por ejemplo, `ABCDEFG1234567890` y `RSTUVWX1234567890` aparecen al buscar
+`search=1234567890`, pero seleccionar cualquiera de sus IDs devuelve solamente
+sus propias visitas. Consultar el historial compartido con
+`numeroSerie=1234567890` encuentra únicamente vehículos que tengan registrados
+esos 10 caracteres exactos, no los dos números completos anteriores.
+
+La proyección de servicio sigue sin conceptos estructurados ni importes. Al
+bajar a Historial, las órdenes monetarias conservan su modalidad y muestran
+`paymentStatus: null`; no se convierten en órdenes simples. No hay cambios en
+unicidad, asignación de órdenes, permisos ni schemas por esta etapa.

@@ -1015,7 +1015,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         expect(o.status).toBe(201);
         records.push({ id: o.body.id, vehicleId: v.body.id, customerId: c.body.id });
       }
-      tenants.push({ token, plan, records });
+      tenants.push({ token, plan, records, companyId: t.company.id });
     }
     for (const { token, plan, records } of tenants) {
       for (const endpoint of [
@@ -1075,6 +1075,131 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
               .sort()
               .reverse(),
           );
+      }
+    }
+    for (const tenant of tenants) {
+      const { token, plan, records, companyId } = tenant;
+      const other = tenants.find((t) => t !== tenant)!;
+      const candidates = await request<VehicleServiceHistoryDto>(
+        'GET',
+        '/service-history?search=1234567890',
+        { token },
+      );
+      expect(candidates.status).toBe(200);
+      for (const record of records) {
+        const candidate = candidates.body.items.find((v) => v.vehicle.id === record.vehicleId)!;
+        expect(candidate.customer.id).toBe(record.customerId);
+        expect(candidate.customer.displayName).toContain('Cliente fragmentos');
+        expect(candidate.vehicle).toMatchObject({
+          brandName: 'Marca Fragmentos',
+          modelName: 'Modelo Fragmentos',
+        });
+        expect(candidate.vehicle.licensePlate).toMatch(/^PLZ-/);
+        expect(candidate.vehicle.numeroSerie).toBeTruthy();
+        const visits = await request<VehicleServiceHistoryDto>(
+          'GET',
+          `/vehicles/${candidate.vehicle.id}/service-history`,
+          { token },
+        );
+        expect(visits.status).toBe(200);
+        expect(visits.body.items.map((v) => v.id)).toEqual([record.id]);
+        expect(
+          visits.body.items.every(
+            (v) => v.vehicle.id === record.vehicleId && v.customer.id === record.customerId,
+          ),
+        ).toBe(true);
+      }
+      expect(
+        (
+          await request('GET', `/vehicles/${other.records[0]!.vehicleId}/service-history`, {
+            token,
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        (await request('GET', `/service-history/${other.records[0]!.id}`, { token })).status,
+      ).toBe(404);
+      for (const [serie, index] of [
+        ['ABCDEFG1234567890', 0],
+        ['RSTUVWX1234567890', 1],
+        ['1234567890', 2],
+      ] as const) {
+        const shared = await request<VehicleHistoryResponse>(
+          'GET',
+          `/vehicles/history?numeroSerie=${serie.toLowerCase()}`,
+          { token },
+        );
+        expect(shared.status).toBe(200);
+        expect(shared.body.matches.map((v) => v.id)).toEqual([records[index]!.vehicleId]);
+        expect(shared.body.matches[0]!.orders.map((o) => o.id)).toEqual([records[index]!.id]);
+      }
+      expect((await request('GET', '/vehicles/history?numeroSerie=7890', { token })).status).toBe(
+        400,
+      );
+      const vehiclesOnly = await createViewer(companyId, ['vehicles.view'], 'solo_vehiculos');
+      expect(
+        (await request('GET', '/service-history?search=1234567890', { token: vehiclesOnly }))
+          .status,
+      ).toBe(403);
+      expect(
+        (
+          await request('GET', `/vehicles/${records[0]!.vehicleId}/service-history`, {
+            token: vehiclesOnly,
+          })
+        ).status,
+      ).toBe(403);
+      const sharedWithoutOrders = await request<VehicleHistoryResponse>(
+        'GET',
+        '/vehicles/history?numeroSerie=ABCDEFG1234567890',
+        { token: vehiclesOnly },
+      );
+      expect(sharedWithoutOrders.status).toBe(200);
+      expect(sharedWithoutOrders.body.totalOrders).toBe(0);
+      expect(sharedWithoutOrders.body.matches[0]!.orders).toEqual([]);
+      const reader = await createViewer(
+        companyId,
+        ['vehicles.view', 'orders.view'],
+        'consulta_visitas',
+      );
+      expect(
+        (
+          await request('GET', `/vehicles/${records[0]!.vehicleId}/service-history`, {
+            token: reader,
+          })
+        ).status,
+      ).toBe(200);
+      if (plan === 'essential') {
+        expect(
+          (
+            await request('PATCH', `/subscriptions/companies/${companyId}`, {
+              token: platformToken,
+              body: { planCode: 'history', status: 'active' },
+            })
+          ).status,
+        ).toBe(200);
+        for (const path of [
+          '/service-history?search=1234567890',
+          `/vehicles/${records[0]!.vehicleId}/service-history`,
+        ]) {
+          const visits = await request<VehicleServiceHistoryDto>('GET', path, { token });
+          expect(visits.status).toBe(200);
+          expect(visits.body.items.length).toBeGreaterThan(0);
+          for (const visit of visits.body.items) {
+            expect(visit.mode).toBe('monetary');
+            expect(visit.paymentStatus).toBeNull();
+            expect(visit.workPerformed).toBe('Revisión');
+            for (const key of [
+              'total',
+              'subtotal',
+              'unitPrice',
+              'unitCost',
+              'items',
+              'isPaid',
+              'profit',
+            ])
+              expect(visit).not.toHaveProperty(key);
+          }
+        }
       }
     }
   });
