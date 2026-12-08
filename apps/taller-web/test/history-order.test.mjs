@@ -792,3 +792,108 @@ test("cancelar conserva el vehículo original y destruir el editor cancela una p
   pending.next({ ...original, licensePlate: "TARDIA" });
   assert.deepEqual(saved, []);
 });
+
+async function searchPageFixture(t, Type, params = {}) {
+  const { BehaviorSubject } = await import("rxjs");
+  const query = new BehaviorSubject(convertToParamMap(params));
+  const route = { queryParamMap: query, snapshot: { queryParamMap: query.value } };
+  const navigation = [];
+  const injector = createEnvironmentInjector([
+    ...provideHttpClientTesting(),
+    { provide: HttpClient, useFactory: () => new HttpClient(inject(HttpBackend)) },
+    { provide: OrdersService, useFactory: () => new OrdersService() },
+    { provide: ActivatedRoute, useValue: route },
+    { provide: Router, useValue: { navigate: (_commands, options) => {
+      navigation.push(options);
+      const next = { ...params, ...options.queryParams };
+      for (const key of Object.keys(next)) if (next[key] == null) delete next[key];
+      const changed = JSON.stringify(params) !== JSON.stringify(next);
+      params = next;
+      if (changed) { route.snapshot.queryParamMap = convertToParamMap(params); query.next(route.snapshot.queryParamMap); }
+      return Promise.resolve(changed);
+    } } },
+    { provide: AuthService, useValue: { hasFeature: () => false } },
+    { provide: ThemeService, useValue: {} },
+  ]);
+  const http = injector.get(HttpTestingController);
+  t.after(() => { try { http.verify({ ignoreCancelled: true }); } finally { injector.destroy(); } });
+  const page = runInInjectionContext(injector, () => new Type());
+  page.ngOnInit();
+  return { page, http, navigation };
+}
+
+test("Órdenes bloquea términos cortos y cancela peticiones antes del debounce", async (t) => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { page, http, navigation } = await searchPageFixture(t, OrdersPage, { search: " AB ", customerId: "c", page: "4", status: "completed" });
+  assert.equal(page.invalidSearch(), true);
+  http.expectNone(() => true);
+  page.search.setValue(" ABC ");
+  await new Promise(r => setTimeout(r, 330));
+  const first = http.expectOne(r => r.url.endsWith("/orders"));
+  assert.equal(first.request.params.get("search"), "ABC");
+  assert.equal(first.request.params.get("customerId"), "c");
+  assert.equal(first.request.params.get("status"), "completed");
+  assert.equal(first.request.params.get("page"), "1");
+  const confirmed = { page: 1, items: [{ id: "confirmed" }], hasNextPage: false };
+  first.flush(confirmed);
+  page.search.setValue("DEF");
+  await new Promise(r => setTimeout(r, 330));
+  const pending = http.expectOne(r => r.url.endsWith("/orders"));
+  page.search.setValue(" A ");
+  assert.equal(pending.cancelled, true);
+  await new Promise(r => setTimeout(r, 330));
+  http.expectNone(() => true);
+  assert.deepEqual(page.data(), confirmed);
+  page.search.setValue("   ");
+  await new Promise(r => setTimeout(r, 330));
+  const cleared = http.expectOne(r => r.url.endsWith("/orders"));
+  assert.equal(cleared.request.params.get("search") ?? "", "");
+  assert.equal(cleared.request.params.get("customerId"), "c");
+  assert.equal(cleared.request.params.get("page"), "1");
+  cleared.flush(confirmed);
+  assert.equal(navigation.at(-1).queryParams.search, null);
+  page.search.setValue("XYZ");
+  await new Promise(r => setTimeout(r, 330));
+  const interrupted = http.expectOne(r => r.url.endsWith("/orders"));
+  page.search.setValue("X");
+  page.search.setValue("XYZ");
+  assert.equal(interrupted.cancelled, true);
+  await new Promise(r => setTimeout(r, 330));
+  http.expectOne(r => r.url.endsWith("/orders")).flush(confirmed);
+});
+
+test("Historial conserva resultados, bloquea Enter y URLs cortas y mantiene filtros al buscar", async (t) => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const { page, http, navigation } = await searchPageFixture(t, HistoryPage, { search: "AB", vehicleId: "v", page: "3", status: "completed", paymentStatus: "paid" });
+  assert.equal(page.invalidSearch(), true);
+  http.expectNone(() => true);
+  page.find(" A ", "completed", "paid");
+  assert.equal(navigation.length, 0);
+  page.find(" ABC ", "completed", "paid");
+  const first = http.expectOne(r => r.url.endsWith("/service-history"));
+  assert.equal(first.request.params.get("search"), "ABC");
+  assert.equal(first.request.params.get("vehicleId"), "v");
+  assert.equal(first.request.params.get("paymentStatus"), "paid");
+  assert.equal(first.request.params.get("page"), "1");
+  const confirmed = { items: [{ id: "confirmed" }], hasNextPage: true };
+  first.flush(confirmed);
+  page.find("DEF", "completed", "paid");
+  const pending = http.expectOne(r => r.url.endsWith("/service-history"));
+  page.changeText("AB");
+  assert.equal(pending.cancelled, true);
+  assert.deepEqual(page.visits.value(), confirmed);
+  page.find("AB", "completed", "paid");
+  page.changePage(2);
+  http.expectNone(() => true);
+  page.find("   ", "completed", "paid");
+  const cleared = http.expectOne(r => r.url.endsWith("/service-history"));
+  assert.equal(cleared.request.params.get("search"), "");
+  assert.equal(cleared.request.params.get("vehicleId"), "v");
+  assert.equal(cleared.request.params.get("status"), "completed");
+  cleared.flush(confirmed);
+  page.changeText("DEF");
+  page.changeText("");
+  page.find("", "completed", "paid");
+  await Promise.resolve();
+  http.expectOne(r => r.url.endsWith("/service-history")).flush(confirmed);
+});

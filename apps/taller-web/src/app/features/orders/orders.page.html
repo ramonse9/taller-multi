@@ -54,15 +54,19 @@
     <div class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_13rem_13rem_auto]">
       <div class="relative">
         <span
-          class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#768079]"
+          class="pointer-events-none absolute left-4 top-6 -translate-y-1/2 text-[#768079]"
           >⌕</span
         >
         <input
           class="field-control !pl-11"
           type="search"
           [formControl]="search"
-          placeholder="Buscar por folio del sistema, folio externo, cliente o vehículo"
+          placeholder="Buscar por cliente, placa o número de serie"
+          maxlength="100" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'order-search-help' : null"
         />
+        @if (invalidSearch()) {
+        <p id="order-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
+        }
       </div>
       <select
         class="field-control"
