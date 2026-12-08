@@ -209,7 +209,10 @@ export class ChangeOrderStatusDto {
 }
 
 export class ChangeOrderPaymentStatusDto {
-  @ApiProperty({ example: true, description: 'Indica si la orden monetaria está completamente pagada' })
+  @ApiProperty({
+    example: true,
+    description: 'Indica si la orden monetaria está completamente pagada',
+  })
   @IsBoolean()
   isPaid!: boolean;
 }
@@ -240,11 +243,12 @@ export class OrderQueryDto {
     default: '',
     maxLength: 100,
     description:
-      'Busca por folio del sistema, folio externo, cliente, placa, número de serie, marca o modelo',
+      'Busca por folio del sistema, folio externo, cliente, placa, número de serie, marca o modelo. Coincidencia parcial literal sin distinguir mayúsculas; la serie participa solo con fragmentos de 3 a 17 caracteres.',
   })
   @IsOptional()
   @IsString()
   @Length(0, 100)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   search = '';
 
   @ApiPropertyOptional({ enum: OrderStatus })

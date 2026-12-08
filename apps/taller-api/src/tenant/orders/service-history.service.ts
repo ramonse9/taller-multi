@@ -8,7 +8,7 @@ import {
   VehicleServiceHistoryDto,
   VehicleServiceVisitDto,
 } from './dto/history-order.dto';
-import { orderSearchPattern } from './order-rules';
+import { orderSearchPattern, serialSearchPattern } from './order-rules';
 
 // Both branches select service data only. A downgrade also hides the old collection status.
 function visitsFrom(schema: string, canReadMonetary: boolean): string {
@@ -62,14 +62,15 @@ export class ServiceHistoryService {
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
         AND ($4::text IS NULL OR o.payment_status = $4)
-        AND ($5 = '%%' OR o.folio::text ILIKE $5 OR c.display_name ILIKE $5 OR v.license_plate ILIKE $5
-          OR v.serial_number ILIKE $5 OR b.name ILIKE $5 OR m.name ILIKE $5)`;
+        AND ($5 = '%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\' OR v.license_plate ILIKE $5 ESCAPE '\\'
+          OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
       const params = [
         query.customerId,
         vehicleId ?? query.vehicleId,
         query.status,
         query.paymentStatus,
         orderSearchPattern(query.search ?? ''),
+        serialSearchPattern(query.search ?? ''),
       ];
       const [count] = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from} ${where}`,
@@ -79,7 +80,7 @@ export class ServiceHistoryService {
       const offset = (query.page - 1) * query.limit;
       const items = await runner.manager.query<VehicleServiceVisitDto[]>(
         `SELECT ${serviceColumns(schema)} ${from} ${where}
-         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $6 OFFSET $7`,
+         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $7 OFFSET $8`,
         [...params, query.limit, offset],
       );
       return {

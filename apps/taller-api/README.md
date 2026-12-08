@@ -236,3 +236,34 @@ caracteres para impedir pérdida de información.
 Esta etapa no modifica el buscador ni el contrato de historial compartido por
 serie; su adaptación y la captura de 17 caracteres en frontend se realizan por
 separado.
+
+### Búsqueda parcial por serie en los listados
+
+El frontend usa el parámetro general `search`, no un parámetro `numeroSerie`:
+
+| Endpoint (prefijo `/api`) | Uso | Filtros que se conservan |
+| --- | --- | --- |
+| `GET /orders` | Órdenes monetarias | `customerId`, `vehicleId`, `status`, `isPaid`, `pendingInvoicing`, `page`, `limit` |
+| `GET /history-orders` | Órdenes simples | `customerId`, `vehicleId`, `status`, `paymentStatus`, `page`, `limit` |
+| `GET /service-history` | Proyección de servicio de ambas modalidades | `customerId`, `vehicleId`, `status`, `paymentStatus`, `page`, `limit` |
+
+Ejemplo: `/api/service-history?search=MN109&page=1&limit=20`.
+Se quitan espacios exteriores y se busca una secuencia literal en cualquier
+posición, sin distinguir mayúsculas. La coincidencia por serie participa solo
+si el término tiene de 3 a 17 caracteres. No se exige la longitud de captura
+(10 o 17). Una serie de 10 solo coincide con fragmentos realmente almacenados.
+`%`, `_` y `\` no actúan como comodines. El máximo general de `search` sigue
+siendo 100; vacío consulta sin filtro de texto.
+
+En este B2, los términos más cortos o más largos siguen pudiendo coincidir con
+cliente, placa y los demás campos previos del buscador, pero no con la serie.
+Esto es distinto del frontend actual, que exige 3 caracteres para todo el
+buscador. No se añadió un rechazo HTTP 400 general para términos cortos.
+
+Los resultados son órdenes/visitas individuales, con identidad del vehículo;
+no se fusionan vehículos por coincidencias. Se conservan autorización por plan
+y permisos, aislamiento tenant, proyección sin importes y ordenamiento previo.
+`GET /vehicles/:vehicleId/service-history` mantiene la consulta por ID y
+paginación; el historial compartido `GET /vehicles/history?numeroSerie=...`
+conserva su contrato anterior y no es el endpoint de búsqueda parcial.
+No se requiere una migración adicional para esta búsqueda.

@@ -17,6 +17,7 @@ import {
 import {
   assertOrderCreationFeature,
   orderSearchPattern,
+  serialSearchPattern,
   orderTransitions,
   validateCustomerVehicle,
 } from './order-rules';
@@ -44,14 +45,15 @@ export class HistoryOrdersService {
       const from = `${orderFrom(quoteIdentifier(schemaName))}
         WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)
           AND ($3::text IS NULL OR o.status=$3) AND ($4::text IS NULL OR o.payment_status=$4)
-          AND ($5='%%' OR o.folio::text ILIKE $5 OR c.display_name ILIKE $5 OR v.license_plate ILIKE $5
-            OR v.serial_number ILIKE $5 OR b.name ILIKE $5 OR m.name ILIKE $5)`;
+          AND ($5='%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\' OR v.license_plate ILIKE $5 ESCAPE '\\'
+            OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
       const params = [
         query.customerId,
         query.vehicleId,
         query.status,
         query.paymentStatus,
         orderSearchPattern(query.search),
+        serialSearchPattern(query.search ?? ''),
       ];
       const counts = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from}`,
@@ -60,7 +62,7 @@ export class HistoryOrdersService {
       const total = counts[0]!.total;
       const offset = (query.page - 1) * query.limit;
       const items = await runner.manager.query<HistoryOrderSummaryDto[]>(
-        `SELECT ${orderColumns} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $6 OFFSET $7`,
+        `SELECT ${orderColumns} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $7 OFFSET $8`,
         [...params, query.limit, offset],
       );
       return {

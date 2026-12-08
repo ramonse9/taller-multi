@@ -32,7 +32,7 @@ export class ServiceHistoryController {
   constructor(private readonly visits: ServiceHistoryService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Buscar trabajos de ambas modalidades por cliente, vehículo o folio' })
+  @ApiOperation({ summary: 'Buscar trabajos de ambas modalidades por cliente, placa, serie o folio' })
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryOrderQueryDto) {
     return this.visits.list(user, query);

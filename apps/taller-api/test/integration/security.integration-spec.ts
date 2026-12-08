@@ -959,6 +959,126 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ).toBeNull();
   });
 
+  it('searches literal serial fragments in orders and service history without mixing tenants', async () => {
+    const b = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca Fragmentos' },
+    });
+    const m = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: b.body.id, name: 'Modelo Fragmentos' },
+    });
+    const tenants = [];
+    for (const plan of ['history', 'essential'] as SubscriptionPlanCode[]) {
+      const t = await provisionAndLogin(
+        'Fragmentos ' + plan,
+        plan + '.fragmentos@test.local',
+        plan,
+      );
+      const token = t.accessToken;
+      const records = [];
+      for (const [index, numeroSerie] of [
+        'ABCDEFG1234567890',
+        'RSTUVWX1234567890',
+        '1234567890',
+      ].entries()) {
+        const c = await request<ClientResponse>('POST', '/clients', {
+          token,
+          body: { type: 'person', displayName: 'Cliente fragmentos ' + index },
+        });
+        const v = await request<VehicleResponse>('POST', `/clients/${c.body.id}/vehicles`, {
+          token,
+          body: {
+            brandId: b.body.id,
+            modelId: m.body.id,
+            year: 2020,
+            color: 'Gris',
+            licensePlate: 'PLZ-' + index,
+            numeroSerie,
+          },
+        });
+        expect(v.status).toBe(201);
+        const o = await request<{ id: string }>(
+          'POST',
+          plan === 'history' ? '/history-orders' : '/orders',
+          {
+            token,
+            body: {
+              customerId: c.body.id,
+              vehicleId: v.body.id,
+              ...(plan === 'history'
+                ? { workPerformed: 'Revisión' }
+                : { items: [{ description: 'Revisión', quantity: 1, unitPrice: 100 }] }),
+            },
+          },
+        );
+        expect(o.status).toBe(201);
+        records.push({ id: o.body.id, vehicleId: v.body.id, customerId: c.body.id });
+      }
+      tenants.push({ token, plan, records });
+    }
+    for (const { token, plan, records } of tenants) {
+      for (const endpoint of [
+        plan === 'history' ? '/history-orders' : '/orders',
+        '/service-history',
+      ]) {
+        const list = async (search: string, extra = '') => {
+          const r = await request<{
+            items: Array<{ id: string; openedAt: string }>;
+            hasNextPage: boolean;
+          }>('GET', `${endpoint}?search=${encodeURIComponent(search)}${extra}`, { token });
+          expect(r.status).toBe(200);
+          return r.body;
+        };
+        for (const fragment of ['abc', 'cdefg', '  ABCDEFG1234567890  ']) {
+          expect((await list(fragment)).items.map((v) => v.id)).toEqual([records[0]!.id]);
+        }
+        for (const fragment of ['7890', '1234567890', '890']) {
+          expect((await list(fragment)).items.map((v) => v.id).sort()).toEqual(
+            records.map((v) => v.id).sort(),
+          );
+        }
+        for (const fragment of [
+          'AB',
+          'ZZZZZ',
+          '%',
+          '_',
+          String.fromCharCode(92),
+          "' OR true --",
+          'ABCDEFG12345678901',
+        ])
+          expect((await list(fragment)).items).toEqual([]);
+        for (const fragment of ['Cl', 'PL', '  '])
+          expect((await list(fragment)).items.length).toBe(3);
+        expect(
+          (await list('1234567890', `&vehicleId=${records[2]!.vehicleId}`)).items.map((v) => v.id),
+        ).toEqual([records[2]!.id]);
+        expect(
+          (await list('1234567890', `&customerId=${records[1]!.customerId}`)).items.map(
+            (v) => v.id,
+          ),
+        ).toEqual([records[1]!.id]);
+        expect((await list('1234567890', '&status=cancelled')).items).toEqual([]);
+        if (plan === 'history')
+          expect((await list('1234567890', '&paymentStatus=paid')).items).toEqual([]);
+        const first = await list('1234567890', '&limit=1&page=1');
+        const second = await list('1234567890', '&limit=1&page=2');
+        expect(first.items).toHaveLength(1);
+        expect(first.hasNextPage).toBe(true);
+        expect(second.items).toHaveLength(1);
+        expect(second.items[0]!.id).not.toBe(first.items[0]!.id);
+        const visits = (await list('1234567890')).items;
+        if (endpoint !== '/orders')
+          expect(visits.map((v) => v.openedAt)).toEqual(
+            visits
+              .map((v) => v.openedAt)
+              .sort()
+              .reverse(),
+          );
+      }
+    }
+  });
+
   afterAll(async () => {
     if (app) await app.close();
     if (control?.isInitialized) {
