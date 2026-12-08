@@ -1019,3 +1019,45 @@ test("Ver visitas consulta el endpoint del ID seleccionado sin parámetros de b�
   assert.equal(request.request.params.get("page"), "2");
   request.flush({ items: [], hasNextPage: false });
 });
+
+test("limpiar búsqueda reinicia página y conserva cliente, vehículo, estatus y pago en ambos listados", async (t) => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const Type of [OrdersPage, HistoryPage]) {
+    const history = Type === HistoryPage;
+    const payment = history ? { paymentStatus: "paid" } : { isPaid: "false", pendingInvoicing: "true" };
+    const { page, http, navigation } = await searchPageFixture(t, Type, {
+      search: "ABC", page: "3", customerId: "c", vehicleId: "v", status: "completed", ...payment,
+    });
+    http.expectOne(() => true).flush({ page: 3, items: [], hasNextPage: false });
+    if (history) page.find("   ", "completed", "paid");
+    else { page.search.setValue("   "); await new Promise(r => setTimeout(r, 330)); }
+    const request = http.expectOne(() => true);
+    assert.equal(request.request.params.get("search") ?? "", "");
+    assert.equal(request.request.params.get("page"), "1");
+    assert.equal(request.request.params.get("customerId"), "c");
+    assert.equal(request.request.params.get("vehicleId"), "v");
+    assert.equal(request.request.params.get("status"), "completed");
+    for (const [key, value] of Object.entries(payment)) assert.equal(request.request.params.get(key), value);
+    assert.equal(navigation.at(-1).queryParams.search, null);
+    assert.equal(navigation.at(-1).queryParamsHandling, "merge");
+    request.flush({ page: 1, items: [], hasNextPage: false });
+  }
+});
+
+test("una respuesta cancelada no sustituye los resultados de una búsqueda posterior válida", async (t) => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const Type of [OrdersPage, HistoryPage]) {
+    const history = Type === HistoryPage;
+    const { page, http } = await searchPageFixture(t, Type, { search: "ABC" });
+    const old = http.expectOne(() => true);
+    if (history) page.find("DEF", "", "");
+    else { page.search.setValue("DEF"); await new Promise(r => setTimeout(r, 330)); }
+    assert.equal(old.cancelled, true);
+    const current = { page: 1, items: [{ id: "latest" }], hasNextPage: false };
+    http.expectOne(() => true).flush(current);
+    assert.throws(() => old.flush({ items: [{ id: "stale" }] }), /cancelled/i);
+    assert.deepEqual(history ? page.visits.value() : page.data(), current);
+  }
+});
