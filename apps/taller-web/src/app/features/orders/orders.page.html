@@ -64,6 +64,7 @@
           placeholder="Buscar por cliente, placa o número de serie"
           maxlength="100" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'order-search-help' : null"
         />
+        <p class="field-hint">Busca desde 3 caracteres; puedes escribir una parte de la serie.</p>
         @if (invalidSearch()) {
         <p id="order-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
         }
@@ -207,7 +208,7 @@
             </div>
             <div>
               <span class="detail-label">VEHÍCULO</span>
-              <app-order-list-vehicle [order]="order" />
+              <app-order-list-vehicle [order]="order" [visitsPath]="auth.hasPermission('vehicles.view') ? '/history' : null" />
             </div>
           </div>
 
@@ -230,7 +231,7 @@
               >
               <a
                 class="text-xs font-bold text-[#b94718] group-hover:underline dark:text-[#ff9a6f]"
-                [routerLink]="['/orders', order.id]"
+                [routerLink]="['/orders', order.id]" queryParamsHandling="preserve"
                 >Ver detalle →</a
               >
             </div>
@@ -305,7 +306,7 @@
                 >
               </td>
               <td class="p-4">
-                <app-order-list-vehicle [order]="order" />
+                <app-order-list-vehicle [order]="order" [visitsPath]="auth.hasPermission('vehicles.view') ? '/history' : null" />
               </td>
               <td class="p-4">{{ order.itemCount }}</td>
               <td class="p-4">
@@ -360,7 +361,7 @@
                 <div class="flex flex-col items-end gap-2">
                   <a
                     class="font-bold text-[#b94718] dark:text-[#ff9a6f]"
-                    [routerLink]="['/orders', order.id]"
+                    [routerLink]="['/orders', order.id]" queryParamsHandling="preserve"
                     >Ver detalle →</a
                   >
                   @if (billingAction(order); as action) {

@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, Input } from "@angular/core";
+import { RouterLink } from "@angular/router";
 import type { OrderVehicle } from "./order.models";
 import { formatMileageKm } from "./mileage-format";
 
 @Component({
   selector: "app-order-list-vehicle",
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <strong class="block">{{ order.vehicle.brandName }} {{ order.vehicle.modelName }}</strong>
@@ -15,9 +17,15 @@ import { formatMileageKm } from "./mileage-format";
     }
     <span class="block text-sm">{{ order.vehicle.year }} · {{ order.vehicle.color }}</span>
     <span class="block text-sm" [class.italic]="missingMileage">{{ mileageLabel }}</span>
+    @if (visitsPath) {
+      <a class="client-action mt-2 inline-block text-xs" [routerLink]="visitsPath"
+        [queryParams]="{ vehicleId: order.vehicle.id }"
+        [attr.aria-label]="'Ver visitas de ' + (order.vehicle.licensePlate || order.vehicle.numeroSerie || order.vehicle.modelName)">Ver visitas</a>
+    }
   `,
 })
 export class OrderListVehicleComponent {
+  @Input() visitsPath: string | null = null;
   @Input({ required: true }) order!: { vehicle: OrderVehicle; mileageKm?: number | null };
 
   get missingMileage(): boolean {

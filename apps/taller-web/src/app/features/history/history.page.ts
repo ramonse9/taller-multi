@@ -1,3 +1,4 @@
+import { AuthService } from "../../core/auth/auth.service";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,6 +27,7 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HistoryPage implements OnInit {
+  readonly canViewVehicles = inject(AuthService).hasPermission("vehicles.view");
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private activeRequest?: Subscription;
@@ -89,7 +91,12 @@ export class HistoryPage implements OnInit {
       if (value) params[key] = value;
     }
     this.visits.isLoading.set(true);
-    this.activeRequest = this.http.get<{ items: ServiceVisit[]; hasNextPage: boolean }>(environment.apiUrl + "/service-history", { params })
+    const vehicleId = this.filters().get("vehicleId");
+    // The vehicle endpoint accepts pagination only; combined filters use the general endpoint with the same exact ID.
+    const vehicleOnly = vehicleId && !params["search"] && !params["customerId"] && !params["status"] && !params["paymentStatus"];
+    const endpoint = vehicleOnly ? `/vehicles/${encodeURIComponent(vehicleId)}/service-history` : "/service-history";
+    const requestParams = vehicleOnly ? { page: params["page"] } : params;
+    this.activeRequest = this.http.get<{ items: ServiceVisit[]; hasNextPage: boolean }>(environment.apiUrl + endpoint, { params: requestParams })
       .pipe(finalize(() => this.visits.isLoading.set(false)), takeUntilDestroyed(this.destroyRef))
       .subscribe({ next: (result) => this.visits.value.set(result), error: () => this.visits.error.set(true) });
   }

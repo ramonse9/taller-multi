@@ -812,7 +812,7 @@ async function searchPageFixture(t, Type, params = {}) {
       if (changed) { route.snapshot.queryParamMap = convertToParamMap(params); query.next(route.snapshot.queryParamMap); }
       return Promise.resolve(changed);
     } } },
-    { provide: AuthService, useValue: { hasFeature: () => false } },
+    { provide: AuthService, useValue: { hasFeature: () => false, hasPermission: () => true } },
     { provide: ThemeService, useValue: {} },
   ]);
   const http = injector.get(HttpTestingController);
@@ -968,4 +968,54 @@ test("el editor compartido carga y guarda la serie completa sin perder datos", a
   }
   assert.equal(calls.length, before);
   assert.equal(original.numeroSerie, "1HGBH41JXMN109186");
+});
+
+test("ambas listas envían fragmentos de serie sin validación de captura y conservan identidades distintas", async (t) => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const Type of [OrdersPage, HistoryPage]) {
+    const isHistory = Type === HistoryPage;
+    const { page, http } = await searchPageFixture(t, Type, { search: "AB" });
+    for (const term of ["abc", "cdefg", "1234567890", "ABCDEFG1234567890", "ZZZ"]) {
+      if (isHistory) page.find(` ${term} `, "", "");
+      else { page.search.setValue(` ${term} `); await new Promise(r => setTimeout(r, 330)); }
+      const request = http.expectOne(r => r.url.endsWith(isHistory ? "/service-history" : "/orders"));
+      assert.equal(request.request.params.get("search"), term);
+      const items = term === "ZZZ" ? [] : [
+        { id: "a", vehicle: { id: "v1", numeroSerie: "ABCDEFG1234567890" } },
+        { id: "b", vehicle: { id: "v2", numeroSerie: "RSTUVWX1234567890" } },
+      ];
+      request.flush({ items, page: 1, hasNextPage: false });
+      assert.deepEqual((isHistory ? page.visits.value() : page.data()).items, items);
+    }
+  }
+});
+
+test("visitas de vehículo conservan su ID y filtros al paginar", async (t) => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const { page, http, navigation } = await searchPageFixture(t, HistoryPage, {
+    vehicleId: "vehicle-selected", search: "1234567890", status: "completed", page: "2",
+  });
+  const initial = http.expectOne(r => r.url.endsWith("/service-history"));
+  assert.equal(initial.request.params.get("vehicleId"), "vehicle-selected");
+  assert.equal(initial.request.params.get("page"), "2");
+  initial.flush({ items: [], hasNextPage: true });
+  page.changePage(3);
+  const next = http.expectOne(r => r.url.endsWith("/service-history"));
+  assert.equal(next.request.params.get("vehicleId"), "vehicle-selected");
+  assert.equal(next.request.params.get("search"), "1234567890");
+  assert.equal(next.request.params.get("status"), "completed");
+  assert.equal(next.request.params.get("page"), "3");
+  next.flush({ items: [], hasNextPage: false });
+  assert.equal(navigation.at(-1).queryParamsHandling, "merge");
+});
+
+
+test("Ver visitas consulta el endpoint del ID seleccionado sin parámetros de búsqueda no admitidos", async (t) => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const { http } = await searchPageFixture(t, HistoryPage, { vehicleId: "vehicle-selected", page: "2" });
+  const request = http.expectOne(r => r.url.endsWith("/vehicles/vehicle-selected/service-history"));
+  assert.deepEqual(request.request.params.keys(), ["page"]);
+  assert.equal(request.request.params.get("page"), "2");
+  request.flush({ items: [], hasNextPage: false });
 });
