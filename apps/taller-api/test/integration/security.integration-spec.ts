@@ -1,3 +1,4 @@
+import { VehicleSerialLength1700000051000 } from '../../src/database/migrations/public/1700000051000-vehicle-serial-length';
 import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -854,6 +855,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         HistoryPlan1700000048000,
         HistoryOrders1700000049000,
         OrderMileage1700000050000,
+        VehicleSerialLength1700000051000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -903,6 +905,58 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     baseUrl = `http://127.0.0.1:${address.port}/api`;
 
     platformToken = (await login(PLATFORM_EMAIL, PLATFORM_PASSWORD)).body.accessToken;
+  });
+
+  it('captures 10 or 17 serial characters in a new tenant and preserves edit semantics', async () => {
+    const t = await provisionAndLogin('Series completas', 'series@test.local', 'history');
+    const token = t.accessToken;
+    const b = await request<any>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca series' },
+    });
+    const m = await request<any>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: b.body.id, name: 'Modelo series' },
+    });
+    const c = await request<any>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Cliente series' },
+    });
+    const path = `/clients/${c.body.id}/vehicles`;
+    const base = { brandId: b.body.id, modelId: m.body.id, year: 2020, color: 'Gris' };
+    const created = await request<any>('POST', path, {
+      token,
+      body: { ...base, numeroSerie: ' 1hgbh41jxmn109186 ' },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.numeroSerie).toBe('1HGBH41JXMN109186');
+    const edit = (body: object) =>
+      request<any>('PATCH', `${path}/${created.body.id}`, { token, body });
+    expect((await edit({ color: 'Azul' })).body.numeroSerie).toBe('1HGBH41JXMN109186');
+    expect((await edit({ numeroSerie: ' jxmn109186 ' })).body.numeroSerie).toBe('JXMN109186');
+    expect((await edit({ numeroSerie: null })).body.numeroSerie).toBeNull();
+    expect((await edit({ numeroSerie: '1HGBH41JXMN109186' })).body.numeroSerie).toBe(
+      '1HGBH41JXMN109186',
+    );
+    expect((await edit({ numeroSerie: '   ' })).body.numeroSerie).toBeNull();
+    expect((await request<any>('POST', path, { token, body: base })).body.numeroSerie).toBeNull();
+    for (const numeroSerie of [
+      'A'.repeat(9),
+      'A'.repeat(11),
+      'A'.repeat(16),
+      'A'.repeat(18),
+      'I123456789',
+      'A1234 6789',
+    ]) {
+      expect((await request('POST', path, { token, body: { ...base, numeroSerie } })).status).toBe(
+        400,
+      );
+      expect((await edit({ numeroSerie })).status).toBe(400);
+    }
+    expect(
+      (await request<any>('GET', path, { token })).body.find((v: any) => v.id === created.body.id)
+        .numeroSerie,
+    ).toBeNull();
   });
 
   afterAll(async () => {
@@ -2879,7 +2933,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   });
 
   it('aprovisiona kilometraje opcional por orden en las dos modalidades', async () => {
-    const tenant = await provisionAndLogin('Kilometraje nuevo', 'kilometraje@test.local', 'history');
+    const tenant = await provisionAndLogin(
+      'Kilometraje nuevo',
+      'kilometraje@test.local',
+      'history',
+    );
     const columns = await control.query(
       `SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns
        WHERE table_schema = $1 AND column_name = 'mileage_km' ORDER BY table_name`,
@@ -2897,7 +2955,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       'SELECT version FROM public.tenant_schema_versions WHERE company_id = $1',
       [tenant.company.id],
     );
-    expect(versions).toEqual([{ version: 31 }]);
+    expect(versions).toEqual([{ version: TENANT_BASE_VERSION }]);
   });
 
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {
@@ -9405,7 +9463,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(activeModels.body.totalItems).toBe(0);
   });
 
-  it('registra vehículos con los últimos 10 caracteres del VIN y campos obligatorios', async () => {
+  it('registra vehículos con series de 10 o 17 caracteres y campos obligatorios', async () => {
     const tenant = await provisionAndLogin('Vehicles Integration', 'vehicles.admin@test.local');
     const client = await request<ClientResponse>('POST', '/clients', {
       token: tenant.accessToken,
@@ -9438,7 +9496,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         numeroSerie: '1HGBH41JXMN109186',
       },
     });
-    expect(fullVin.status).toBe(400);
+    expect(fullVin.status).toBe(201);
 
     const vehicle = await request<VehicleResponse>('POST', `/clients/${client.body.id}/vehicles`, {
       token: tenant.accessToken,

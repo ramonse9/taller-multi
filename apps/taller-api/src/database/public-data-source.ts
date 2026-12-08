@@ -1,3 +1,4 @@
+import { VehicleSerialLength1700000051000 } from './migrations/public/1700000051000-vehicle-serial-length';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
 import { PUBLIC_ENTITIES } from './database-options';
@@ -110,6 +111,7 @@ export default new DataSource({
     HistoryPlan1700000048000,
     HistoryOrders1700000049000,
     OrderMileage1700000050000,
+    VehicleSerialLength1700000051000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

@@ -10,8 +10,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 31;
-export const TENANT_BASE_NAME = 'tenant-base-v31';
+export const TENANT_BASE_VERSION = 32;
+export const TENANT_BASE_NAME = 'tenant-base-v32';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -73,14 +73,14 @@ export class TenantMigrator {
         customer_id uuid NOT NULL REFERENCES ${s}.customers(id) ON DELETE RESTRICT,
         brand_id uuid NOT NULL REFERENCES public.vehicle_brands(id),
         model_id uuid NOT NULL REFERENCES public.vehicle_models(id),
-        serial_number varchar(10), license_plate varchar(20), model_year smallint NOT NULL,
+        serial_number varchar(17), license_plate varchar(20), model_year smallint NOT NULL,
         color varchar(50) NOT NULL,
         is_active boolean NOT NULL DEFAULT true,
         created_by_user_id uuid NOT NULL REFERENCES public.users(id),
         updated_by_user_id uuid NOT NULL REFERENCES public.users(id),
         created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
         UNIQUE (customer_id, brand_id, serial_number),
-        CHECK (serial_number IS NULL OR serial_number ~ '^[A-HJ-NPR-Z0-9]{10}$'),
+        CONSTRAINT vehicles_serial_number_format CHECK (serial_number IS NULL OR serial_number ~ '^([A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$'),
         CHECK (model_year BETWEEN 1886 AND 2200),
         CHECK (char_length(trim(color)) BETWEEN 1 AND 50)
       )`,

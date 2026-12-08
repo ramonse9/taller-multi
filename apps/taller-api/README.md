@@ -208,3 +208,31 @@ Cuando `view` vale `service_history`, renderizar la proyección de servicio. En 
 | 422 | En la captura de una simple, cliente o vehículo inactivos, ajenos o sin relación válida. |
 
 Los errores incluyen `statusCode`, `message` (texto o lista), `path` y `timestamp`. Los accesos financieros directos también validan el plan. La excepción de lectura de facturas históricas al pasar de Facturación a Control se limita a ese plan. [Matriz completa de capacidades](docs/subscription-plans.md)
+
+### Número de serie del vehículo: 10 o 17 caracteres
+
+`POST /clients/:clientId/vehicles` y `PATCH /clients/:clientId/vehicles/:id`
+aceptan `numeroSerie` con exactamente 10 o 17 caracteres: letras A–Z y números,
+sin I, O ni Q. Se eliminan espacios exteriores y se convierte a mayúsculas;
+los espacios internos se rechazan. No se comprueba el dígito verificador.
+
+En creación, omitir el campo lo guarda como `null`. En edición, omitirlo conserva
+el valor; enviar `null`, `""` o solo espacios lo borra. Las respuestas conservan
+la serie completa sin recortar. Por ejemplo: `{"numeroSerie":"1HGBH41JXMN109186"}`.
+
+Antes de usar esta captura en desarrollo, aplica la migración pública
+`1700000051000-vehicle-serial-length.ts` desde la raíz del repositorio:
+
+```bash
+npm run migration:public:run --workspace=apps/taller-api
+```
+
+El comando usa la conexión de `apps/taller-api/.env`. La migración amplía
+`vehicles.serial_number` a `varchar(17)` y actualiza el CHECK en todos los tenants
+existentes sin cambiar sus datos ni la unicidad actual. Las compañías nuevas
+reciben el esquema base v32. La reversión se bloquea si existen series de 17
+caracteres para impedir pérdida de información.
+
+Esta etapa no modifica el buscador ni el contrato de historial compartido por
+serie; su adaptación y la captura de 17 caracteres en frontend se realizan por
+separado.

@@ -44,13 +44,17 @@ export class CreateVehicleDto {
   @ApiPropertyOptional({
     example: 'A123456789',
     nullable: true,
-    description: 'Últimos 10 caracteres del VIN, sin I, O ni Q',
+    description:
+      'VIN completo de 17 caracteres o sus últimos 10, sin I, O ni Q. Opcional; null o texto vacío borra el dato en edición. Omitirlo conserva el valor.',
+    minLength: 10,
+    maxLength: 17,
+    pattern: '^(?:[A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$',
   })
   @Transform(normalizeNullableUppercase)
   @IsOptional()
   @IsString()
-  @Matches(/^[A-HJ-NPR-Z0-9]{10}$/, {
-    message: 'numeroSerie debe contener exactamente los últimos 10 caracteres válidos del VIN',
+  @Matches(/^(?:[A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$/, {
+    message: 'numeroSerie debe contener exactamente 10 o 17 caracteres válidos, sin I, O ni Q',
   })
   numeroSerie?: string | null;
 
@@ -78,7 +82,14 @@ export class VehicleResponseDto {
   @ApiProperty() modelName!: string;
   @ApiProperty() year!: number;
   @ApiProperty() color!: string;
-  @ApiProperty({ nullable: true, type: String }) numeroSerie!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    minLength: 10,
+    maxLength: 17,
+    pattern: '^(?:[A-HJ-NPR-Z0-9]{10}|[A-HJ-NPR-Z0-9]{17})$',
+  })
+  numeroSerie!: string | null;
   @ApiProperty({ nullable: true, type: String }) licensePlate!: string | null;
   @ApiProperty() isActive!: boolean;
   @ApiProperty({ format: 'uuid' }) createdByUserId!: string;
