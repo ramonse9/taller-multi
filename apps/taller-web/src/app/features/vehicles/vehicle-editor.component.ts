@@ -1,3 +1,4 @@
+import { normalizeVehicleSerial, vehicleSerialValidator } from "./vehicle-serial";
 import { ChangeDetectionStrategy, Component, DestroyRef, Input, OnInit, computed, inject, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -76,7 +77,7 @@ export class VehicleEditorComponent implements OnInit {
     }),
     numeroSerie: new FormControl("", {
       nonNullable: true,
-      validators: [Validators.pattern(/^[A-HJ-NPR-Z0-9]{10}$/i)],
+      validators: [vehicleSerialValidator],
     }),
     licensePlate: new FormControl("", {
       nonNullable: true,
@@ -239,10 +240,7 @@ export class VehicleEditorComponent implements OnInit {
   formatNumeroSerie(): void {
     const control = this.form.controls.numeroSerie;
     control.setValue(
-      control.value
-        .toUpperCase()
-        .replace(/[^A-HJ-NPR-Z0-9]/g, "")
-        .slice(0, 10),
+      normalizeVehicleSerial(control.value),
       { emitEvent: false },
     );
   }
@@ -267,7 +265,7 @@ export class VehicleEditorComponent implements OnInit {
       modelId: raw.modelId,
       year: raw.year,
       color: raw.color.trim(),
-      numeroSerie: raw.numeroSerie.trim() || null,
+      numeroSerie: normalizeVehicleSerial(raw.numeroSerie) || null,
       licensePlate: raw.licensePlate.trim() || null,
     };
     const current = this.editing();

@@ -897,3 +897,75 @@ test("Historial conserva resultados, bloquea Enter y URLs cortas y mantiene filt
   await Promise.resolve();
   http.expectOne(r => r.url.endsWith("/service-history")).flush(confirmed);
 });
+
+test("la serie admite 10/17, conserva espacios internos inválidos y no recorta valores", async (t) => {
+  const { FormControl } = await import("@angular/forms");
+  const { vehicleSerialValidator, normalizeVehicleSerial } = await import("../src/app/features/vehicles/vehicle-serial.ts");
+  for (const value of ["", "   ", "abcd123456", " 1hgbh41jxmn109186 "]) {
+    assert.equal(new FormControl(value, vehicleSerialValidator).valid, true);
+  }
+  for (const value of ["A".repeat(9), "A".repeat(11), "A".repeat(16), "A".repeat(18)]) {
+    assert.equal(new FormControl(value, vehicleSerialValidator).hasError("serialLength"), true);
+  }
+  for (const value of ["I123456789", "O123456789", "Q123456789", "ABCD 12345", "ABCD-12345"]) {
+    assert.equal(new FormControl(value, vehicleSerialValidator).hasError("serialCharacters"), true);
+  }
+  assert.equal(normalizeVehicleSerial(" abcd 12345 "), "ABCD 12345");
+  assert.equal(normalizeVehicleSerial("a".repeat(18)), "A".repeat(18));
+  for (const feature of ["history_orders", "service_orders"]) {
+    const calls = [];
+    const page = fixture(t, ["vehicles.create"], feature, {}, null, {
+      create: (clientId, payload) => { calls.push({ clientId, payload }); return of({ id: "v", ...payload, isActive: true }); },
+    }).component(OrderWizardPage);
+    page.orderForm.controls.customerId.setValue("client");
+    page.goTo(2);
+    for (const value of ["abcd123456", " 1hgbh41jxmn109186 ", ""]) {
+      page.vehicleForm.patchValue({ brandId: "b", modelId: "m", year: 2020, color: "Gris", numeroSerie: value });
+      page.formatNumeroSerie();
+      page.saveVehicle();
+      assert.equal(calls.at(-1).payload.numeroSerie, normalizeVehicleSerial(value) || null);
+      assert.equal(page.step(), 2);
+    }
+    const before = calls.length;
+    for (const value of ["A".repeat(18), "ABCD 12345", "I123456789"]) {
+      page.vehicleForm.patchValue({ brandId: "b", modelId: "m", year: 2020, color: "Gris", numeroSerie: value });
+      page.formatNumeroSerie();
+      page.saveVehicle();
+    }
+    assert.equal(calls.length, before);
+  }
+});
+
+test("el editor compartido carga y guarda la serie completa sin perder datos", async (t) => {
+  const { VehicleEditorComponent } = await import("../src/app/features/vehicles/vehicle-editor.component.ts");
+  const original = { id: "v", brandId: "b", modelId: "m", brandName: "Marca", modelName: "Modelo", year: 2020, color: "Gris", numeroSerie: "1HGBH41JXMN109186", licensePlate: "ABC-123", isActive: true };
+  const calls = [];
+  const injector = createEnvironmentInjector([
+    { provide: AuthService, useValue: { hasPermission: (p) => ["vehicles.edit", "vehicle_catalog.view"].includes(p), hasFeature: () => true } },
+    { provide: VehicleCatalogService, useValue: { listBrands: () => of({ items: [] }), listModels: () => of({ items: [] }) } },
+    { provide: VehiclesService, useValue: { update: (_client, _id, payload) => { calls.push(payload); return of({ ...original, ...payload }); } } },
+  ]);
+  t.after(() => injector.destroy());
+  const editor = runInInjectionContext(injector, () => new VehicleEditorComponent());
+  editor.clientId = "client";
+  editor.vehicle = original;
+  editor.ngOnInit();
+  assert.equal(editor.form.controls.numeroSerie.value, original.numeroSerie);
+  editor.form.controls.color.setValue("Azul");
+  editor.save();
+  assert.equal(calls[0].numeroSerie, original.numeroSerie);
+  for (const value of ["abcd123456", " 1hgbh41jxmn109186 ", ""]) {
+    editor.form.controls.numeroSerie.setValue(value);
+    editor.formatNumeroSerie();
+    editor.save();
+    assert.equal(calls.at(-1).numeroSerie, value.trim().toUpperCase() || null);
+  }
+  const before = calls.length;
+  for (const value of ["A".repeat(11), "A".repeat(18), "ABCD 12345", "Q123456789"]) {
+    editor.form.controls.numeroSerie.setValue(value);
+    editor.formatNumeroSerie();
+    editor.save();
+  }
+  assert.equal(calls.length, before);
+  assert.equal(original.numeroSerie, "1HGBH41JXMN109186");
+});

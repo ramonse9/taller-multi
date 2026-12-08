@@ -232,6 +232,10 @@
               {{ current.vehicle.year }} · {{ current.vehicle.color }} · {{
               current.vehicle.licensePlate || 'Sin placa' }}
             </p>
+            @if (current.vehicle.numeroSerie) {
+            <p class="break-all text-sm">Serie: {{ current.vehicle.numeroSerie }}</p>
+            }
+
             <a
               class="mt-3 inline-block text-xs font-bold text-[#b94718] dark:text-[#ff9a6f]"
               routerLink="/orders"

@@ -10,6 +10,9 @@ import { formatMileageKm } from "./mileage-format";
     @if (order.vehicle.licensePlate) {
       <span class="block">{{ order.vehicle.licensePlate }}</span>
     }
+    @if (order.vehicle.numeroSerie) {
+      <span class="block break-all text-xs">Serie: {{ order.vehicle.numeroSerie }}</span>
+    }
     <span class="block text-sm">{{ order.vehicle.year }} · {{ order.vehicle.color }}</span>
     <span class="block text-sm" [class.italic]="missingMileage">{{ mileageLabel }}</span>
   `,

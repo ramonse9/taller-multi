@@ -1,3 +1,4 @@
+import { normalizeVehicleSerial, vehicleSerialValidator } from "../vehicles/vehicle-serial";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -200,7 +201,7 @@ export class OrderWizardPage implements OnInit {
     }),
     numeroSerie: new FormControl("", {
       nonNullable: true,
-      validators: [Validators.pattern(/^[A-HJ-NPR-Z0-9]{10}$/i)],
+      validators: [vehicleSerialValidator],
     }),
     licensePlate: new FormControl("", {
       nonNullable: true,
@@ -395,7 +396,7 @@ export class OrderWizardPage implements OnInit {
       modelId: raw.modelId,
       year: raw.year,
       color: raw.color.trim(),
-      numeroSerie: raw.numeroSerie.trim() || null,
+      numeroSerie: normalizeVehicleSerial(raw.numeroSerie) || null,
       licensePlate: raw.licensePlate.trim() || null,
     };
     this.quickSaving.set(true);
@@ -697,10 +698,7 @@ export class OrderWizardPage implements OnInit {
   formatNumeroSerie(): void {
     const control = this.vehicleForm.controls.numeroSerie;
     control.setValue(
-      control.value
-        .toUpperCase()
-        .replace(/[^A-HJ-NPR-Z0-9]/g, "")
-        .slice(0, 10),
+      normalizeVehicleSerial(control.value),
       { emitEvent: false },
     );
   }

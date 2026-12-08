@@ -27,8 +27,8 @@
       <div class="text-sm">
         <dt class="inline font-semibold">Placa: </dt>
         <dd class="inline">{{ visit.vehicle.licensePlate || 'Sin placa' }}</dd>
-        @if (!visit.vehicle.licensePlate && visit.vehicle.numeroSerie) {
-        <dt class="inline font-semibold"> · Serie: </dt><dd class="inline">{{ visit.vehicle.numeroSerie }}</dd>
+        @if (visit.vehicle.numeroSerie) {
+        <dt class="inline font-semibold"> · Serie: </dt><dd class="inline break-all">{{ visit.vehicle.numeroSerie }}</dd>
         }
       </div>
       <div class="text-sm">

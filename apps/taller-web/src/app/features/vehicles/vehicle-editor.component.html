@@ -151,15 +151,20 @@
           class="field-control font-[var(--mono)] uppercase"
           id="vehicle-serial"
           formControlName="numeroSerie"
-          maxlength="10"
+          maxlength="17"
           autocomplete="off"
-          placeholder="Últimos 10 caracteres"
+          placeholder="10 o 17 caracteres"
+          aria-describedby="vehicle-serial-help vehicle-serial-error"
           (input)="formatNumeroSerie()"
-        />@if (form.controls.numeroSerie.touched && form.controls.numeroSerie.invalid) {
-        <small class="field-error">Captura exactamente 10 caracteres válidos, sin I, O ni Q.</small>
-        } @else {
-        <span class="field-hint">Permite consultar el historial con otros clientes.</span>
-        }
+        />
+        <span class="field-hint" id="vehicle-serial-help">Captura los 17 caracteres completos o los últimos 10 del número de serie</span>
+        <small class="field-error" id="vehicle-serial-error">
+          @if (form.controls.numeroSerie.touched && form.controls.numeroSerie.hasError('serialLength')) {
+            El número de serie debe tener exactamente 10 o 17 caracteres
+          } @else if (form.controls.numeroSerie.touched && form.controls.numeroSerie.hasError('serialCharacters')) {
+            Usa letras y números, sin I, O ni Q ni espacios internos.
+          }
+        </small>
       </div>
       <div>
         <label class="field-label" for="vehicle-plate">Placa (opcional)</label

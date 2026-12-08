@@ -234,9 +234,11 @@
               >{{ vehicle.brandName }} {{ vehicle.modelName }}</strong
             ><span class="text-sm text-[#63717d] dark:text-[#afbed0]"
               >{{ vehicle.year }} · {{ vehicle.color }}<br />{{
-              vehicle.licensePlate || vehicle.numeroSerie || 'Sin identificador'
+              vehicle.licensePlate || 'Sin placa'
               }}</span
-            ></button>
+            >
+            @if (vehicle.numeroSerie) { <span class="block break-all font-[var(--mono)] text-xs">Serie: {{ vehicle.numeroSerie }}</span> }
+            </button>
           @if (canEditVehicle()) {
           <footer class="flex justify-end border-t border-[#e2e7ec] px-5 py-3 dark:border-[#38516d]">
             <button type="button" class="bg-transparent p-0 text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
@@ -382,15 +384,24 @@
             </div>
           </div>
           <div>
-            <label class="field-label" for="quick-serial">Número de serie</label
+            <label class="field-label" for="quick-serial">Número de serie (opcional)</label
             ><input
               class="field-control font-[var(--mono)] uppercase"
               id="quick-serial"
               formControlName="numeroSerie"
-              maxlength="10"
-              placeholder="Últimos 10 caracteres"
+              maxlength="17"
+              placeholder="10 o 17 caracteres"
+              aria-describedby="quick-serial-help quick-serial-error"
               (input)="formatNumeroSerie()"
             />
+            <span class="field-hint" id="quick-serial-help">Captura los 17 caracteres completos o los últimos 10 del número de serie</span>
+            <small class="field-error" id="quick-serial-error">
+              @if (vehicleForm.controls.numeroSerie.touched && vehicleForm.controls.numeroSerie.hasError('serialLength')) {
+                El número de serie debe tener exactamente 10 o 17 caracteres
+              } @else if (vehicleForm.controls.numeroSerie.touched && vehicleForm.controls.numeroSerie.hasError('serialCharacters')) {
+                Usa letras y números, sin I, O ni Q ni espacios internos.
+              }
+            </small>
           </div>
           <div>
             <label class="field-label" for="quick-plate">Placa</label
@@ -433,7 +444,7 @@
         <strong class="block text-lg">{{ vehicle.brandName }} {{ vehicle.modelName }}</strong>
         <p>{{ vehicle.year }} · {{ vehicle.color }}</p>
         <p>Placa: {{ vehicle.licensePlate || 'No registrada' }}</p>
-        <p>Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
+        <p class="break-all">Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
       </section>
       }
     }
@@ -830,7 +841,7 @@
             }}</span
           >
           <p class="text-sm">Placa: {{ selectedVehicle()?.licensePlate || 'No registrada' }}</p>
-          <p class="text-sm">Serie: {{ selectedVehicle()?.numeroSerie || 'No registrado' }}</p>
+          <p class="break-all text-sm">Serie: {{ selectedVehicle()?.numeroSerie || 'No registrado' }}</p>
         </div>
       </div>
       <div class="p-6">
