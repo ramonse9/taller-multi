@@ -45,6 +45,7 @@ interface OrderRow {
   customer_id: string;
   customer_type: 'person' | 'company';
   customer_name: string;
+  customer_phone: string | null;
   vehicle_id: string;
   brand_name: string;
   model_name: string;
@@ -1051,7 +1052,7 @@ export class OrdersService {
   private orderSelect(schema: string): string {
     return `SELECT service_order.id, service_order.folio::text AS folio,
       service_order.external_folio, service_order.mileage_km,
-      service_order.customer_id, customer.customer_type, customer.display_name AS customer_name,
+      service_order.customer_id, customer.customer_type, customer.display_name AS customer_name, customer.phone AS customer_phone,
       service_order.vehicle_id, brand.name AS brand_name, model.name AS model_name,
       vehicle.model_year, vehicle.color, vehicle.serial_number, vehicle.license_plate,
       service_order.status, service_order.subtotal, service_order.total,
@@ -1113,6 +1114,7 @@ export class OrdersService {
         id: row.customer_id,
         type: row.customer_type,
         displayName: row.customer_name,
+        phone: row.customer_phone,
       },
       vehicle: {
         id: row.vehicle_id,

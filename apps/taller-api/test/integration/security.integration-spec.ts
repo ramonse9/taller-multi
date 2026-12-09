@@ -984,7 +984,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ].entries()) {
         const c = await request<ClientResponse>('POST', '/clients', {
           token,
-          body: { type: 'person', displayName: 'Cliente fragmentos ' + index },
+          body: {
+            type: 'person',
+            displayName: 'Cliente fragmentos ' + index,
+            phone: index === 0 ? '6671043281' : null,
+          },
         });
         const v = await request<VehicleResponse>('POST', `/clients/${c.body.id}/vehicles`, {
           token,
@@ -1096,6 +1100,15 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         expect(first.hasNextPage).toBe(true);
         expect(second.items).toHaveLength(1);
         expect(second.items[0]!.id).not.toBe(first.items[0]!.id);
+        const customerPhones = await request<{
+          items: Array<{ customer: { id: string; phone: string | null } }>;
+        }>('GET', endpoint, { token });
+        expect(customerPhones.status).toBe(200);
+        for (const item of customerPhones.body.items) {
+          expect(item.customer.phone).toBe(
+            item.customer.id === records[0]!.customerId ? '6671043281' : null,
+          );
+        }
         const visits = (await list('1234567890')).items;
         if (endpoint !== '/orders')
           expect(visits.map((v) => v.openedAt)).toEqual(
@@ -3746,7 +3759,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       openedAt: original.body.openedAt,
       closedAt: original.body.closedAt,
       status: 'completed',
-      customer: { id: ids.customerId, type: 'person', displayName: 'Cliente B3' },
+      customer: { id: ids.customerId, type: 'person', displayName: 'Cliente B3', phone: null },
       vehicle: {
         id: ids.vehicleId,
         brandName: 'Marca B3',

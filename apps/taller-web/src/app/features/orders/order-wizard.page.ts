@@ -1,3 +1,4 @@
+import { formatCustomerPhone } from "./order-list-customer.component";
 import { normalizeVehicleSerial, vehicleSerialValidator } from "../vehicles/vehicle-serial";
 import {
   ChangeDetectionStrategy,
@@ -85,10 +86,8 @@ export class OrderWizardPage implements OnInit {
   readonly clientTotal = signal(0);
   readonly searchingClients = signal(false);
   readonly clientListError = signal("");
-  readonly selectedClientSummary = signal<{
-    id: string;
-    displayName: string;
-  } | null>(null);
+  readonly formatCustomerPhone = formatCustomerPhone;
+  readonly selectedClientSummary = signal<(Pick<Client, "id" | "displayName" | "type"> & { phone?: string | null }) | null>(null);
   readonly vehicles = signal<Vehicle[]>([]);
   readonly brands = signal<VehicleBrand[]>([]);
   readonly models = signal<VehicleModel[]>([]);
@@ -128,7 +127,7 @@ export class OrderWizardPage implements OnInit {
     return this.clients();
   }
 
-  selectedClient(): { id: string; displayName: string } | null {
+  selectedClient(): (Pick<Client, "id" | "displayName" | "type"> & { phone?: string | null }) | null {
     return (
       this.clients().find(
         ({ id }) => id === this.orderForm.controls.customerId.value,
@@ -292,6 +291,8 @@ export class OrderWizardPage implements OnInit {
     this.selectedClientSummary.set({
       id: client.id,
       displayName: client.displayName,
+      phone: client.phone,
+      type: client.type,
     });
     this.editingVehicle.set(null);
     this.orderForm.controls.customerId.setValue(client.id);
@@ -892,6 +893,8 @@ export class OrderWizardPage implements OnInit {
     this.selectedClientSummary.set({
       id: order.customer.id,
       displayName: order.customer.displayName,
+      phone: order.customer.phone,
+      type: order.customer.type,
     });
     this.orderForm.controls.customerId.setValue(order.customer.id);
     this.orderForm.controls.vehicleId.setValue(order.vehicle.id);

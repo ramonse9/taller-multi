@@ -9,6 +9,7 @@ export interface OrderCustomer {
   id: string;
   type: CustomerType;
   displayName: string;
+  phone?: string | null;
 }
 
 export interface OrderVehicle {

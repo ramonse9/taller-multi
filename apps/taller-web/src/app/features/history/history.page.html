@@ -67,7 +67,7 @@
             {{ formatShortDate(visit.openedAt) }}
           </time>
         </td>
-        <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4"><span class="detail-label lg:hidden">Cliente</span><strong class="block">{{ visit.customer.displayName }}</strong></td>
+        <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4"><span class="detail-label lg:hidden">Cliente</span><app-order-list-customer [customer]="visit.customer" /></td>
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
           <span class="detail-label lg:hidden">Vehículo</span>
           <app-order-list-vehicle [order]="visit" [visitsPath]="canViewVehicles ? '.' : null" />

@@ -29,7 +29,7 @@ function orderFrom(schema: string): string {
 }
 const orderColumns = `'simple' AS mode, o.id, o.folio::text,
   o.external_folio AS "externalFolio", o.mileage_km AS "mileageKm",
-  json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name) AS customer,
+  json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name, 'phone', c.phone) AS customer,
   json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
     'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,
   o.work_performed AS "workPerformed", o.status, o.payment_status AS "paymentStatus",

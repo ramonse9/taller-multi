@@ -439,12 +439,20 @@
     }
     @if (!loading() && step() === 3) {
       @if (selectedVehicle(); as vehicle) {
-      <section class="form-card-tw mb-4 p-5 text-sm" aria-label="Resumen del vehículo seleccionado">
-        <span class="detail-label">{{ selectedClient()?.displayName }}</span>
-        <strong class="block text-lg">{{ vehicle.brandName }} {{ vehicle.modelName }}</strong>
-        <p>{{ vehicle.year }} · {{ vehicle.color }}</p>
-        <p>Placa: {{ vehicle.licensePlate || 'No registrada' }}</p>
-        <p class="break-all">Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
+      <section class="form-card-tw mb-4 grid gap-5 p-5 text-sm sm:grid-cols-2" aria-label="Resumen del cliente y vehículo seleccionados">
+        <div class="min-w-0">
+          <span class="detail-label">CLIENTE</span>
+          <strong class="block break-words text-lg">{{ selectedClient()?.displayName }}</strong>
+          <p>{{ formatCustomerPhone(selectedClient()?.phone) }}</p>
+          <p>{{ selectedClient()?.type === 'company' ? 'Empresa' : 'Persona' }}</p>
+        </div>
+        <div class="min-w-0 border-t border-[#d5dce3] pt-4 dark:border-[#38516d] sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+          <span class="detail-label">VEHÍCULO</span>
+          <strong class="block break-words text-lg">{{ vehicle.brandName }} {{ vehicle.modelName }}</strong>
+          <p>{{ vehicle.year }} · {{ vehicle.color }}</p>
+          <p>Placa: {{ vehicle.licensePlate || 'No registrada' }}</p>
+          <p class="break-all">Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
+        </div>
       </section>
       }
     }

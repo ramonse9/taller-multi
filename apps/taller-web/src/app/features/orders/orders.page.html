@@ -197,13 +197,7 @@
           >
             <div>
               <span class="detail-label">CLIENTE</span>
-              <strong class="mt-1 block"
-                >{{ order.customer.displayName }}</strong
-              >
-              <span class="text-xs text-[#63717d] dark:text-[#afbed0]"
-                >{{ order.customer.type === 'company' ? 'Empresa' : 'Persona'
-                }}</span
-              >
+              <app-order-list-customer [customer]="order.customer" />
             </div>
             <div>
               <span class="detail-label">VEHÍCULO</span>
@@ -298,11 +292,7 @@
                 >
               </td>
               <td class="p-4">
-                <strong class="block">{{ order.customer.displayName }}</strong
-                ><span class="text-xs text-[#63717d] dark:text-[#afbed0]"
-                  >{{ order.customer.type === 'company' ? 'Empresa' : 'Persona'
-                  }}</span
-                >
+                <app-order-list-customer [customer]="order.customer" />
               </td>
               <td class="p-4">
                 <app-order-list-vehicle [order]="order" [visitsPath]="auth.hasPermission('vehicles.view') ? '/history' : null" />

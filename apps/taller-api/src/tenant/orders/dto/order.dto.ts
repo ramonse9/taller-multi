@@ -356,6 +356,7 @@ export class OrderCustomerResponseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ enum: ['person', 'company'] }) type!: 'person' | 'company';
   @ApiProperty() displayName!: string;
+  @ApiProperty({ type: String, nullable: true, example: '6671043281' }) phone!: string | null;
 }
 
 export class OrderVehicleResponseDto {

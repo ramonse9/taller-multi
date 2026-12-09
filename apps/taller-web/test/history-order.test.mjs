@@ -1085,3 +1085,27 @@ test("la X del buscador de Historial recarga sin texto, conserva filtros y cance
   await Promise.resolve();
   http.expectOne(() => true).flush(result);
 });
+
+test("teléfono del cliente agrupa diez dígitos y conserva prefijos o números de otra longitud", async () => {
+  const { formatCustomerPhone } = await import("../src/app/features/orders/order-list-customer.component.ts");
+  assert.equal(formatCustomerPhone("6671043281"), "667 104 32 81");
+  assert.equal(formatCustomerPhone(" (667) 104-32-81 "), "667 104 32 81");
+  assert.equal(formatCustomerPhone("+526671043281"), "+52 667 104 32 81");
+  assert.equal(formatCustomerPhone(null), "Sin teléfono");
+  assert.equal(formatCustomerPhone(undefined), "Sin teléfono");
+  assert.equal(formatCustomerPhone("   "), "Sin teléfono");
+  assert.equal(formatCustomerPhone("12345"), "12345");
+});
+
+test("el resumen del paso tres conserva teléfono y tipo del cliente aunque cambie el resultado de búsqueda", (t) => {
+  for (const feature of ["history_orders", "service_orders"]) {
+    const page = fixture(t, ["orders.create"], feature).component(OrderWizardPage);
+    for (const type of ["person", "company"]) {
+      const client = { id: type, displayName: "Cliente seleccionado", phone: "6671043281", type };
+      page.selectClient(client);
+      page.clients.set([]);
+      assert.deepEqual(page.selectedClient(), client);
+      assert.equal(page.formatCustomerPhone(page.selectedClient().phone), "667 104 32 81");
+    }
+  }
+});
