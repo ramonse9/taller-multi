@@ -2,6 +2,8 @@ import { SessionUser } from "../../core/auth/auth.models";
 import { SubscriptionPlanCode } from "../../core/subscriptions/subscription.models";
 
 export interface CreateCompanyInput {
+  historyTrackOperationalStatus?: boolean;
+  historyTrackPayment?: boolean;
   name: string;
   loginCode: string;
   companyTypeCode: string;

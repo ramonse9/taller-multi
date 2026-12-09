@@ -36,6 +36,8 @@ export interface SubscriptionPlan {
 }
 
 export interface SubscriptionSummary {
+  historyTrackOperationalStatus: boolean;
+  historyTrackPayment: boolean;
   companyId: string;
   planCode: SubscriptionPlanCode;
   planName: string;
@@ -52,6 +54,8 @@ export interface CompanySubscription extends SubscriptionSummary {
 }
 
 export interface ChangeSubscriptionInput {
+  historyTrackOperationalStatus?: boolean;
+  historyTrackPayment?: boolean;
   planCode: SubscriptionPlanCode;
   status: SubscriptionStatus;
   reason?: string;

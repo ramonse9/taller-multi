@@ -213,6 +213,7 @@
               class="grid gap-1.5 text-xs font-bold uppercase tracking-wider"
               >Nuevo plan<select
                 class="field-control normal-case"
+                [disabled]="company.saving"
                 (change)="setPlan(company.companyId, $any($event.target).value)"
               >
                 @for (plan of plans(); track plan.code) {
@@ -230,6 +231,7 @@
               >Nuevo estatus<select
                 class="field-control normal-case"
                 [value]="company.draftStatus"
+                [disabled]="company.saving"
                 (change)="setStatus(company.companyId, $any($event.target).value)"
               >
                 <option value="active">Activa</option>
@@ -238,6 +240,14 @@
                 <option value="canceled">Cancelada</option>
               </select></label
             >
+            @if (company.draftPlanCode === 'history') {
+            <fieldset class="grid gap-3 sm:col-span-2 xl:col-span-1" [disabled]="company.saving">
+              <legend class="mb-2 text-sm font-bold">Seguimiento de órdenes</legend>
+              <label class="flex items-start gap-3 text-sm"><input class="mt-1 shrink-0" type="checkbox" [checked]="company.draftHistoryTrackOperationalStatus" (change)="setTracking(company.companyId, 'draftHistoryTrackOperationalStatus', $any($event.target).checked)" />Dar seguimiento al estatus de las órdenes</label>
+              <label class="flex items-start gap-3 text-sm"><input class="mt-1 shrink-0" type="checkbox" [checked]="company.draftHistoryTrackPayment" (change)="setTracking(company.companyId, 'draftHistoryTrackPayment', $any($event.target).checked)" />Dar seguimiento al pago de las órdenes</label>
+              <p class="text-xs text-[#63717d] dark:text-[#afbed0]">Desactivar una opción oculta sus controles y filtros, pero conserva los datos anteriores.</p>
+            </fieldset>
+            }
             <button
               type="button"
               class="w-full bg-[#e86a33] px-5 py-3 font-bold text-white transition hover:bg-[#c95527] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e86a33] disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2 xl:col-span-1"

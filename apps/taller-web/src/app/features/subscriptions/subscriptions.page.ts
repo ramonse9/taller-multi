@@ -21,6 +21,8 @@ import { SubscriptionsService } from "../../core/subscriptions/subscriptions.ser
 interface SubscriptionEditor extends CompanySubscription {
   draftPlanCode: SubscriptionPlanCode;
   draftStatus: SubscriptionStatus;
+  draftHistoryTrackOperationalStatus: boolean;
+  draftHistoryTrackPayment: boolean;
   saving: boolean;
   message: string;
   error: string;
@@ -78,6 +80,7 @@ export class SubscriptionsPage implements OnInit {
   }
 
   setPlan(companyId: string, planCode: SubscriptionPlanCode): void {
+    if (this.companies().find(row => row.companyId === companyId)?.saving) return;
     this.updateEditor(companyId, {
       draftPlanCode: planCode,
       message: "",
@@ -86,6 +89,7 @@ export class SubscriptionsPage implements OnInit {
   }
 
   setStatus(companyId: string, status: SubscriptionStatus): void {
+    if (this.companies().find(row => row.companyId === companyId)?.saving) return;
     this.updateEditor(companyId, {
       draftStatus: status,
       message: "",
@@ -93,8 +97,16 @@ export class SubscriptionsPage implements OnInit {
     });
   }
 
+  setTracking(companyId: string, field: "draftHistoryTrackOperationalStatus" | "draftHistoryTrackPayment", enabled: boolean): void {
+    const company = this.companies().find(row => row.companyId === companyId);
+    if (!company || company.saving || company.draftPlanCode !== "history") return;
+    this.updateEditor(companyId, { [field]: enabled, message: "", error: "" });
+  }
+
   save(company: SubscriptionEditor): void {
-    if (company.saving) return;
+    const current = this.companies().find(row => row.companyId === company.companyId);
+    if (!current || current.saving) return;
+    company = current;
     if (!this.hasChanges(company)) {
       this.updateEditor(company.companyId, {
         message: "No hay cambios pendientes.",
@@ -147,7 +159,8 @@ export class SubscriptionsPage implements OnInit {
   hasChanges(company: SubscriptionEditor): boolean {
     return (
       company.draftPlanCode !== company.planCode ||
-      company.draftStatus !== company.status
+      company.draftStatus !== company.status ||
+      (company.draftPlanCode === "history" && (company.draftHistoryTrackOperationalStatus !== company.historyTrackOperationalStatus || company.draftHistoryTrackPayment !== company.historyTrackPayment))
     );
   }
 
@@ -192,6 +205,7 @@ export class SubscriptionsPage implements OnInit {
       .change(company.companyId, {
         planCode: company.draftPlanCode,
         status: company.draftStatus,
+        ...(company.draftPlanCode === "history" ? { historyTrackOperationalStatus: company.draftHistoryTrackOperationalStatus, historyTrackPayment: company.draftHistoryTrackPayment } : {}),
         reason: "Actualización desde administración de suscripciones",
       })
       .pipe(
@@ -259,7 +273,7 @@ export class SubscriptionsPage implements OnInit {
       return "Las simulaciones se conservarán para consulta histórica, sin permitir cambios.";
     }
     if (company.draftPlanCode === "history")
-      return "Las nuevas órdenes registrarán trabajo y pago informativo. Los trabajos anteriores seguirán disponibles para consulta sin importes.";
+      return "Las nuevas órdenes registrarán trabajo, con estatus y pago según las opciones de seguimiento. Los trabajos anteriores seguirán disponibles para consulta sin importes.";
     if (company.planCode === "history")
       return "Las nuevas órdenes admitirán conceptos e importes. Las visitas simples se conservarán en el historial.";
     if (company.draftPlanCode === "essential") {
@@ -280,6 +294,8 @@ export class SubscriptionsPage implements OnInit {
       ...company,
       draftPlanCode: company.planCode,
       draftStatus: company.status,
+      draftHistoryTrackOperationalStatus: company.historyTrackOperationalStatus,
+      draftHistoryTrackPayment: company.historyTrackPayment,
       saving: false,
       message: "",
       error: "",

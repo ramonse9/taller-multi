@@ -1222,3 +1222,143 @@ test("editar cliente y vehículo en paso tres conserva la orden capturada", t =>
     assert.equal(page.selectedClient().displayName, "Empresa nueva");
   }
 });
+
+async function platformTrackingFixture(t, subscriptionService = {}, companyService = {}) {
+  const { SubscriptionsService } = await import("../src/app/core/subscriptions/subscriptions.service.ts");
+  const { CompaniesService } = await import("../src/app/features/companies/companies.service.ts");
+  const { CatalogsService } = await import("../src/app/core/catalogs/catalogs.service.ts");
+  const injector = createEnvironmentInjector([
+    { provide: SubscriptionsService, useValue: subscriptionService },
+    { provide: CompaniesService, useValue: companyService },
+    { provide: CatalogsService, useValue: {} },
+    { provide: ThemeService, useValue: {} },
+  ]);
+  t.after(() => injector.destroy());
+  return Type => runInInjectionContext(injector, () => new Type());
+}
+const trackingCompany = (operational, payment, planCode = "history") => ({
+  companyId: "c", companyName: "Taller", companyLoginCode: "taller", planCode, planName: planCode,
+  status: "active", usable: true, features: [], readOnlyFeatures: [], limits: {},
+  historyTrackOperationalStatus: operational, historyTrackPayment: payment,
+});
+
+test("suscripciones carga valores confirmados y guarda las cuatro combinaciones de Historial", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  for (const operational of [false, true]) for (const payment of [false, true]) {
+    const calls = [], pending = new Subject();
+    const original = trackingCompany(!operational, !payment);
+    const component = await platformTrackingFixture(t, {
+      plans: () => of([]), companies: () => of([original]),
+      change: (id, input) => { calls.push({ id, input }); return pending; },
+    });
+    const page = component(SubscriptionsPage); page.ngOnInit();
+    assert.equal(page.companies()[0].draftHistoryTrackOperationalStatus, !operational);
+    assert.equal(page.companies()[0].draftHistoryTrackPayment, !payment);
+    page.setTracking("c", "draftHistoryTrackOperationalStatus", operational);
+    page.setTracking("c", "draftHistoryTrackPayment", payment);
+    const draft = page.companies()[0];
+    page.save(draft); page.save(draft);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].input.historyTrackOperationalStatus, operational);
+    assert.equal(calls[0].input.historyTrackPayment, payment);
+    assert.equal(page.companies()[0].historyTrackPayment, !payment);
+    pending.next(trackingCompany(operational, payment)); pending.complete();
+    assert.equal(page.companies()[0].historyTrackPayment, payment);
+    assert.equal(page.hasChanges(page.companies()[0]), false);
+    assert.equal(page.companies()[0].saving, false);
+  }
+});
+
+test("error de suscripción conserva valores confirmados y borrador; otros planes omiten preferencias", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  let pending = new Subject(); const calls = [];
+  const component = await platformTrackingFixture(t, {
+    plans: () => of([]), companies: () => of([trackingCompany(false, false)]),
+    change: (id, input) => { calls.push(input); return pending; },
+  });
+  const page = component(SubscriptionsPage); page.ngOnInit();
+  page.setTracking("c", "draftHistoryTrackPayment", true);
+  page.save(page.companies()[0]); pending.error(new Error("Falló"));
+  assert.equal(page.companies()[0].historyTrackPayment, false);
+  assert.equal(page.companies()[0].draftHistoryTrackPayment, true);
+  assert.ok(page.companies()[0].error);
+  assert.equal(page.companies()[0].message, "");
+  pending = new Subject();
+  page.save(page.companies()[0]);
+  pending.next(trackingCompany(false, true)); pending.complete();
+  for (const plan of ["essential", "control", "invoicing"]) {
+    pending = new Subject(); page.setPlan("c", plan); page.save(page.companies()[0]);
+    assert.equal(Object.hasOwn(calls.at(-1), "historyTrackPayment"), false);
+    assert.equal(Object.hasOwn(calls.at(-1), "historyTrackOperationalStatus"), false);
+    pending.next(trackingCompany(false, true, plan)); pending.complete();
+  }
+});
+
+test("alta conserva Esencial por defecto, Historial inicia apagado y envía las cuatro combinaciones", async t => {
+  const { CompaniesPage } = await import("../src/app/features/companies/companies.page.ts");
+  for (const plan of ["history", "essential", "control", "invoicing"]) {
+    for (const operational of [false, true]) for (const payment of [false, true]) {
+      const pending = new Subject(); const calls = [];
+      const component = await platformTrackingFixture(t, {}, { create: input => { calls.push(input); return pending; } });
+      const page = component(CompaniesPage);
+      assert.equal(page.form.controls.planCode.value, "essential");
+      assert.equal(page.form.controls.historyTrackOperationalStatus.value, false);
+      assert.equal(page.form.controls.historyTrackPayment.value, false);
+      page.form.patchValue({ name: "Taller", loginCode: "taller", companyTypeCode: "mul", personTypeCode: "individual", planCode: plan,
+        historyTrackOperationalStatus: operational, historyTrackPayment: payment,
+        admin: { fullName: "Administrador", username: "admin", phone: "667 104 32 81", password: "Taller7", confirmPassword: "Taller7" } });
+      assert.equal(page.form.valid, true);
+      page.submit(); page.submit(); assert.equal(calls.length, 1);
+      if (plan === "history") {
+        assert.equal(calls[0].historyTrackOperationalStatus, operational);
+        assert.equal(calls[0].historyTrackPayment, payment);
+      } else {
+        assert.equal(Object.hasOwn(calls[0], "historyTrackPayment"), false);
+        assert.equal(Object.hasOwn(calls[0], "historyTrackOperationalStatus"), false);
+      }
+      pending.error(new Error("No se pudo guardar"));
+      assert.equal(page.created(), null); assert.ok(page.error());
+      assert.equal(page.saving(), false);
+      assert.equal(page.form.controls.historyTrackPayment.value, payment);
+    }
+  }
+});
+
+test("configuración de Historial solo es accesible a plataforma", async t => {
+  const { routes } = await import("../src/app/app.routes.ts");
+  const { roleGuard } = await import("../src/app/core/auth/auth.guard.ts");
+  const flatten = rows => rows.flatMap(r => [r, ...flatten(r.children ?? [])]);
+  for (const path of ["companies", "subscriptions"]) {
+    const route = flatten(routes).find(r => r.path === path);
+    assert.deepEqual(route.data.roles, ["platform_admin"]);
+    assert.ok(route.canActivate.includes(roleGuard));
+    for (const role of ["platform_admin", "company_admin", "admin", "user"]) {
+      const injector = createEnvironmentInjector([
+        { provide: AuthService, useValue: { user: () => ({ role }), homeUrl: () => "/home" } },
+        { provide: Router, useValue: { createUrlTree: () => "denied" } },
+      ]);
+      t.after(() => injector.destroy());
+      const result = runInInjectionContext(injector, () => roleGuard({ data: route.data }, {}));
+      assert.equal(result, role === "platform_admin" ? true : "denied");
+    }
+  }
+});
+
+test("alta confirma el resultado de API y reinicia las preferencias para la siguiente compañía", async t => {
+  const { CompaniesPage } = await import("../src/app/features/companies/companies.page.ts");
+  const pending = new Subject();
+  const component = await platformTrackingFixture(t, {}, { create: () => pending });
+  const page = component(CompaniesPage);
+  page.form.patchValue({ name: "Taller", loginCode: "taller", companyTypeCode: "mul", personTypeCode: "individual", planCode: "history",
+    historyTrackOperationalStatus: true, historyTrackPayment: true,
+    admin: { fullName: "Administrador", username: "admin", phone: "667 104 32 81", password: "Taller7", confirmPassword: "Taller7" } });
+  page.submit();
+  assert.equal(page.created(), null);
+  const confirmed = { id: "confirmed", name: "Taller confirmado" };
+  pending.next(confirmed); pending.complete();
+  assert.deepEqual(page.created(), confirmed);
+  assert.equal(page.form.controls.planCode.value, "essential");
+  assert.equal(page.form.controls.historyTrackOperationalStatus.value, false);
+  assert.equal(page.form.controls.historyTrackPayment.value, false);
+  assert.equal(page.saving(), false);
+});

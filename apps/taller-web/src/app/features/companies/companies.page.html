@@ -326,6 +326,14 @@
                 }
               </select>
             </div>
+            @if (form.controls.planCode.value === 'history') {
+            <fieldset class="grid gap-3 sm:col-span-2" [disabled]="saving()">
+              <legend class="field-label mb-2">Seguimiento de órdenes</legend>
+              <label class="flex items-start gap-3 text-sm"><input class="mt-1 shrink-0" type="checkbox" formControlName="historyTrackOperationalStatus" />Dar seguimiento al estatus de las órdenes</label>
+              <label class="flex items-start gap-3 text-sm"><input class="mt-1 shrink-0" type="checkbox" formControlName="historyTrackPayment" />Dar seguimiento al pago de las órdenes</label>
+              <p class="field-hint">Desactivar una opción oculta sus controles y filtros, pero conserva los datos anteriores.</p>
+            </fieldset>
+            }
           </div>
         </section>
 

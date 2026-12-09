@@ -99,6 +99,8 @@ export class CompaniesPage implements OnInit {
     }),
     withholdsIsr: new FormControl(false, { nonNullable: true }),
     withholdsIva: new FormControl(false, { nonNullable: true }),
+    historyTrackOperationalStatus: new FormControl(false, { nonNullable: true }),
+    historyTrackPayment: new FormControl(false, { nonNullable: true }),
     planCode: new FormControl<SubscriptionPlanCode>("essential", {
       nonNullable: true,
       validators: [Validators.required],
@@ -239,6 +241,7 @@ export class CompaniesPage implements OnInit {
       withholdsIsr: raw.withholdsIsr,
       withholdsIva: raw.withholdsIva,
       planCode: raw.planCode,
+      ...(raw.planCode === "history" ? { historyTrackOperationalStatus: raw.historyTrackOperationalStatus, historyTrackPayment: raw.historyTrackPayment } : {}),
       admin: {
         fullName: raw.admin.fullName.trim(),
         username: raw.admin.username.trim().toLowerCase(),
@@ -378,6 +381,8 @@ export class CompaniesPage implements OnInit {
       withholdsIsr: false,
       withholdsIva: false,
       planCode: "essential",
+      historyTrackOperationalStatus: false,
+      historyTrackPayment: false,
       admin: {
         fullName: "",
         username: "",
