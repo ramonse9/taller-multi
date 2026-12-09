@@ -20,7 +20,7 @@ import { formatMileageKm } from "./mileage-format";
     @if (visitsPath) {
       <a class="client-action mt-2 inline-block text-xs" [routerLink]="visitsPath"
         [queryParams]="{ vehicleId: order.vehicle.id }"
-        [attr.aria-label]="'Ver visitas de ' + (order.vehicle.licensePlate || order.vehicle.numeroSerie || order.vehicle.modelName)">Ver visitas</a>
+        [attr.aria-label]="'Ver órdenes del vehículo ' + (order.vehicle.licensePlate || order.vehicle.numeroSerie || order.vehicle.modelName)">Ver sus órdenes</a>
     }
   `,
 })

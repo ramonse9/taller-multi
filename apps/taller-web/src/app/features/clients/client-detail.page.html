@@ -142,7 +142,7 @@
         <p class="eyebrow">GARAGE DEL CLIENTE</p>
         <h2 class="m-0 font-[var(--display)] text-[1.8rem] font-semibold">Vehículos registrados</h2>
         <p class="mt-1 text-sm text-[#63717d] dark:text-[#afbed0]">
-          Selecciona «Ver visitas» en el vehículo que deseas consultar.
+          Selecciona «Ver sus órdenes» en el vehículo que deseas consultar.
         </p>
       </div>
       <div class="text-right">
@@ -201,7 +201,7 @@
               class="text-xs font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
               [routerLink]="auth.hasFeature('history_orders') ? '/orders' : '/history'"
               [queryParams]="{ customerId: clientId, vehicleId: vehicle.id }"
-              >Ver visitas</a
+              >Ver sus órdenes</a
             >
             } @if (vehicle.numeroSerie) {
             <button

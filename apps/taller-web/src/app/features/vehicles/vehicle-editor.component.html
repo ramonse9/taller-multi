@@ -148,12 +148,12 @@
       <div>
         <label class="field-label" for="vehicle-serial">Número de serie (opcional)</label
         ><input
-          class="field-control font-[var(--mono)] uppercase"
+          class="field-control font-[var(--mono)] uppercase placeholder:normal-case"
           id="vehicle-serial"
           formControlName="numeroSerie"
           maxlength="17"
           autocomplete="off"
-          placeholder="10 o 17 caracteres"
+          placeholder="10 ó 17 caracteres"
           aria-describedby="vehicle-serial-help vehicle-serial-error"
           (input)="formatNumeroSerie()"
         />

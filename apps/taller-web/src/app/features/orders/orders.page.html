@@ -64,7 +64,6 @@
           placeholder="Buscar por cliente, placa o número de serie"
           maxlength="100" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'order-search-help' : null"
         />
-        <p class="field-hint">Busca desde 3 caracteres; puedes escribir una parte de la serie.</p>
         @if (invalidSearch()) {
         <p id="order-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
         }
