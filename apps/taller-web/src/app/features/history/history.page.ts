@@ -76,6 +76,14 @@ export class HistoryPage implements OnInit {
     this.visits.error.set(false);
   }
 
+  onSearchInput(value: string, status: string, paymentStatus: string) {
+    if (!value.trim()) {
+      this.find("", status, paymentStatus);
+      return;
+    }
+    this.changeText(value);
+  }
+
   private load() {
     this.activeRequest?.unsubscribe();
     this.visits.error.set(false);

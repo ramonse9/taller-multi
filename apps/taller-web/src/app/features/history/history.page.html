@@ -7,7 +7,7 @@
 <form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem_auto]"
   (submit)="$event.preventDefault(); find(term.value, statusSelect.value, paymentSelect.value)">
   <label class="min-w-0 flex-1">Cliente, placa o número de serie
-    <input class="field-control" [value]="draft()" (input)="changeText(term.value)" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'history-search-help' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, placa o número de serie" />
+    <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value, statusSelect.value, paymentSelect.value)" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'history-search-help' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, placa o número de serie" />
     @if (invalidSearch()) {
     <p id="history-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
     }

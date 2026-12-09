@@ -1061,3 +1061,27 @@ test("una respuesta cancelada no sustituye los resultados de una búsqueda poste
     assert.deepEqual(history ? page.visits.value() : page.data(), current);
   }
 });
+
+test("la X del buscador de Historial recarga sin texto, conserva filtros y cancela la búsqueda pendiente", async (t) => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const { page, http, navigation } = await searchPageFixture(t, HistoryPage, {
+    search: "ABC", page: "3", customerId: "c", vehicleId: "v", status: "completed", paymentStatus: "paid",
+  });
+  const pending = http.expectOne(() => true);
+  page.onSearchInput("", "completed", "paid");
+  assert.equal(pending.cancelled, true);
+  assert.equal(page.draft(), "");
+  const cleared = http.expectOne(() => true);
+  for (const [key, value] of Object.entries({ search: "", page: "1", customerId: "c", vehicleId: "v", status: "completed", paymentStatus: "paid" })) {
+    assert.equal(cleared.request.params.get(key), value);
+  }
+  const result = { items: [{ id: "unfiltered" }], hasNextPage: false };
+  cleared.flush(result);
+  assert.deepEqual(page.visits.value(), result);
+  assert.equal(navigation.at(-1).queryParams.search, null);
+  page.onSearchInput("AB", "completed", "paid");
+  http.expectNone(() => true);
+  page.onSearchInput("   ", "completed", "paid");
+  await Promise.resolve();
+  http.expectOne(() => true).flush(result);
+});
