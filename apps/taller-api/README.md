@@ -384,3 +384,93 @@ Los payloads de creación/edición general no admiten `status` ni `paymentStatus
 específicos. Configuración y creación/escritura se serializan con cambios de suscripción. Las preferencias
 persistidas también gobiernan las órdenes simples antiguas después de subir de plan, sin modificar las
 órdenes monetarias ni los consumidores de `isPaid`.
+
+### Contrato definitivo: cambios de plan y seguimiento (B3)
+
+Las preferencias pertenecen a la compañía y se conservan al subir o bajar de plan si se omiten en
+la actualización de suscripción. Bajo Esencial, Control o Facturación, **las nuevas órdenes son
+monetarias**, aunque las preferencias de Historial estén apagadas. Las órdenes simples anteriores
+siguen siendo simples: conservan trabajo, folios, kilometraje, estados, pagos y eventos originales.
+Las preferencias guardadas continúan gobernando exclusivamente esas órdenes simples.
+
+Al volver a Historial se recuperan las mismas preferencias. No se convierten órdenes monetarias en
+simples. El detalle monetario original, sus conceptos, precios, costos, notas financieras, cobros y
+facturas siguen inaccesibles por las rutas monetarias. La proyección de servicio permite consultar
+trabajos y datos de entrada; no permite editar la orden monetaria ni revela su pago. Al regresar a
+un plan autorizado, los datos originales vuelven a estar disponibles bajo sus permisos normales.
+
+| Respuesta | Cómo distinguirla | Presentación y edición |
+| --- | --- | --- |
+| Orden simple, en cualquier plan autorizado | `mode: "simple"` | Mostrar trabajo y datos de entrada. Usar `tracking` y `actions`. Sin importes ni facturación. |
+| Orden monetaria completa | `mode: "monetary"`, endpoint `/orders` | Flujo monetario habitual, con `isPaid`, conceptos y totales. |
+| Orden monetaria consultada desde Historial | `mode: "monetary"`, `view: "service_history"` | Solo servicio, sin importes ni acciones de edición; `paymentStatus: null` significa **pago oculto**. |
+
+Una proyección `view: "service_history"` también puede contener órdenes simples: el frontend debe
+consultar `mode`. Las acciones de una simple se ejecutan en `/history-orders/:id`, nunca en `/orders`.
+
+#### Opciones y contexto
+
+- `historyTrackOperationalStatus` y `historyTrackPayment`: booleanos de la suscripción.
+- Creación: `POST /api/companies` admite ambas opciones con `planCode: "history"`; se omiten para
+  conservar el valor inicial `false`. Las compañías anteriores a la migración conservaron `true`.
+- Configuración: `PATCH /api/subscriptions/companies/:companyId`, solo plataforma; requiere
+  `planCode` y `status`, y admite una o ambas preferencias cuando el plan destino sea Historial.
+- Consulta: `GET /api/subscriptions/companies` para plataforma; `GET /api/subscriptions/current`,
+  `GET /api/auth/me` y `user.subscription` del login para el taller.
+
+#### Campos y acciones de una orden simple
+
+`status`: `in_progress`, `completed`, `cancelled` o `null`.
+`paymentStatus`: `pending`, `deposit`, `paid` o `null`.
+En una simple, `null` siempre significa **Sin seguimiento registrado**, no deuda, pago ni trabajo en proceso.
+Cuando una opción está apagada se oculta su presentación y control, incluso si la orden conserva un
+valor histórico. Reactivarla recupera ese valor, pero nunca rellena los nulos.
+
+```json
+{
+  "mode": "simple",
+  "status": null,
+  "paymentStatus": null,
+  "tracking": { "operationalStatusEnabled": true, "paymentEnabled": true },
+  "actions": {
+    "edit": true,
+    "changePayment": true,
+    "allowedStatuses": ["in_progress", "completed", "cancelled"]
+  }
+}
+```
+
+Este fragmento corresponde a un administrador después de reactivar ambas opciones en una orden
+creada sin seguimiento. La lista de transiciones depende del estado y los permisos efectivos.
+`actions.edit` autoriza editar datos de la orden; no concede permisos de edición del registro maestro
+del cliente o vehículo. No ofrecer cotizar, cobrar un importe ni facturar una simple.
+
+| Operación | Endpoint | Permiso y condiciones |
+| --- | --- | --- |
+| Listar / consultar simples | `GET /api/history-orders`, `GET /api/history-orders/:id` | `orders.view`; Historial o capacidad `service_orders`. |
+| Crear simple | `POST /api/history-orders` | `orders.create` y capacidad `history_orders`; iniciales solo para seguimientos activos. |
+| Editar simple | `PATCH /api/history-orders/:id` | `orders.edit` y `actions.edit`; conserva estado y pago. |
+| Establecer estatus | `POST /api/history-orders/:id/status` | `orders.change_status`, seguimiento activo y transición autorizada; cancelar exige además `orders.cancel`. |
+| Establecer pago | `PATCH /api/history-orders/:id/payment-status` | `orders.edit` o `orders.manage_payment`, seguimiento activo; sin monto. |
+| Consultar servicio | `GET /api/service-history`, `GET /api/service-history/:id` | `orders.view`; proyección sin importes. |
+| Visitas por ID de vehículo | `GET /api/vehicles/:vehicleId/service-history` | `vehicles.view` y `orders.view`; admite paginación. |
+
+Los listados generales conservan búsqueda, IDs de cliente y vehículo, paginación y orden cronológico.
+En Historial, no enviar filtros `status` o `paymentStatus` si su opción está apagada. Los filtros
+financieros de planes superiores no incluyen simples sin valor registrado como pendientes ficticios.
+
+Errores relevantes:
+
+- **400**: seguimiento apagado al modificar o filtrar, transición inválida, payload no admitido,
+  búsqueda de menos de tres caracteres o formato inválido.
+- **401 / 403**: sesión inválida, compañía/suscripción inactiva o acceso sin plan/permiso autorizado,
+  según las reglas existentes de autenticación y guards.
+- **404**: orden ajena, inexistente o de modalidad distinta al endpoint solicitado.
+- **422**: cliente/vehículo inactivos o asociación inválida al crear o editar.
+
+Las simples se excluyen de ingresos, ventas, saldos, costos, utilidad, márgenes, promedios financieros,
+pendientes de facturar y movimientos de inventario, aunque estén Pagadas o tengan Anticipo.
+Su importe es desconocido. Los conteos operativos de clientes y visitas sí pueden incluirlas.
+
+B3 no agrega migraciones. Antes de desplegar deben estar aplicadas las migraciones públicas de B1
+(`1700000052000-history-tracking-settings`) y B2 (`1700000053000-history-order-tracking`).

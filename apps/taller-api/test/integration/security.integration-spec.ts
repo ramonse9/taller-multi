@@ -3961,7 +3961,76 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     };
     const paidId = await simple('paid');
     await simple('deposit');
-    await change('invoicing');
+    const configureTracking = async (operational: boolean, payment: boolean) => {
+      expect(
+        (
+          await request('PATCH', subscription, {
+            token: platformToken,
+            body: {
+              planCode: 'history',
+              status: 'active',
+              historyTrackOperationalStatus: operational,
+              historyTrackPayment: payment,
+            },
+          })
+        ).status,
+      ).toBe(200);
+    };
+    // Before disabling: paid/completed visits above. During: persist unknown status/payment.
+    await configureTracking(false, false);
+    const untracked = await request<HistoryOrderDetailDto>('POST', '/history-orders', {
+      token,
+      body: {
+        ...ids,
+        workPerformed: 'Visita sin seguimiento',
+        externalFolio: 'SIN-SEG',
+        mileageKm: 80000,
+      },
+    });
+    expect(untracked.status).toBe(201);
+    expect(untracked.body).toMatchObject({ status: null, paymentStatus: null });
+    // After re-enabling: only newly created visits acquire initial states.
+    await configureTracking(true, true);
+    const afterTracking = await request<HistoryOrderDetailDto>('POST', '/history-orders', {
+      token,
+      body: { ...ids, workPerformed: 'Visita posterior' },
+    });
+    expect(afterTracking.status).toBe(201);
+    expect(afterTracking.body).toMatchObject({ status: 'in_progress', paymentStatus: 'pending' });
+    const untrackedSnapshot = await request<HistoryOrderDetailDto>(
+      'GET',
+      `/history-orders/${untracked.body.id}`,
+      { token },
+    );
+    expect(untrackedSnapshot.body).toMatchObject({ status: null, paymentStatus: null });
+    for (const higherPlan of ['essential', 'control', 'invoicing'] as SubscriptionPlanCode[]) {
+      await change(higherPlan);
+      const simpleVisit = await request<HistoryOrderDetailDto>(
+        'GET',
+        `/history-orders/${untracked.body.id}`,
+        { token },
+      );
+      expect(simpleVisit.body).toEqual(untrackedSnapshot.body);
+      expect(
+        (
+          await request('POST', '/history-orders', {
+            token,
+            body: { ...ids, workPerformed: 'No autorizado' },
+          })
+        ).status,
+      ).toBe(403);
+      const current = await request('GET', '/subscriptions/current', { token });
+      expect(current.body).toMatchObject({
+        planCode: higherPlan,
+        historyTrackOperationalStatus: true,
+        historyTrackPayment: true,
+      });
+      expect((await request('GET', '/orders', { token })).body).toMatchObject({
+        items: [],
+        totalItems: 0,
+      });
+    }
+
     expect(
       (await request('GET', `/history-orders/${paidId}`, { token: viewer })).body,
     ).toMatchObject({ mode: 'simple', paymentStatus: 'paid', workPerformed: 'Revisión de frenos' });
@@ -4037,7 +4106,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     const workbook = new Workbook();
     await workbook.xlsx.load(Uint8Array.from(exported.body).buffer);
     expect(workbook.worksheets[1]!.getCell('A6').value).toBe(order.body.folio);
-    for (const folio of ['1', '2'])
+    for (const folio of ['1', '2', untracked.body.folio, afterTracking.body.folio])
       expect(workbook.worksheets[1]!.getColumn(1).values).not.toContain(folio);
     const billingQueue = await request<{ items: OrderResponse[] }>(
       'GET',
@@ -4125,7 +4194,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       `/vehicles/${ids.vehicleId}/service-history`,
     ]) {
       const result = await request<VehicleServiceHistoryDto>('GET', lookup, { token: viewer });
-      expect(result.body.totalItems).toBe(3);
+      expect(result.body.totalItems).toBe(5);
       expect(result.body.items[0]).toEqual(projection);
     }
     const filtered = await request<VehicleServiceHistoryDto>(
@@ -4134,6 +4203,41 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       { token: viewer },
     );
     expect(filtered.body.items.map((o) => o.id)).toEqual([paidId]);
+    await configureTracking(false, false);
+    expect((await request('GET', safePath, { token })).body).toEqual(projection);
+    expect((await request('GET', '/service-history?paymentStatus=paid', { token })).status).toBe(
+      400,
+    );
+    expect((await request('GET', '/service-history?status=completed', { token })).status).toBe(400);
+    const unknownDisabled = await request<HistoryOrderDetailDto>(
+      'GET',
+      `/history-orders/${untracked.body.id}`,
+      { token },
+    );
+    expect(unknownDisabled.body).toMatchObject({
+      mode: 'simple',
+      status: null,
+      paymentStatus: null,
+      tracking: { operationalStatusEnabled: false, paymentEnabled: false },
+      actions: { edit: true, changePayment: false, allowedStatuses: [] },
+    });
+    expect(
+      (
+        await request('PATCH', `/history-orders/${order.body.id}/payment-status`, {
+          token,
+          body: { paymentStatus: 'paid' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request('POST', `/history-orders/${order.body.id}/status`, {
+          token,
+          body: { status: 'in_progress' },
+        })
+      ).status,
+    ).toBe(404);
+
     const serial = await request<{ matches: Array<{ orders: unknown[] }> }>(
       'GET',
       '/vehicles/history?numeroSerie=A123456789',
@@ -4159,7 +4263,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         .body,
     ).toMatchObject({ totalOrders: 0, matches: [{ id: ids.vehicleId, orders: [] }] });
     const clients = await listClients(token);
-    expect(clients.body.items[0]).toMatchObject({ id: ids.customerId, orderCount: 3 });
+    expect(clients.body.items[0]).toMatchObject({ id: ids.customerId, orderCount: 5 });
     for (const response of [
       clients.body.items[0],
       (await request('GET', '/clients/' + ids.customerId, { token })).body,
@@ -4231,6 +4335,34 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await change('invoicing');
     expect((await request('GET', path, { token })).body).toEqual(original.body);
     expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
+    const restoredReport = await request<ProfitabilityReportResponse>('GET', '/profitability', {
+      token: viewer,
+    });
+    expect(restoredReport.body.totals).toEqual(report.body.totals);
+    expect((await request('GET', '/subscriptions/current', { token })).body).toMatchObject({
+      historyTrackOperationalStatus: false,
+      historyTrackPayment: false,
+    });
+    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual(
+      unknownDisabled.body,
+    );
+    expect((await request('GET', `/history-orders/${paidId}`, { token })).body).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'paid',
+    });
+    expect(
+      (await request('GET', `/history-orders/${afterTracking.body.id}`, { token })).body,
+    ).toMatchObject({ status: 'in_progress', paymentStatus: 'pending' });
+    await change('history');
+    expect((await request('GET', '/subscriptions/current', { token })).body).toMatchObject({
+      historyTrackOperationalStatus: false,
+      historyTrackPayment: false,
+    });
+    expect((await request('GET', safePath, { token })).body).toEqual(projection);
+    await configureTracking(true, true);
+    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual(
+      untrackedSnapshot.body,
+    );
     await change('history', 'suspended');
     for (const route of [safePath, '/service-history', '/history-orders', invoicePath]) {
       expect((await request('GET', route, { token: viewer })).status).toBe(401);
