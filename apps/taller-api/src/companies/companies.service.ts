@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { DataSource, QueryFailedError } from 'typeorm';
 import {
@@ -161,11 +166,25 @@ export class CompaniesService {
       });
       const saved = await runner.manager.save(company);
       const planCode = input.planCode ?? 'essential';
+      if (
+        planCode !== 'history' &&
+        (input.historyTrackOperationalStatus !== undefined ||
+          input.historyTrackPayment !== undefined)
+      ) {
+        throw new BadRequestException(
+          'El seguimiento configurable solo está disponible para Historial',
+        );
+      }
       await runner.query(
         `INSERT INTO public.company_subscriptions(
-           company_id, plan_code, status
-         ) VALUES ($1, $2, 'active')`,
-        [saved.id, planCode],
+           company_id, plan_code, status, history_track_operational_status, history_track_payment
+         ) VALUES ($1, $2, 'active', $3, $4)`,
+        [
+          saved.id,
+          planCode,
+          input.historyTrackOperationalStatus ?? planCode !== 'history',
+          input.historyTrackPayment ?? planCode !== 'history',
+        ],
       );
       await runner.query(
         `INSERT INTO public.company_subscription_history(

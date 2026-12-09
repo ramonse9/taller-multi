@@ -1,3 +1,4 @@
+import { HistoryTrackingSettings1700000052000 } from '../../src/database/migrations/public/1700000052000-history-tracking-settings';
 import { VehicleSerialLength1700000051000 } from '../../src/database/migrations/public/1700000051000-vehicle-serial-length';
 import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -856,6 +857,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         HistoryOrders1700000049000,
         OrderMileage1700000050000,
         VehicleSerialLength1700000051000,
+        HistoryTrackingSettings1700000052000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1243,6 +1245,124 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           }
         }
       }
+    }
+  });
+
+  it('configures independent history tracking only through platform and exposes it to the tenant', async () => {
+    const tenant = await provisionAndLogin(
+      'Tracking History',
+      'tracking.history@test.local',
+      'history',
+    );
+    const path = `/subscriptions/companies/${tenant.company.id}`;
+    const current = () =>
+      request<Record<string, unknown>>('GET', '/subscriptions/current', {
+        token: tenant.accessToken,
+      });
+    expect((await current()).body).toMatchObject({
+      historyTrackOperationalStatus: false,
+      historyTrackPayment: false,
+    });
+    for (const [statusTracking, paymentTracking] of [
+      [true, false],
+      [false, true],
+      [true, true],
+      [false, false],
+    ]) {
+      const settings = {
+        historyTrackOperationalStatus: statusTracking,
+        historyTrackPayment: paymentTracking,
+      };
+      const result = await request('PATCH', path, {
+        token: platformToken,
+        body: { planCode: 'history', status: 'active', ...settings },
+      });
+      expect(result.status).toBe(200);
+      expect(result.body).toMatchObject(settings);
+      expect((await current()).body).toMatchObject(settings);
+      const context = await request<{ subscription: unknown }>('GET', '/auth/me', {
+        token: tenant.accessToken,
+      });
+      expect(context.body.subscription).toMatchObject(settings);
+    }
+    const denied = await request('PATCH', path, {
+      token: tenant.accessToken,
+      body: { planCode: 'history', status: 'active', historyTrackPayment: true },
+    });
+    expect(denied.status).toBe(403);
+    for (const invalid of [null, 'true', 1]) {
+      expect(
+        (
+          await request('PATCH', path, {
+            token: platformToken,
+            body: { planCode: 'history', status: 'active', historyTrackPayment: invalid },
+          })
+        ).status,
+      ).toBe(400);
+    }
+    await request('PATCH', path, {
+      token: platformToken,
+      body: { planCode: 'history', status: 'active', historyTrackPayment: true },
+    });
+    expect((await current()).body).toMatchObject({
+      historyTrackOperationalStatus: false,
+      historyTrackPayment: true,
+    });
+    for (const planCode of ['essential', 'control', 'invoicing', 'history']) {
+      const changed = await request('PATCH', path, {
+        token: platformToken,
+        body: { planCode, status: 'active' },
+      });
+      expect(changed.status).toBe(200);
+      expect(changed.body).toMatchObject({
+        historyTrackOperationalStatus: false,
+        historyTrackPayment: true,
+      });
+    }
+    expect(
+      (
+        await request('PATCH', path, {
+          token: platformToken,
+          body: { planCode: 'essential', status: 'active', historyTrackPayment: false },
+        })
+      ).status,
+    ).toBe(400);
+    const explicit = await createCompany(
+      'Tracking Explicit',
+      'tracking.explicit@test.local',
+      'history',
+      { historyTrackOperationalStatus: true, historyTrackPayment: false },
+    );
+    expect(explicit.status).toBe(201);
+    const companies = await request<Array<Record<string, unknown>>>(
+      'GET',
+      '/subscriptions/companies',
+      { token: platformToken },
+    );
+    expect(companies.body.find((c) => c.companyId === explicit.body.id)).toMatchObject({
+      historyTrackOperationalStatus: true,
+      historyTrackPayment: false,
+    });
+    expect(
+      (
+        await createCompany('Tracking Invalid', 'tracking.invalid@test.local', 'essential', {
+          historyTrackPayment: true,
+        })
+      ).status,
+    ).toBe(400);
+    const swagger = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    for (const schema of [
+      'SubscriptionResponseDto',
+      'CompanySubscriptionResponseDto',
+      'CreateCompanyDto',
+      'ChangeSubscriptionDto',
+    ]) {
+      expect(JSON.stringify(swagger.components?.schemas?.[schema])).toContain(
+        'historyTrackOperationalStatus',
+      );
+      expect(JSON.stringify(swagger.components?.schemas?.[schema])).toContain(
+        'historyTrackPayment',
+      );
     }
   });
 
@@ -10932,6 +11052,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     name: string,
     adminEmail: string,
     planCode?: SubscriptionPlanCode,
+    tracking: Record<string, unknown> = {},
   ): Promise<HttpResult<CompanyResponse>> {
     return request<CompanyResponse>('POST', '/companies', {
       token: platformToken,
@@ -10943,6 +11064,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         withholdsIsr: false,
         withholdsIva: false,
         ...(planCode ? { planCode } : {}),
+        ...tracking,
         admin: {
           fullName: `Administrador ${name}`,
           username: adminEmail.split('@')[0]!.replaceAll('.', '_'),

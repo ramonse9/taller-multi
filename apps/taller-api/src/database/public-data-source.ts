@@ -1,3 +1,4 @@
+import { HistoryTrackingSettings1700000052000 } from './migrations/public/1700000052000-history-tracking-settings';
 import { VehicleSerialLength1700000051000 } from './migrations/public/1700000051000-vehicle-serial-length';
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
@@ -112,6 +113,7 @@ export default new DataSource({
     HistoryOrders1700000049000,
     OrderMileage1700000050000,
     VehicleSerialLength1700000051000,
+    HistoryTrackingSettings1700000052000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

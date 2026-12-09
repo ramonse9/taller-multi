@@ -8,6 +8,7 @@ import {
   Length,
   Matches,
   ValidateNested,
+  ValidateIf,
 } from 'class-validator';
 import { COMPANY_TYPE_CODES, CompanyTypeCode } from '../../database/schema-name';
 import { CreateTenantAdminDto, UserResponseDto } from '../../platform-users/dto/user.dto';
@@ -17,6 +18,22 @@ import {
 } from '../../subscriptions/subscription.types';
 
 export class CreateCompanyDto {
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Solo para plan Historial. Seguimiento del estatus de las órdenes.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsBoolean()
+  historyTrackOperationalStatus?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Solo para plan Historial. Seguimiento del pago de las órdenes.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsBoolean()
+  historyTrackPayment?: boolean;
+
   @ApiProperty({ example: 'Taller Norte' })
   @IsString()
   @Length(2, 150)

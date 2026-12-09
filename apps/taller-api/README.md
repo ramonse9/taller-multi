@@ -299,3 +299,41 @@ La proyección de servicio sigue sin conceptos estructurados ni importes. Al
 bajar a Historial, las órdenes monetarias conservan su modalidad y muestran
 `paymentStatus: null`; no se convierten en órdenes simples. No hay cambios en
 unicidad, asignación de órdenes, permisos ni schemas por esta etapa.
+
+
+### Seguimiento de Historial por compañía (B1)
+
+Las preferencias `historyTrackOperationalStatus` y `historyTrackPayment` son booleanos independientes
+almacenados en `public.company_subscriptions`. Solo administración de plataforma puede configurarlos:
+
+- `POST /api/companies`: con `planCode: "history"`, admite ambas preferencias opcionales;
+  omitirlas crea una compañía Historial con ambos valores `false`. El plan predeterminado sigue siendo Esencial.
+- `PATCH /api/subscriptions/companies/:companyId`: enviar `planCode`, `status` y las preferencias
+  que se deseen cambiar. Omitir una preferencia conserva su valor, incluido al cambiar de plan.
+  Enviar preferencias con otro plan devuelve HTTP 400. `null`, cadenas y números no son booleanos válidos.
+- `GET /api/subscriptions/companies`: plataforma consulta los valores de cada compañía.
+- `GET /api/subscriptions/current`, `GET /api/auth/me` y el contexto `user.subscription` del login
+  entregan ambas preferencias al taller. Las reglas existentes de suscripciones inactivas se conservan.
+
+Ejemplo de actualización:
+
+```json
+{
+  "planCode": "history",
+  "status": "active",
+  "historyTrackOperationalStatus": true,
+  "historyTrackPayment": false
+}
+```
+
+Aplicar antes de iniciar la API actualizada:
+
+```bash
+npm run migration:public:run --workspace=apps/taller-api
+```
+
+La migración `1700000052000-history-tracking-settings` conserva ambas preferencias en `true`
+para todas las compañías existentes; no cambia órdenes, pagos ni asignaciones de plan.
+El bootstrap incluye esta migración. No requiere migración de schemas tenant.
+En B1 las opciones solo se persisten y exponen: la aplicación de estas preferencias a las órdenes
+simples se implementará en B2. No cambia el comportamiento operativo de los planes monetarios.

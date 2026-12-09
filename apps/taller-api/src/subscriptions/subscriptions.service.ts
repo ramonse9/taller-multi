@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -23,6 +24,8 @@ import {
 } from './subscription.types';
 
 interface SubscriptionRow {
+  history_track_operational_status: boolean;
+  history_track_payment: boolean;
   company_id: string;
   company_name?: string;
   company_login_code?: string;
@@ -92,6 +95,14 @@ export class SubscriptionsService {
     if (actor.role !== PlatformRole.PlatformAdmin) {
       throw new ForbiddenException('Se requiere administrador de plataforma');
     }
+    if (
+      input.planCode !== 'history' &&
+      (input.historyTrackOperationalStatus !== undefined || input.historyTrackPayment !== undefined)
+    ) {
+      throw new BadRequestException(
+        'El seguimiento configurable solo está disponible para Historial',
+      );
+    }
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     await runner.startTransaction('SERIALIZABLE');
@@ -108,9 +119,17 @@ export class SubscriptionsService {
       await runner.query(
         `UPDATE public.company_subscriptions
          SET plan_code = $1, status = $2,
+             history_track_operational_status = COALESCE($4, history_track_operational_status),
+             history_track_payment = COALESCE($5, history_track_payment),
              updated_at = now()
          WHERE company_id = $3`,
-        [input.planCode, input.status, companyId],
+        [
+          input.planCode,
+          input.status,
+          companyId,
+          input.historyTrackOperationalStatus ?? null,
+          input.historyTrackPayment ?? null,
+        ],
       );
       await runner.query(
         `UPDATE public.companies
@@ -219,7 +238,7 @@ export class SubscriptionsService {
 
   private subscriptionSelect(withCompany = false): string {
     return `SELECT subscription.company_id, subscription.plan_code, plan.name AS plan_name,
-             subscription.status
+             subscription.status, subscription.history_track_operational_status, subscription.history_track_payment
              ${withCompany ? ', company.name AS company_name, company.login_code AS company_login_code' : ''}
       FROM public.company_subscriptions subscription
       JOIN public.subscription_plans plan ON plan.code = subscription.plan_code
@@ -249,6 +268,8 @@ export class SubscriptionsService {
     ]);
     return {
       companyId: row.company_id,
+      historyTrackOperationalStatus: row.history_track_operational_status,
+      historyTrackPayment: row.history_track_payment,
       planCode: row.plan_code,
       planName: row.plan_name,
       status: row.status,

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Length } from 'class-validator';
+import { IsIn, IsOptional, IsString, Length, IsBoolean, ValidateIf } from 'class-validator';
 import {
   SUBSCRIPTION_FEATURES,
   SUBSCRIPTION_PLAN_CODES,
@@ -28,6 +28,16 @@ export class SubscriptionPlanResponseDto {
 }
 
 export class SubscriptionResponseDto {
+  @ApiProperty({
+    description:
+      'Preferencia de seguimiento operativo para Historial; no cambia el comportamiento de planes monetarios.',
+  })
+  historyTrackOperationalStatus!: boolean;
+  @ApiProperty({
+    description:
+      'Preferencia de seguimiento de pago para Historial; no cambia el comportamiento de planes monetarios.',
+  })
+  historyTrackPayment!: boolean;
   @ApiProperty() companyId!: string;
   @ApiProperty({ enum: SUBSCRIPTION_PLAN_CODES }) planCode!: SubscriptionPlanCode;
   @ApiProperty() planName!: string;
@@ -52,6 +62,20 @@ export class CompanySubscriptionResponseDto extends SubscriptionResponseDto {
 }
 
 export class ChangeSubscriptionDto {
+  @ApiPropertyOptional({
+    description: 'Solo para planCode history. Omitir conserva el valor actual.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsBoolean()
+  historyTrackOperationalStatus?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Solo para planCode history. Omitir conserva el valor actual.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsBoolean()
+  historyTrackPayment?: boolean;
+
   @ApiProperty({ enum: SUBSCRIPTION_PLAN_CODES })
   @IsIn(SUBSCRIPTION_PLAN_CODES)
   planCode!: SubscriptionPlanCode;

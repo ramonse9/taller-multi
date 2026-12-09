@@ -28,6 +28,8 @@ export type SubscriptionLimit = (typeof SUBSCRIPTION_LIMITS)[number];
 
 export interface SubscriptionSummary {
   companyId: string;
+  historyTrackOperationalStatus: boolean;
+  historyTrackPayment: boolean;
   planCode: SubscriptionPlanCode;
   planName: string;
   status: SubscriptionStatus;
