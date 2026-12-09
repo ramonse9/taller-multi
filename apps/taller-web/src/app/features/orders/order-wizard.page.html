@@ -232,12 +232,10 @@
           >
             <strong class="block text-lg"
               >{{ vehicle.brandName }} {{ vehicle.modelName }}</strong
-            ><span class="text-sm text-[#63717d] dark:text-[#afbed0]"
-              >{{ vehicle.year }} · {{ vehicle.color }}<br />{{
-              vehicle.licensePlate || 'Sin placa'
-              }}</span
             >
-            @if (vehicle.numeroSerie) { <span class="block break-all font-[var(--mono)] text-xs">Serie: {{ vehicle.numeroSerie }}</span> }
+            <span class="block text-sm text-[#63717d] dark:text-[#afbed0]">{{ vehicle.year }} · {{ vehicle.color }}</span>
+            <span class="mt-1 block break-all text-sm">Placa: {{ vehicle.licensePlate || 'No registrada' }}</span>
+            <span class="block break-all font-[var(--mono)] text-xs">Número de serie: {{ vehicle.numeroSerie || 'No registrado' }}</span>
             </button>
           @if (canEditVehicle()) {
           <footer class="flex justify-end border-t border-[#e2e7ec] px-5 py-3 dark:border-[#38516d]">
