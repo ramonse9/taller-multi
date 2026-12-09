@@ -100,10 +100,10 @@
   }
 
   <section class="form-card-tw grid min-w-0 gap-4 p-5 sm:p-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
       <h2 class="font-[var(--display)] text-2xl font-semibold">Trabajo realizado</h2>
       @if (!editing() && canEdit()) {
-      <button class="secondary-tw" (click)="edit()" [disabled]="saving()">Editar trabajo y datos de entrada</button>
+      <button type="button" class="client-action min-h-11 cursor-pointer disabled:cursor-wait" (click)="edit()" [disabled]="saving()">Editar servicio</button>
       }
     </div>
     @if (editing()) {
