@@ -69,6 +69,8 @@ const order = {
   workPerformed: "Revisión",
   status: "in_progress",
   paymentStatus: "pending",
+  tracking: { operationalStatusEnabled: true, paymentEnabled: true },
+  actions: { edit: true, changePayment: true, allowedStatuses: ["completed", "cancelled"] },
 };
 function fixture(
   t,
@@ -90,6 +92,8 @@ function fixture(
       {
         provide: AuthService,
         useValue: {
+          user: () => ({ subscription: { planCode: feature === "history_orders" ? "history" : "essential", historyTrackOperationalStatus: true, historyTrackPayment: true } }),
+          contextUpdated: new Subject(),
           hasFeature: (f) => f === feature,
           hasPermission: (p) => permissions.includes(p),
         },
@@ -135,6 +139,8 @@ function fixture(
     return call;
   }
   return {
+    http,
+    auth: injector.get(AuthService),
     navigation,
     request,
     component: (Type) => runInInjectionContext(injector, () => new Type()),
@@ -231,7 +237,7 @@ test("edición, pagos y estado operativo usan peticiones independientes tras sub
   page.changeStatus("completed");
   f.request("POST", "history-orders/visit/status", {
     status: "completed",
-  }).flush({ ...updated, status: "completed", paymentStatus: "paid" });
+  }).flush({ ...updated, status: "completed", paymentStatus: "paid", actions: { ...order.actions, edit: false, allowedStatuses: ["in_progress", "cancelled"] } });
   assert.equal(page.canEdit(), false);
   assert.equal(page.order().paymentStatus, "paid");
 });
@@ -793,8 +799,11 @@ test("cancelar conserva el vehículo original y destruir el editor cancela una p
   assert.deepEqual(saved, []);
 });
 
-async function searchPageFixture(t, Type, params = {}) {
+async function searchPageFixture(t, Type, params = {}, tracking = {}) {
   const { BehaviorSubject } = await import("rxjs");
+  const { signal } = await import("@angular/core");
+  const user = signal({ subscription: { planCode: "history", historyTrackOperationalStatus: true, historyTrackPayment: true, ...tracking } });
+  const contextUpdated = new Subject();
   const query = new BehaviorSubject(convertToParamMap(params));
   const route = { queryParamMap: query, snapshot: { queryParamMap: query.value } };
   const navigation = [];
@@ -812,14 +821,14 @@ async function searchPageFixture(t, Type, params = {}) {
       if (changed) { route.snapshot.queryParamMap = convertToParamMap(params); query.next(route.snapshot.queryParamMap); }
       return Promise.resolve(changed);
     } } },
-    { provide: AuthService, useValue: { hasFeature: () => false, hasPermission: () => true } },
+    { provide: AuthService, useValue: { user, contextUpdated, hasFeature: () => false, hasPermission: () => true } },
     { provide: ThemeService, useValue: {} },
   ]);
   const http = injector.get(HttpTestingController);
   t.after(() => { try { http.verify({ ignoreCancelled: true }); } finally { injector.destroy(); } });
   const page = runInInjectionContext(injector, () => new Type());
   page.ngOnInit();
-  return { page, http, navigation };
+  return { page, http, navigation, user, contextUpdated };
 }
 
 test("Órdenes bloquea términos cortos y cancela peticiones antes del debounce", async (t) => {
@@ -1361,4 +1370,187 @@ test("alta confirma el resultado de API y reinicia las preferencias para la sigu
   assert.equal(page.form.controls.historyTrackOperationalStatus.value, false);
   assert.equal(page.form.controls.historyTrackPayment.value, false);
   assert.equal(page.saving(), false);
+});
+
+test("Historial retira filtros antiguos antes de consultar en las cuatro combinaciones", async t => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const statusEnabled of [false, true]) for (const paymentEnabled of [false, true]) {
+    const { page, http, navigation } = await searchPageFixture(t, HistoryPage,
+      { search: "ABC", customerId: "c", vehicleId: "v", status: "completed", paymentStatus: "paid", page: "4" },
+      { historyTrackOperationalStatus: statusEnabled, historyTrackPayment: paymentEnabled });
+    assert.equal(page.showStatus(), statusEnabled);
+    assert.equal(page.showPayment(), paymentEnabled);
+    const request = http.expectOne(r => r.url.endsWith("/service-history"));
+    assert.equal(request.request.params.get("status"), statusEnabled ? "completed" : null);
+    assert.equal(request.request.params.get("paymentStatus"), paymentEnabled ? "paid" : null);
+    assert.equal(request.request.params.get("page"), statusEnabled && paymentEnabled ? "4" : "1");
+    for (const [key, value] of [["search", "ABC"], ["customerId", "c"], ["vehicleId", "v"]]) assert.equal(request.request.params.get(key), value);
+    assert.equal(page.filters().has("status"), statusEnabled);
+    assert.equal(page.filters().has("paymentStatus"), paymentEnabled);
+    request.flush({ items: [], hasNextPage: false });
+    page.find("DEF", "cancelled", "deposit");
+    const next = http.expectOne(r => r.url.endsWith("/service-history"));
+    assert.equal(next.request.params.get("status"), statusEnabled ? "cancelled" : null);
+    assert.equal(next.request.params.get("paymentStatus"), paymentEnabled ? "deposit" : null);
+    next.flush({ items: [], hasNextPage: false });
+  }
+});
+
+test("la renovación del contexto cancela la consulta anterior y elimina solo filtros desactivados", async t => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const f = await searchPageFixture(t, HistoryPage, { search: "ABC", status: "completed", paymentStatus: "paid", page: "3" });
+  const stale = f.http.expectOne(r => r.url.endsWith("/service-history"));
+  f.user.update(u => ({ subscription: { ...u.subscription, historyTrackOperationalStatus: false } }));
+  f.contextUpdated.next();
+  assert.equal(stale.cancelled, true);
+  assert.equal(f.page.showStatus(), false);
+  const next = f.http.expectOne(r => r.url.endsWith("/service-history"));
+  assert.equal(next.request.params.get("status"), null);
+  assert.equal(next.request.params.get("paymentStatus"), "paid");
+  assert.equal(next.request.params.get("search"), "ABC");
+  assert.equal(next.request.params.get("page"), "1");
+  next.flush({ items: [], hasNextPage: false });
+});
+
+test("detalle respeta seguimiento y acciones de API, incluso sin valores registrados", t => {
+  const f = fixture(t, ["orders.edit", "orders.change_status", "orders.cancel"]);
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush(order);
+  for (const statusEnabled of [false, true]) for (const paymentEnabled of [false, true]) {
+    page.order.set({ ...order, status: null, paymentStatus: null,
+      tracking: { operationalStatusEnabled: statusEnabled, paymentEnabled },
+      actions: { edit: true, changePayment: paymentEnabled, allowedStatuses: statusEnabled ? ["in_progress", "completed", "cancelled"] : [] } });
+    assert.equal(page.showStatus(), statusEnabled);
+    assert.equal(page.showPayment(), paymentEnabled);
+    assert.equal(page.canEdit(), true);
+    assert.equal(page.canPay(), paymentEnabled);
+    assert.deepEqual(page.transitions(), statusEnabled ? ["in_progress", "completed", "cancelled"] : []);
+    if (!paymentEnabled) page.pay("paid");
+    if (!statusEnabled) page.changeStatus("completed");
+    f.http.expectNone(() => true);
+  }
+  page.pay("deposit");
+  f.request("PATCH", "history-orders/visit/payment-status", { paymentStatus: "deposit" })
+    .flush({ ...page.order(), paymentStatus: "deposit" });
+  assert.equal(page.order().status, null);
+  page.changeStatus("in_progress");
+  f.request("POST", "history-orders/visit/status", { status: "in_progress" })
+    .flush({ ...page.order(), status: "in_progress" });
+  assert.equal(page.order().paymentStatus, "deposit");
+  page.order.set({ ...order, status: "completed", actions: { edit: true, changePayment: false, allowedStatuses: [] },
+    tracking: { operationalStatusEnabled: false, paymentEnabled: false } });
+  page.edit();
+  page.draft.set("Trabajo corregido");
+  page.saveWork();
+  f.request("PATCH", "history-orders/visit", { workPerformed: "Trabajo corregido" }).flush({ ...page.order(), workPerformed: "Trabajo corregido" });
+  page.order.set({ ...order, actions: { edit: false, changePayment: false, allowedStatuses: [] } });
+  assert.equal(page.canEdit(), false);
+  assert.equal(page.canPay(), false);
+  assert.deepEqual(page.transitions(), []);
+  page.edit(); page.pay("paid"); page.changeStatus("completed");
+  f.http.expectNone(() => true);
+});
+
+test("valores sin seguimiento son neutrales y pago monetario oculto conserva el guion", () => {
+  const list = readFileSync(new URL("../src/app/features/history/history.page.html", import.meta.url), "utf8");
+  const detail = readFileSync(new URL("../src/app/features/orders/history-order-detail.page.html", import.meta.url), "utf8");
+  for (const html of [list, detail]) {
+    assert.match(html, /visit.status \? statuses\[visit.status\] : "Sin seguimiento"/);
+    assert.match(html, /visit.mode === "simple" \? "Sin seguimiento" : "—"/);
+    assert.match(html, /@if \(showStatus\(\)\)/);
+    assert.match(html, /@if \(showPayment\(\)\)/);
+  }
+});
+
+test("detalle vuelve a consultar acciones y seguimiento al renovar la sesión", t => {
+  const f = fixture(t, ["orders.edit", "orders.change_status"], "history_orders", {}, "visit");
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush(order);
+  f.auth.contextUpdated.next();
+  f.request("GET", "history-orders/visit").flush({
+    ...order, tracking: { operationalStatusEnabled: false, paymentEnabled: false },
+    actions: { edit: true, changePayment: false, allowedStatuses: [] },
+  });
+  assert.equal(page.showStatus(), false);
+  assert.equal(page.showPayment(), false);
+  assert.equal(page.canEdit(), true);
+});
+
+test("renovar el token recarga el contexto confirmado de compañía antes de notificar", async t => {
+  const { firstValueFrom } = await import("rxjs");
+  const originalChannel = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class {
+    addEventListener() {}
+    postMessage() {}
+  };
+  t.after(() => { globalThis.BroadcastChannel = originalChannel; });
+  const oldSession = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const oldLocal = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: { removeItem() {} } });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { removeItem() {} } });
+  t.after(() => {
+    if (oldSession) Object.defineProperty(globalThis, "sessionStorage", oldSession); else delete globalThis.sessionStorage;
+    if (oldLocal) Object.defineProperty(globalThis, "localStorage", oldLocal); else delete globalThis.localStorage;
+  });
+  const injector = createEnvironmentInjector([
+    ...provideHttpClientTesting(),
+    { provide: HttpClient, useFactory: () => new HttpClient(inject(HttpBackend)) },
+    { provide: Router, useValue: {} },
+    { provide: AuthService, useFactory: () => new AuthService() },
+  ]);
+  const http = injector.get(HttpTestingController);
+  t.after(() => { try { http.verify(); } finally { injector.destroy(); } });
+  const auth = injector.get(AuthService);
+  const oldUser = { role: "company_admin", subscription: { planCode: "history", historyTrackPayment: true } };
+  const login = firstValueFrom(auth.login("test", "Password7"));
+  http.expectOne(r => r.url.endsWith("/auth/login")).flush({ accessToken: "old", user: oldUser });
+  await login;
+  let updates = 0;
+  auth.contextUpdated.subscribe(() => updates++);
+  const refresh = firstValueFrom(auth.refreshAccessToken());
+  http.expectOne(r => r.url.endsWith("/auth/refresh")).flush({ accessToken: "new" });
+  await new Promise(resolve => setImmediate(resolve));
+  const me = http.expectOne(r => r.url.endsWith("/auth/me"));
+  assert.equal(me.request.headers.get("Authorization"), "Bearer new");
+  assert.equal(updates, 0);
+  me.flush({ ...oldUser, subscription: { ...oldUser.subscription, historyTrackPayment: false } });
+  assert.equal(await refresh, "new");
+  assert.equal(auth.user().subscription.historyTrackPayment, false);
+  assert.equal(updates, 1);
+});
+
+test("al subir de plan las filas monetarias conservan seguimiento y las simples respetan sus opciones", async t => {
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  const { page, http } = await searchPageFixture(t, HistoryPage, {}, {
+    planCode: "essential", historyTrackOperationalStatus: false, historyTrackPayment: false,
+  });
+  http.expectOne(r => r.url.endsWith("/service-history")).flush({ items: [], hasNextPage: false });
+  assert.equal(page.showStatus(), true);
+  assert.equal(page.showPayment(), true);
+  const simple = { ...order, tracking: { operationalStatusEnabled: false, paymentEnabled: false } };
+  assert.equal(page.statusVisible(simple), false);
+  assert.equal(page.paymentVisible(simple), false);
+  assert.equal(page.statusVisible({ ...order, mode: "monetary" }), true);
+  assert.equal(page.paymentVisible({ ...order, mode: "monetary" }), true);
+});
+
+test("solo consulta y proyecciones monetarias no permiten registrar valores sin seguimiento", t => {
+  const f = fixture(t, ["orders.view"]);
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush({ ...order, status: null, paymentStatus: null });
+  assert.equal(page.canEdit(), false);
+  assert.equal(page.canPay(), false);
+  assert.deepEqual(page.transitions(), []);
+  page.pay("paid"); page.changeStatus("in_progress");
+  f.http.expectNone(() => true);
+  const admin = fixture(t, ["orders.edit", "orders.change_status", "orders.manage_payment"]);
+  const projected = admin.component(HistoryOrderDetailPage);
+  admin.request("GET", "history-orders/visit").flush({
+    ...order, mode: "monetary", view: "service_history", paymentStatus: null, actions: undefined, tracking: undefined,
+  });
+  assert.equal(projected.canEdit(), false);
+  assert.equal(projected.canPay(), false);
+  assert.deepEqual(projected.transitions(), []);
+  projected.pay("paid"); projected.changeStatus("completed");
+  admin.http.expectNone(() => true);
 });

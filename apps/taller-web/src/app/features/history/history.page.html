@@ -4,32 +4,36 @@
   <a class="client-action" routerLink=".">Ver todas las órdenes</a>
 </div>
 }
-<form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_12rem_auto]"
-  (submit)="$event.preventDefault(); find(term.value, statusSelect.value, paymentSelect.value)">
+<form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:flex"
+  (submit)="$event.preventDefault(); find(term.value, status(), paymentStatus())">
   <label class="min-w-0 flex-1">Cliente, placa o número de serie
-    <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value, statusSelect.value, paymentSelect.value)" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'history-search-help' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, placa o número de serie" />
+    <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value, status(), paymentStatus())" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'history-search-help' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, placa o número de serie" />
     @if (invalidSearch()) {
     <p id="history-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
     }
   </label>
+  @if (showStatus()) {
   <label>Estatus
     <select class="field-control" #statusSelect [value]="status()"
-      (change)="find(term.value, statusSelect.value, paymentSelect.value)">
+      (change)="find(term.value, statusSelect.value, paymentStatus())">
       <option value="">Todos los estatus</option>
       <option value="in_progress">En proceso</option>
       <option value="completed">Terminada</option>
       <option value="cancelled">Cancelada</option>
     </select>
   </label>
+  }
+  @if (showPayment()) {
   <label>Pago
     <select class="field-control" #paymentSelect [value]="paymentStatus()"
-      (change)="find(term.value, statusSelect.value, paymentSelect.value)">
+      (change)="find(term.value, status(), paymentSelect.value)">
       <option value="">Todos los pagos</option>
       <option value="paid">Pagadas</option>
       <option value="deposit">Anticipo</option>
       <option value="pending">Pendiente</option>
     </select>
   </label>
+  }
   <button class="primary" [disabled]="invalidSearch()">Buscar</button>
 </form>
 @if (visits.isLoading()) {
@@ -44,7 +48,9 @@
     <thead class="sr-only bg-[#e1e9f1] font-[var(--mono)] text-xs uppercase dark:bg-[#22364d] lg:not-sr-only lg:table-header-group">
       <tr>
         <th class="px-2 py-4 lg:w-[14%]">Folios / fecha</th><th class="px-2 py-4 lg:w-[10%]">Cliente</th><th class="px-2 py-4 lg:w-[15%]">Vehículo</th>
-        <th class="px-3 py-4 lg:w-[40%]">Trabajo realizado</th><th class="px-2 py-4 lg:w-[12%]">ESTATUS</th><th class="px-2 py-4 lg:w-[9%]">Pago</th>
+        <th class="px-3 py-4">Trabajo realizado</th>
+        @if (showStatus()) { <th class="px-2 py-4 lg:w-[12%]">ESTATUS</th> }
+        @if (showPayment()) { <th class="px-2 py-4 lg:w-[9%]">Pago</th> }
       </tr>
     </thead>
     <tbody class="grid gap-3 lg:table-row-group">
@@ -76,15 +82,21 @@
           <span class="detail-label lg:hidden">Trabajo realizado</span>
           <app-work-preview [text]="visit.workPerformed" [contentId]="'work-' + visit.id" />
         </td>
+        @if (showStatus()) {
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
+          @if (statusVisible(visit)) {
           <span class="detail-label lg:hidden">ESTATUS</span>
           <span class="order-status"
             [class.order-status-in-progress]="visit.status === 'in_progress'"
             [class.order-status-completed]="visit.status === 'completed'"
             [class.order-status-cancelled]="visit.status === 'cancelled'"
-          >{{ statuses[visit.status] }}</span>
+          >{{ visit.status ? statuses[visit.status] : "Sin seguimiento" }}</span>
+          }
         </td>
+        }
+        @if (showPayment()) {
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
+          @if (paymentVisible(visit)) {
           <span class="detail-label lg:hidden">Pago</span>
           @if (visit.paymentStatus; as payment) {
           <span class="inline-block px-2 py-1 text-xs font-bold"
@@ -93,9 +105,11 @@
             [class.order-payment-paid]="payment === 'paid'"
           >{{ payments[payment] }}</span>
           } @else {
-          <span>—</span>
+          <span>{{ visit.mode === "simple" ? "Sin seguimiento" : "—" }}</span>
+          }
           }
         </td>
+        }
       </tr>
       }
     </tbody>

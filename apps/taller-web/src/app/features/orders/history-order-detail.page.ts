@@ -16,7 +16,7 @@ import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { catchError, EMPTY, Observable, switchMap } from "rxjs";
+import { catchError, EMPTY, Observable, switchMap, merge, map } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
@@ -68,42 +68,33 @@ export class HistoryOrderDetailPage {
     HISTORY_PAYMENT_NAMES,
   ) as HistoryPaymentStatus[];
   readonly relatedRecordsEditable = computed(() => !!this.order() && !("view" in this.order()!));
-  private readonly simpleDetail = computed(() => {
+  private readonly simpleDetail = computed(() => this.order()?.mode === "simple");
+  readonly showStatus = computed(() => {
     const order = this.order();
-    return order?.mode === "simple" && !("view" in order);
+    return order?.mode === "monetary"
+      ? this.auth.user()?.subscription?.planCode !== "history" || this.auth.user()?.subscription?.historyTrackOperationalStatus === true
+      : order?.tracking?.operationalStatusEnabled === true;
   });
-  readonly canEdit = computed(
-    () =>
-      this.simpleDetail() &&
-      this.order()?.status === "in_progress" &&
-      this.auth.hasPermission("orders.edit"),
-  );
-  readonly canPay = computed(
-    () =>
-      this.simpleDetail() &&
-      (this.auth.hasPermission("orders.manage_payment") ||
-        this.auth.hasPermission("orders.edit")),
-  );
+  readonly showPayment = computed(() => {
+    const order = this.order();
+    return order?.mode === "monetary"
+      ? this.auth.user()?.subscription?.planCode !== "history" || this.auth.user()?.subscription?.historyTrackPayment === true
+      : order?.tracking?.paymentEnabled === true;
+  });
+  readonly canEdit = computed(() => this.simpleDetail() &&
+    this.order()?.actions?.edit === true && this.auth.hasPermission("orders.edit"));
+  readonly canPay = computed(() => this.simpleDetail() && this.showPayment() &&
+    this.order()?.actions?.changePayment === true &&
+    (this.auth.hasPermission("orders.manage_payment") || this.auth.hasPermission("orders.edit")));
   readonly transitions = computed(() => {
-    if (
-      !this.simpleDetail() ||
-      !this.auth.hasPermission("orders.change_status")
-    )
-      return [];
-    const status = this.order()?.status;
-    const options: OrderStatus[] =
-      status === "in_progress"
-        ? ["completed", "cancelled"]
-        : status === "completed"
-          ? ["in_progress", "cancelled"]
-          : ["in_progress"];
-    return options.filter(
-      (s) => s !== "cancelled" || this.auth.hasPermission("orders.cancel"),
+    if (!this.simpleDetail() || !this.showStatus() || !this.auth.hasPermission("orders.change_status")) return [];
+    return (this.order()?.actions?.allowedStatuses ?? []).filter(
+      s => s !== "cancelled" || this.auth.hasPermission("orders.cancel"),
     );
   });
 
   constructor() {
-    this.route.paramMap
+    merge(this.route.paramMap, this.auth.contextUpdated.pipe(map(() => this.route.snapshot.paramMap)))
       .pipe(
         switchMap((params) => {
           this.order.set(null);

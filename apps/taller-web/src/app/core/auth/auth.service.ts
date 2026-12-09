@@ -1,7 +1,8 @@
-import { HttpClient } from "@angular/common/http";
+import { HttpBackend, HttpClient } from "@angular/common/http";
 import { computed, inject, Injectable, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import {
+  Subject,
   defer,
   finalize,
   firstValueFrom,
@@ -28,6 +29,8 @@ type AuthChannelMessage =
 @Injectable({ providedIn: "root" })
 export class AuthService {
   private readonly http = inject(HttpClient);
+  // A failed context reload must not recursively trigger another token refresh.
+  private readonly sessionHttp = new HttpClient(inject(HttpBackend));
   private readonly router = inject(Router);
   private readonly userState = signal<SessionUser | null>(null);
   private readonly tabId = globalThis.crypto.randomUUID();
@@ -42,6 +45,8 @@ export class AuthService {
   private sessionEpoch = 0;
 
   readonly user = this.userState.asReadonly();
+  private readonly contextUpdates = new Subject<void>();
+  readonly contextUpdated = this.contextUpdates.asObservable();
   readonly isAuthenticated = computed(() => this.userState() !== null);
 
   constructor() {
@@ -152,6 +157,16 @@ export class AuthService {
         this.accessToken = accessToken;
         return accessToken;
       }),
+      switchMap((token) => this.userState()
+        ? this.sessionHttp.get<SessionUser>(`${environment.apiUrl}/auth/me`, { withCredentials: true, headers: { Authorization: `Bearer ${token}` } }).pipe(
+            tap(user => {
+              if (epoch !== this.sessionEpoch) throw new Error("La sesión ya finalizó");
+              this.userState.set(user);
+              this.contextUpdates.next();
+            }),
+            map(() => token),
+          )
+        : of(token)),
       finalize(() => {
         if (this.refreshInFlight === refresh) this.refreshInFlight = null;
       }),

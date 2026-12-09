@@ -48,7 +48,9 @@
     </dl>
   </section>
 
-  <section aria-label="Seguimiento" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+  @if (showStatus() || showPayment()) {
+  <section aria-label="Seguimiento" class="form-card-tw grid gap-4 p-5 sm:p-6" [class.sm:grid-cols-2]="showStatus() && showPayment()">
+    @if (showStatus()) {
     <div>
       <h2 class="detail-label" id="status-label">Estatus</h2>
       @if (transitions().length) {
@@ -57,28 +59,31 @@
         [class.order-status-in-progress]="visit.status === 'in_progress'"
         [class.order-status-completed]="visit.status === 'completed'"
         [class.order-status-cancelled]="visit.status === 'cancelled'"
-        [disabled]="saving() || editing()" [value]="visit.status" (change)="selectStatus(statusSelect)">
-        <option [value]="visit.status">{{ statuses[visit.status] }}</option>
+        [disabled]="saving() || editing()" [value]="visit.status ?? ''" (change)="selectStatus(statusSelect)">
+        <option [value]="visit.status ?? ''">{{ visit.status ? statuses[visit.status] : "Sin seguimiento" }}</option>
         @for (status of transitions(); track status) {
-        <option [value]="status">{{ status === 'in_progress' ? 'Reabrir orden' : status === 'completed' ? 'Terminar orden' : 'Cancelar orden' }}</option>
+        <option [value]="status">{{ status === 'in_progress' ? (visit.status ? 'Reabrir orden' : 'Marcar En proceso') : status === 'completed' ? 'Terminar orden' : 'Cancelar orden' }}</option>
         }
       </select>
       } @else {
       <span class="order-status mt-1" [class.order-status-in-progress]="visit.status === 'in_progress'"
         [class.order-status-completed]="visit.status === 'completed'"
-        [class.order-status-cancelled]="visit.status === 'cancelled'">{{ statuses[visit.status] }}</span>
+        [class.order-status-cancelled]="visit.status === 'cancelled'">{{ visit.status ? statuses[visit.status] : "Sin seguimiento" }}</span>
       }
       <p id="status-error" role="alert" class="field-error">{{ statusError() }}</p>
     </div>
+    }
+    @if (showPayment()) {
     <div>
       <h2 class="detail-label" id="payment-label">Pago</h2>
-      @if (visit.paymentStatus && canPay()) {
+      @if (canPay()) {
       <select #paymentSelect class="mt-1 min-h-11 cursor-pointer px-3 py-2 text-sm font-bold"
         aria-labelledby="payment-label" aria-describedby="payment-error"
         [class.order-payment-pending]="visit.paymentStatus === 'pending'"
         [class.order-payment-deposit]="visit.paymentStatus === 'deposit'"
         [class.order-payment-paid]="visit.paymentStatus === 'paid'"
-        [disabled]="saving() || editing()" [value]="visit.paymentStatus" (change)="selectPayment(paymentSelect)">
+        [disabled]="saving() || editing()" [value]="visit.paymentStatus ?? ''" (change)="selectPayment(paymentSelect)">
+        @if (!visit.paymentStatus) { <option value="" disabled>Sin seguimiento</option> }
         @for (payment of paymentOptions; track payment) {
         <option [value]="payment" [selected]="payment === visit.paymentStatus">{{ payments[payment] }}</option>
         }
@@ -87,10 +92,12 @@
       <span class="mt-1 inline-block px-2 py-1 text-xs font-bold" [class.order-payment-pending]="visit.paymentStatus === 'pending'"
         [class.order-payment-deposit]="visit.paymentStatus === 'deposit'"
         [class.order-payment-paid]="visit.paymentStatus === 'paid'">{{ payments[visit.paymentStatus] }}</span>
-      } @else { <p>—</p> }
+      } @else { <p>{{ visit.mode === "simple" ? "Sin seguimiento" : "—" }}</p> }
       <p id="payment-error" role="alert" class="field-error">{{ paymentError() }}</p>
     </div>
+    }
   </section>
+  }
 
   <section class="form-card-tw grid min-w-0 gap-4 p-5 sm:p-6">
     <div class="flex flex-wrap items-center justify-between gap-3">

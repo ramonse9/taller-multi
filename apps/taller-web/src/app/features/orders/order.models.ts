@@ -79,14 +79,18 @@ export interface HistoryOrder extends OrderIntake {
   customer: OrderCustomer;
   vehicle: OrderVehicle;
   workPerformed: string;
-  paymentStatus: HistoryPaymentStatus;
-  status: OrderStatus;
+  paymentStatus: HistoryPaymentStatus | null;
+  status: OrderStatus | null;
+  tracking: { operationalStatusEnabled: boolean; paymentEnabled: boolean };
+  actions: { edit: boolean; changePayment: boolean; allowedStatuses: OrderStatus[] };
 }
 
 export interface ServiceVisit extends Omit<
   HistoryOrder,
-  "mode" | "paymentStatus"
+  "mode" | "paymentStatus" | "tracking" | "actions"
 > {
+  tracking?: HistoryOrder["tracking"];
+  actions?: HistoryOrder["actions"];
   view: "service_history";
   mode: "simple" | "monetary";
   paymentStatus: HistoryPaymentStatus | null;

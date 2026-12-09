@@ -471,7 +471,7 @@
         #description id="work" class="field-control" rows="5" required
         [value]="work()" (input)="work.set(description.value)" aria-describedby="work-help"
       ></textarea>
-      <p id="work-help">Hasta 4000 caracteres. La orden se registra con pago Pendiente.</p>
+      <p id="work-help">Hasta 4000 caracteres.</p>
       @if (work() && !validWork()) {
       <p role="alert">Escribe un trabajo de entre 1 y 4000 caracteres con contenido.</p>
       }

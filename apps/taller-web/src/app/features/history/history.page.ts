@@ -28,11 +28,26 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HistoryPage implements OnInit {
-  readonly canViewVehicles = inject(AuthService).hasPermission("vehicles.view");
+  private readonly auth = inject(AuthService);
+  readonly canViewVehicles = this.auth.hasPermission("vehicles.view");
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private activeRequest?: Subscription;
   readonly searchHint = ORDER_SEARCH_HINT;
+  readonly showStatus = computed(() => {
+    const subscription = this.auth.user()?.subscription;
+    return subscription?.planCode !== "history" || subscription.historyTrackOperationalStatus;
+  });
+  readonly showPayment = computed(() => {
+    const subscription = this.auth.user()?.subscription;
+    return subscription?.planCode !== "history" || subscription.historyTrackPayment;
+  });
+  statusVisible(visit: ServiceVisit) {
+    return this.showStatus() && (visit.mode !== "simple" || visit.tracking?.operationalStatusEnabled === true);
+  }
+  paymentVisible(visit: ServiceVisit) {
+    return this.showPayment() && (visit.mode !== "simple" || visit.tracking?.paymentEnabled === true);
+  }
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   readonly filters = toSignal(this.route.queryParamMap, {
@@ -64,6 +79,7 @@ export class HistoryPage implements OnInit {
   };
 
   ngOnInit() {
+    this.auth.contextUpdated.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.load());
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       this.draft.set(params.get("search") ?? "");
       this.load();
@@ -88,13 +104,23 @@ export class HistoryPage implements OnInit {
   private load() {
     this.activeRequest?.unsubscribe();
     this.visits.error.set(false);
+    const removed: Record<string, null> = {};
+    if (!this.showStatus() && this.filters().has("status")) removed["status"] = null;
+    if (!this.showPayment() && this.filters().has("paymentStatus")) removed["paymentStatus"] = null;
+    if (Object.keys(removed).length) {
+      void this.router.navigate([], {
+        relativeTo: this.route, queryParamsHandling: "merge", replaceUrl: true,
+        queryParams: { ...removed, page: null },
+      });
+      return;
+    }
     if (this.invalidSearch() || invalidOrderSearch(this.search())) {
       this.visits.isLoading.set(false);
       return;
     }
     const params: Record<string, string> = { search: this.search().trim(), page: String(this.page()) };
-    if (this.status()) params["status"] = this.status();
-    if (this.paymentStatus()) params["paymentStatus"] = this.paymentStatus();
+    if (this.showStatus() && this.status()) params["status"] = this.status();
+    if (this.showPayment() && this.paymentStatus()) params["paymentStatus"] = this.paymentStatus();
     for (const key of ["customerId", "vehicleId"]) {
       const value = this.filters().get(key);
       if (value) params[key] = value;
@@ -127,8 +153,8 @@ export class HistoryPage implements OnInit {
       queryParamsHandling: "merge",
       queryParams: {
         search: text.trim() || null,
-        status: status || null,
-        paymentStatus: paymentStatus || null,
+        status: this.showStatus() ? status || null : null,
+        paymentStatus: this.showPayment() ? paymentStatus || null : null,
         page: null,
       },
     }).then((changed) => { if (!changed) this.load(); });
