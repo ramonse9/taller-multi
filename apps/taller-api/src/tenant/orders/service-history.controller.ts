@@ -1,6 +1,7 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import {
   ApiForbiddenResponse,
+  ApiBadRequestResponse,
   ApiNotFoundResponse,
   ApiUnauthorizedResponse,
   ApiBearerAuth,
@@ -21,6 +22,10 @@ import {
 import { ServiceHistoryService } from './service-history.service';
 
 @ApiTags('service-history')
+@ApiBadRequestResponse({
+  description:
+    'En Historial no se permite filtrar por estatus o pago cuando ese seguimiento está desactivado.',
+})
 @ApiUnauthorizedResponse({ description: 'Sesión inválida o compañía inactiva' })
 @ApiForbiddenResponse({ description: 'Se requiere una suscripción autorizada y orders.view' })
 @ApiBearerAuth()

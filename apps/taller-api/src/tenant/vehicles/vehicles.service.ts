@@ -107,7 +107,7 @@ export class VehiclesService {
           };
           matches.set(row.id, match);
         }
-        if (row.order_id && row.order_folio && row.order_status && row.order_opened_at) {
+        if (row.order_id && row.order_folio && row.order_opened_at) {
           match.orders.push({
             id: row.order_id,
             folio: row.order_folio,

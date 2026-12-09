@@ -74,7 +74,18 @@ export class HistoryOrderQueryDto extends PickType(OrderQueryDto, [
 }
 export class HistoryPageQueryDto extends PickType(OrderQueryDto, ['page', 'limit'] as const) {}
 
+export class HistoryTrackingDto {
+  @ApiProperty() operationalStatusEnabled!: boolean;
+  @ApiProperty() paymentEnabled!: boolean;
+}
+export class HistoryOrderActionsDto {
+  @ApiProperty() edit!: boolean;
+  @ApiProperty() changePayment!: boolean;
+  @ApiProperty({ enum: OrderStatus, isArray: true }) allowedStatuses!: OrderStatus[];
+}
 export class HistoryOrderSummaryDto {
+  @ApiProperty({ type: HistoryTrackingDto }) tracking!: HistoryTrackingDto;
+  @ApiProperty({ type: HistoryOrderActionsDto }) actions!: HistoryOrderActionsDto;
   @ApiProperty({ enum: ['simple'], example: 'simple' }) mode!: 'simple';
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ example: '27' }) folio!: string;
@@ -84,9 +95,18 @@ export class HistoryOrderSummaryDto {
   @ApiProperty({ type: OrderCustomerResponseDto }) customer!: OrderCustomerResponseDto;
   @ApiProperty({ type: OrderVehicleResponseDto }) vehicle!: OrderVehicleResponseDto;
   @ApiProperty({ example: 'Cambio de bomba de agua.' }) workPerformed!: string;
-  @ApiProperty({ enum: OrderStatus }) status!: OrderStatus;
-  @ApiProperty({ enum: HistoryPaymentStatus, example: 'pending' })
-  paymentStatus!: HistoryPaymentStatus;
+  @ApiProperty({
+    enum: OrderStatus,
+    nullable: true,
+    description: 'null: Sin seguimiento; no representa En proceso.',
+  })
+  status!: OrderStatus | null;
+  @ApiProperty({
+    enum: HistoryPaymentStatus,
+    nullable: true,
+    description: 'null: Sin seguimiento; no representa deuda pendiente.',
+  })
+  paymentStatus!: HistoryPaymentStatus | null;
   @ApiProperty() openedAt!: Date;
   @ApiProperty({ type: Date, nullable: true }) closedAt!: Date | null;
   @ApiProperty() updatedAt!: Date;
@@ -96,8 +116,14 @@ export class HistoryOrderSummaryDto {
 export class HistoryOrderEventDto {
   @ApiProperty({ enum: ['created', 'edited', 'status', 'payment'] }) eventType!:
     'created' | 'edited' | 'status' | 'payment';
-  @ApiProperty({ enum: OrderStatus }) status!: OrderStatus;
-  @ApiProperty({ enum: HistoryPaymentStatus }) paymentStatus!: HistoryPaymentStatus;
+  @ApiProperty({
+    enum: OrderStatus,
+    nullable: true,
+    description: 'null: Sin seguimiento; no representa En proceso.',
+  })
+  status!: OrderStatus | null;
+  @ApiProperty({ enum: HistoryPaymentStatus, nullable: true })
+  paymentStatus!: HistoryPaymentStatus | null;
   @ApiProperty({ format: 'uuid' }) changedByUserId!: string;
   @ApiProperty() changedAt!: Date;
 }
@@ -121,6 +147,13 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'vehicle',
   'workPerformed',
 ] as const) {
+  @ApiPropertyOptional({ type: HistoryTrackingDto, description: 'Solo órdenes simples.' })
+  tracking?: HistoryTrackingDto;
+  @ApiPropertyOptional({
+    type: HistoryOrderActionsDto,
+    description: 'Solo órdenes simples. Usar endpoints /history-orders para editar.',
+  })
+  actions?: HistoryOrderActionsDto;
   @ApiProperty({
     enum: HistoryPaymentStatus,
     nullable: true,

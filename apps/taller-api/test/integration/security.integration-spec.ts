@@ -1,3 +1,4 @@
+import { HistoryOrderTracking1700000053000 } from '../../src/database/migrations/public/1700000053000-history-order-tracking';
 import { HistoryTrackingSettings1700000052000 } from '../../src/database/migrations/public/1700000052000-history-tracking-settings';
 import { VehicleSerialLength1700000051000 } from '../../src/database/migrations/public/1700000051000-vehicle-serial-length';
 import 'reflect-metadata';
@@ -858,6 +859,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         OrderMileage1700000050000,
         VehicleSerialLength1700000051000,
         HistoryTrackingSettings1700000052000,
+        HistoryOrderTracking1700000053000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -977,6 +979,16 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         plan + '.fragmentos@test.local',
         plan,
       );
+      if (plan === 'history')
+        await request('PATCH', `/subscriptions/companies/${t.company.id}`, {
+          token: platformToken,
+          body: {
+            planCode: 'history',
+            status: 'active',
+            historyTrackOperationalStatus: true,
+            historyTrackPayment: true,
+          },
+        });
       const token = t.accessToken;
       const records = [];
       for (const [index, numeroSerie] of [
@@ -1364,6 +1376,200 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         'historyTrackPayment',
       );
     }
+  });
+
+  it('enforces independent tracking, persists untracked visits and preserves historical values across toggles', async () => {
+    const tenant = await provisionAndLogin(
+      'Tracking Orders',
+      'tracking.orders@test.local',
+      'history',
+    );
+    const token = tenant.accessToken;
+    const subscription = `/subscriptions/companies/${tenant.company.id}`;
+    const settings = async (operational: boolean, payment: boolean) => {
+      expect(
+        (
+          await request('PATCH', subscription, {
+            token: platformToken,
+            body: {
+              planCode: 'history',
+              status: 'active',
+              historyTrackOperationalStatus: operational,
+              historyTrackPayment: payment,
+            },
+          })
+        ).status,
+      ).toBe(200);
+    };
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Tracking Brand' },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Tracking Model' },
+    });
+    const client = await request<ClientResponse>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Tracking Client' },
+    });
+    const vehicle = await request<VehicleResponse>('POST', `/clients/${client.body.id}/vehicles`, {
+      token,
+      body: {
+        brandId: brand.body.id,
+        modelId: model.body.id,
+        year: 2020,
+        color: 'Gris',
+        licensePlate: 'TRK-001',
+        numeroSerie: 'ABCDEFG1234567890',
+      },
+    });
+    const payload = {
+      customerId: client.body.id,
+      vehicleId: vehicle.body.id,
+      workPerformed: 'Trabajo registrado',
+    };
+    const create = () =>
+      request<HistoryOrderDetailDto>('POST', '/history-orders', { token, body: payload });
+    const created: HistoryOrderDetailDto[] = [];
+    for (const [operational, payment] of [
+      [false, false],
+      [true, false],
+      [false, true],
+      [true, true],
+    ]) {
+      await settings(operational!, payment!);
+      const result = await create();
+      expect(result.status).toBe(201);
+      created.push(result.body);
+      expect(result.body).toMatchObject({
+        status: operational ? 'in_progress' : null,
+        paymentStatus: payment ? 'pending' : null,
+        tracking: { operationalStatusEnabled: operational, paymentEnabled: payment },
+        actions: { edit: true, changePayment: payment },
+      });
+      const path = `/history-orders/${result.body.id}`;
+      const changedPayment = await request<HistoryOrderDetailDto>(
+        'PATCH',
+        path + '/payment-status',
+        { token, body: { paymentStatus: 'paid' } },
+      );
+      expect(changedPayment.status).toBe(payment ? 200 : 400);
+      if (payment) expect(changedPayment.body.status).toBe(operational ? 'in_progress' : null);
+      const changedStatus = await request<HistoryOrderDetailDto>('POST', path + '/status', {
+        token,
+        body: { status: 'completed' },
+      });
+      expect(changedStatus.status).toBe(operational ? 200 : 400);
+      if (operational) expect(changedStatus.body.paymentStatus).toBe(payment ? 'paid' : null);
+      for (const endpoint of ['/history-orders', '/service-history']) {
+        expect((await request('GET', endpoint + '?status=completed', { token })).status).toBe(
+          operational ? 200 : 400,
+        );
+        expect((await request('GET', endpoint + '?paymentStatus=paid', { token })).status).toBe(
+          payment ? 200 : 400,
+        );
+        expect(
+          (await request('GET', endpoint + '?vehicleId=' + vehicle.body.id, { token })).status,
+        ).toBe(200);
+      }
+    }
+    const empty = created[0]!;
+    const original = created[3]!;
+    const originalPath = `/history-orders/${original.id}`;
+    await settings(false, false);
+    const edit = await request<HistoryOrderDetailDto>('PATCH', originalPath, {
+      token,
+      body: { workPerformed: 'Corregido sin reabrir', externalFolio: 'EXT', mileageKm: 0 },
+    });
+    expect(edit.status).toBe(200);
+    expect(edit.body).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'paid',
+      mileageKm: 0,
+      actions: { edit: true, changePayment: false, allowedStatuses: [] },
+    });
+    for (const bad of [{ status: 'completed' }, { paymentStatus: 'paid' }]) {
+      expect((await request('PATCH', originalPath, { token, body: bad })).status).toBe(400);
+      expect(
+        (await request('POST', '/history-orders', { token, body: { ...payload, ...bad } })).status,
+      ).toBe(400);
+    }
+    const shared = await request<{
+      matches: Array<{ orders: Array<{ id: string; status: string | null }> }>;
+    }>('GET', '/vehicles/history?numeroSerie=ABCDEFG1234567890', { token });
+    expect(shared.body.matches[0]!.orders).toContainEqual(
+      expect.objectContaining({ id: empty.id, status: null }),
+    );
+    await settings(true, true);
+    const reloaded = await request<HistoryOrderDetailDto>('GET', `/history-orders/${empty.id}`, {
+      token,
+    });
+    expect(reloaded.body).toMatchObject({
+      status: null,
+      paymentStatus: null,
+      actions: { edit: true, changePayment: true },
+    });
+    expect(reloaded.body.actions.allowedStatuses).toContain('in_progress');
+    const visits = await request<VehicleServiceHistoryDto>(
+      'GET',
+      `/vehicles/${vehicle.body.id}/service-history`,
+      { token },
+    );
+    expect(visits.body.items.find((v) => v.id === empty.id)).toMatchObject({
+      status: null,
+      paymentStatus: null,
+      tracking: { operationalStatusEnabled: true, paymentEnabled: true },
+    });
+    const initialized = await request<HistoryOrderDetailDto>(
+      'POST',
+      `/history-orders/${empty.id}/status`,
+      { token, body: { status: 'completed' } },
+    );
+    expect(initialized.body).toMatchObject({ status: 'completed', paymentStatus: null });
+    const payment = await request<HistoryOrderDetailDto>(
+      'PATCH',
+      `/history-orders/${empty.id}/payment-status`,
+      { token, body: { paymentStatus: 'deposit' } },
+    );
+    expect(payment.body).toMatchObject({ status: 'completed', paymentStatus: 'deposit' });
+    expect((await create()).body).toMatchObject({
+      status: 'in_progress',
+      paymentStatus: 'pending',
+    });
+    expect(
+      (await request<HistoryOrderDetailDto>('GET', originalPath, { token })).body,
+    ).toMatchObject({
+      status: 'completed',
+      paymentStatus: 'paid',
+      workPerformed: 'Corregido sin reabrir',
+      actions: { edit: false },
+    });
+    const viewer = await createViewer(tenant.company.id, ['orders.view', 'vehicles.view']);
+    expect(
+      (await request<HistoryOrderDetailDto>('GET', originalPath, { token: viewer })).body.actions,
+    ).toEqual({ edit: false, changePayment: false, allowedStatuses: [] });
+    expect(
+      (
+        await request('POST', originalPath + '/status', {
+          token: viewer,
+          body: { status: 'in_progress' },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request('PATCH', originalPath + '/payment-status', {
+          token: viewer,
+          body: { paymentStatus: 'paid' },
+        })
+      ).status,
+    ).toBe(403);
+    await request('PATCH', subscription, {
+      token: platformToken,
+      body: { planCode: 'history', status: 'suspended' },
+    });
+    expect((await request('GET', originalPath, { token })).status).toBe(401);
   });
 
   afterAll(async () => {
@@ -3381,6 +3587,15 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
 
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {
     const tenant = await provisionAndLogin('Servicio historial', 'visitas@test.local', 'history');
+    await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+      token: platformToken,
+      body: {
+        planCode: 'history',
+        status: 'active',
+        historyTrackOperationalStatus: true,
+        historyTrackPayment: true,
+      },
+    });
     const token = tenant.accessToken;
     const other = await provisionAndLogin('Otro historial', 'otro@test.local', 'history');
     const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
@@ -3673,6 +3888,15 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
 
   it('protege las finanzas y restaura órdenes y facturas al cambiar entre Historial, Facturación y Control', async () => {
     const tenant = await provisionAndLogin('Cambios Historial', 'cambios@test.local', 'history');
+    await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+      token: platformToken,
+      body: {
+        planCode: 'history',
+        status: 'active',
+        historyTrackOperationalStatus: true,
+        historyTrackPayment: true,
+      },
+    });
     const token = tenant.accessToken;
     const subscription = `/subscriptions/companies/${tenant.company.id}`;
     const change = async (planCode: SubscriptionPlanCode, status = 'active') => {

@@ -1,3 +1,4 @@
+import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
@@ -50,7 +51,9 @@ export class ServiceHistoryService {
     vehicleId?: string,
   ): Promise<VehicleServiceHistoryDto> {
     return this.tenant.run(user, async (runner, name) => {
+      const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
+      if (user.subscription?.planCode === 'history') assertHistoryFilters(settings, query);
       if (vehicleId) {
         const vehicles = await runner.manager.query<unknown[]>(
           `SELECT id FROM ${schema}.vehicles WHERE id = $1`,
@@ -89,13 +92,22 @@ export class ServiceHistoryService {
         totalItems: total,
         totalPages: Math.ceil(total / query.limit),
         hasNextPage: offset + items.length < total,
-        items,
+        items: items.map((visit) =>
+          visit.mode === 'simple'
+            ? {
+                ...visit,
+                tracking: settings,
+                actions: historyActions(user, settings, visit.status),
+              }
+            : visit,
+        ),
       };
     });
   }
 
   getOne(user: AuthenticatedUser, id: string): Promise<VehicleServiceVisitDto> {
     return this.tenant.run(user, async (runner, name) => {
+      const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
       const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
       const [visit] = await runner.manager.query<VehicleServiceVisitDto[]>(
@@ -103,7 +115,9 @@ export class ServiceHistoryService {
         [id],
       );
       if (!visit) throw new NotFoundException('Orden no encontrada');
-      return visit;
+      return visit.mode === 'simple'
+        ? { ...visit, tracking: settings, actions: historyActions(user, settings, visit.status) }
+        : visit;
     });
   }
 }

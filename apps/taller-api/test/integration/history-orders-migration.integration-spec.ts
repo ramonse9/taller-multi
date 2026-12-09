@@ -1,3 +1,4 @@
+import { HistoryOrderTracking1700000053000 } from '../../src/database/migrations/public/1700000053000-history-order-tracking';
 import { DataSource } from 'typeorm';
 import { HistoryOrders1700000049000 } from '../../src/database/migrations/public/1700000049000-history-orders';
 import { OrderMileage1700000050000 } from '../../src/database/migrations/public/1700000050000-order-mileage';
@@ -73,6 +74,23 @@ describe('Migración de órdenes de historial en PostgreSQL', () => {
         }
       }
       await expect(mileage.down(runner)).rejects.toThrow('contiene kilometrajes');
+      const oldTracking = await runner.query(
+        'SELECT status,payment_status FROM history_upgrade.history_orders',
+      );
+      const tracking = new HistoryOrderTracking1700000053000();
+      await tracking.up(runner);
+      expect(
+        await runner.query('SELECT status,payment_status FROM history_upgrade.history_orders'),
+      ).toEqual(oldTracking);
+      await tracking.down(runner);
+      await tracking.up(runner);
+      const noTracking =
+        await runner.query(`INSERT INTO history_upgrade.history_orders(customer_id,vehicle_id,work_performed,created_by_user_id,updated_by_user_id)
+        SELECT c.id,v.id,'Sin seguimiento',u.id,u.id FROM history_upgrade.customers c,history_upgrade.vehicles v,public.users u RETURNING status,payment_status`);
+      expect(noTracking).toEqual([{ status: null, payment_status: null }]);
+      await runner.query(`INSERT INTO history_upgrade.history_order_events(order_id,status,payment_status,event_type,changed_by_user_id)
+        SELECT id,status,payment_status,'created',created_by_user_id FROM history_upgrade.history_orders WHERE status IS NULL`);
+      await expect(tracking.down(runner)).rejects.toThrow('sin seguimiento');
     } finally {
       if (runner.isTransactionActive) await runner.rollbackTransaction();
       await runner.release();

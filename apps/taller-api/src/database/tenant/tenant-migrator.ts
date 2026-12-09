@@ -1,3 +1,4 @@
+import { historyTrackingStatements } from './history-tracking-schema';
 import { Injectable } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { normalizeAndValidateSchemaName, quoteIdentifier } from '../schema-name';
@@ -10,8 +11,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 32;
-export const TENANT_BASE_NAME = 'tenant-base-v32';
+export const TENANT_BASE_VERSION = 33;
+export const TENANT_BASE_NAME = 'tenant-base-v33';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -457,7 +458,11 @@ export class TenantMigrator {
         created_by_user_id uuid NOT NULL REFERENCES public.users(id), created_at timestamptz NOT NULL DEFAULT now()
       )`,
     ];
-    statements.push(...historyOrderStatements(s), ...orderMileageStatements(s));
+    statements.push(
+      ...historyOrderStatements(s),
+      ...orderMileageStatements(s),
+      ...historyTrackingStatements(s),
+    );
     return includeSimulatedInvoices
       ? statements
       : statements.filter((statement) => !statement.includes('simulated_invoice'));

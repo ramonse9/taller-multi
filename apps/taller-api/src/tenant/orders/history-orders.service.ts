@@ -1,3 +1,4 @@
+import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -42,6 +43,8 @@ export class HistoryOrdersService {
 
   list(user: AuthenticatedUser, query: HistoryOrderQueryDto): Promise<PaginatedHistoryOrdersDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
+      const settings = await historyTracking(runner, user);
+      assertHistoryFilters(settings, query);
       const from = `${orderFrom(quoteIdentifier(schemaName))}
         WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)
           AND ($3::text IS NULL OR o.status=$3) AND ($4::text IS NULL OR o.payment_status=$4)
@@ -71,23 +74,30 @@ export class HistoryOrdersService {
         totalItems: total,
         totalPages: Math.ceil(total / query.limit),
         hasNextPage: offset + items.length < total,
-        items,
+        items: items.map((order) => ({
+          ...order,
+          tracking: settings,
+          actions: historyActions(user, settings, order.status),
+        })),
       };
     });
   }
 
   getOne(user: AuthenticatedUser, id: string) {
-    return this.tenant.run(user, (runner, name) => this.detail(runner, quoteIdentifier(name), id));
+    return this.tenant.run(user, (runner, name) =>
+      this.detail(runner, quoteIdentifier(name), id, user),
+    );
   }
 
   create(user: AuthenticatedUser, input: CreateHistoryOrderDto) {
     return this.tenant.run(user, async (runner, name) => {
       const schema = quoteIdentifier(name);
       await assertOrderCreationFeature(runner, user.companyId, 'history_orders');
+      const settings = await historyTracking(runner, user);
       await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
       const [order] = await runner.manager.query<Array<{ id: string }>>(
-        `INSERT INTO ${schema}.history_orders(customer_id,vehicle_id,work_performed,external_folio,mileage_km,created_by_user_id,updated_by_user_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$6) RETURNING id`,
+        `INSERT INTO ${schema}.history_orders(customer_id,vehicle_id,work_performed,external_folio,mileage_km,created_by_user_id,updated_by_user_id,status,payment_status)
+         VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8) RETURNING id`,
         [
           input.customerId,
           input.vehicleId,
@@ -95,17 +105,24 @@ export class HistoryOrdersService {
           input.externalFolio ?? null,
           input.mileageKm ?? null,
           user.id,
+          settings.operationalStatusEnabled ? OrderStatus.InProgress : null,
+          settings.paymentEnabled ? HistoryPaymentStatus.Pending : null,
         ],
       );
-      return this.recordEvent(runner, schema, order!.id, user.id, 'created');
+      return this.recordEvent(runner, schema, order!.id, user, 'created');
     });
   }
 
   update(user: AuthenticatedUser, id: string, input: UpdateHistoryOrderDto) {
     return this.tenant.run(user, async (runner, name) => {
       const schema = quoteIdentifier(name);
+      const settings = await historyTracking(runner, user);
       const order = await this.lock(runner, schema, id);
-      if (order.status !== OrderStatus.InProgress)
+      if (
+        settings.operationalStatusEnabled &&
+        order.status !== null &&
+        order.status !== OrderStatus.InProgress
+      )
         throw new BadRequestException('Reabre la orden para editar sus datos');
       if (
         input.customerId === undefined &&
@@ -132,15 +149,18 @@ export class HistoryOrdersService {
           user.id,
         ],
       );
-      return this.recordEvent(runner, schema, id, user.id, 'edited');
+      return this.recordEvent(runner, schema, id, user, 'edited');
     });
   }
 
   changeStatus(user: AuthenticatedUser, id: string, status: OrderStatus) {
     return this.tenant.run(user, async (runner, name) => {
       const schema = quoteIdentifier(name);
+      const settings = await historyTracking(runner, user);
       const current = await this.lock(runner, schema, id);
-      if (!orderTransitions[current.status].includes(status))
+      if (!settings.operationalStatusEnabled)
+        throw new BadRequestException('El seguimiento del estatus está desactivado');
+      if (current.status !== null && !orderTransitions[current.status].includes(status))
         throw new BadRequestException(
           `No se puede cambiar una orden de ${current.status} a ${status}`,
         );
@@ -149,20 +169,23 @@ export class HistoryOrdersService {
         closed_at=CASE WHEN $2::varchar(24)='in_progress' THEN NULL ELSE now() END, updated_by_user_id=$3, updated_at=now() WHERE id=$1`,
         [id, status, user.id],
       );
-      return this.recordEvent(runner, schema, id, user.id, 'status');
+      return this.recordEvent(runner, schema, id, user, 'status');
     });
   }
 
   changePayment(user: AuthenticatedUser, id: string, payment: HistoryPaymentStatus) {
     return this.tenant.run(user, async (runner, name) => {
       const schema = quoteIdentifier(name);
+      const settings = await historyTracking(runner, user);
       const order = await this.lock(runner, schema, id);
-      if (order.payment_status === payment) return this.detail(runner, schema, id);
+      if (!settings.paymentEnabled)
+        throw new BadRequestException('El seguimiento del pago está desactivado');
+      if (order.payment_status === payment) return this.detail(runner, schema, id, user);
       await runner.query(
         `UPDATE ${schema}.history_orders SET payment_status=$2, updated_by_user_id=$3, updated_at=now() WHERE id=$1`,
         [id, payment, user.id],
       );
-      return this.recordEvent(runner, schema, id, user.id, 'payment');
+      return this.recordEvent(runner, schema, id, user, 'payment');
     });
   }
 
@@ -171,8 +194,8 @@ export class HistoryOrdersService {
       Array<{
         customer_id: string;
         vehicle_id: string;
-        status: OrderStatus;
-        payment_status: HistoryPaymentStatus;
+        status: OrderStatus | null;
+        payment_status: HistoryPaymentStatus | null;
         external_folio: string | null;
         mileage_km: number | null;
       }>
@@ -188,21 +211,22 @@ export class HistoryOrdersService {
     runner: QueryRunner,
     schema: string,
     id: string,
-    actor: string,
+    user: AuthenticatedUser,
     event: HistoryOrderEventDto['eventType'],
   ) {
     await runner.query(
       `INSERT INTO ${schema}.history_order_events(order_id,status,payment_status,event_type,changed_by_user_id)
       SELECT id,status,payment_status,$2,$3 FROM ${schema}.history_orders WHERE id=$1`,
-      [id, event, actor],
+      [id, event, user.id],
     );
-    return this.detail(runner, schema, id);
+    return this.detail(runner, schema, id, user);
   }
 
   private async detail(
     runner: QueryRunner,
     schema: string,
     id: string,
+    user: AuthenticatedUser,
   ): Promise<HistoryOrderDetailDto> {
     const [order] = await runner.manager.query<HistoryOrderSummaryDto[]>(
       `SELECT ${orderColumns} ${orderFrom(schema)} WHERE o.id=$1 FOR SHARE OF o`,
@@ -215,6 +239,12 @@ export class HistoryOrdersService {
       FROM ${schema}.history_order_events WHERE order_id=$1 ORDER BY id`,
       [id],
     );
-    return { ...order, events };
+    const settings = await historyTracking(runner, user);
+    return {
+      ...order,
+      events,
+      tracking: settings,
+      actions: historyActions(user, settings, order.status),
+    };
   }
 }

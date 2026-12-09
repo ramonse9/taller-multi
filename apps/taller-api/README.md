@@ -134,7 +134,7 @@ Al crear o editar una orden de cualquiera de las dos modalidades, enviar `mileag
 
 Historial incluye `customer_history`, `vehicle_history`, `history_orders` y `user_management`. El catálogo de marcas y modelos aparece en `readOnlyFeatures` como `vehicle_catalog`. La creación de órdenes monetarias corresponde a Esencial, Control y Facturación.
 
-El servidor asigna `id`, folio y fecha. El folio se entrega como texto y se comparte entre modalidades dentro de cada compañía. Una simple empieza en `in_progress` y `pending`. El pago admite `pending` (Pendiente), `deposit` (Anticipo) y `paid` (Pagado). El estado operativo admite `in_progress`, `completed` y `cancelled`. Ambos estados se actualizan independientemente.
+El servidor asigna `id`, folio y fecha. El folio se entrega como texto y se comparte entre modalidades dentro de cada compañía. Una simple empieza en `in_progress` y `pending` únicamente si cada seguimiento está activado; de lo contrario guarda `null` en el campo correspondiente. El pago admite `pending` (Pendiente), `deposit` (Anticipo) y `paid` (Pagado). El estado operativo admite `in_progress`, `completed` y `cancelled`. Ambos estados se actualizan independientemente.
 
 En `GET /service-history` y `GET /history-orders`, usar `search` para placa, cliente, folio, serie, marca o modelo. Para coincidencia exacta usar `customerId` o `vehicleId`. También se puede filtrar por `status` y `paymentStatus`. La ficha por vehículo usa su ID y acepta `page` y `limit`. Los tres listados devuelven `items`, `page`, `limit`, `totalItems`, `totalPages` y `hasNextPage`, con la visita más reciente primero. La página inicial es 1 y el límite predeterminado es 20 (máximo 100).
 
@@ -335,5 +335,52 @@ npm run migration:public:run --workspace=apps/taller-api
 La migración `1700000052000-history-tracking-settings` conserva ambas preferencias en `true`
 para todas las compañías existentes; no cambia órdenes, pagos ni asignaciones de plan.
 El bootstrap incluye esta migración. No requiere migración de schemas tenant.
-En B1 las opciones solo se persisten y exponen: la aplicación de estas preferencias a las órdenes
-simples se implementará en B2. No cambia el comportamiento operativo de los planes monetarios.
+B2 aplica estas preferencias a las órdenes simples. No cambia el comportamiento operativo de los planes monetarios.
+
+
+### Órdenes simples y seguimiento opcional (B2)
+
+Aplicar también `1700000053000-history-order-tracking` con el mismo comando de migraciones públicas.
+La base tenant pasa a versión 33. La migración conserva valores anteriores y admite `null` en órdenes
+simples y sus eventos. Los tenants nuevos reciben el mismo esquema. No permite revertir si existen
+órdenes o eventos sin seguimiento, para evitar inventar estados al restaurar restricciones.
+
+Cada seguimiento es independiente. Una nueva orden guarda `status: null` o `paymentStatus: null`
+si ese seguimiento está desactivado. Reactivarlo no modifica órdenes ni eventos existentes: `null`
+continúa significando **Sin seguimiento** hasta una actualización explícita y autorizada. Las nuevas
+órdenes posteriores sí usan los valores iniciales habituales.
+
+Las respuestas simples de `/api/history-orders` (listado, detalle y escrituras), `/api/service-history`
+y `/api/vehicles/:vehicleId/service-history` incluyen:
+
+```json
+{
+  "mode": "simple",
+  "status": null,
+  "paymentStatus": null,
+  "tracking": { "operationalStatusEnabled": false, "paymentEnabled": false },
+  "actions": { "edit": true, "changePayment": false, "allowedStatuses": [] }
+}
+```
+
+`tracking` indica qué controles y etiquetas mostrar. `actions` combina configuración, permisos y estado
+para cada orden; no debe deducirse edición solo a partir de `status`. Si se habilita estatus, una orden
+con `null` se puede editar y su primera transición puede establecer cualquier estado permitido por el rol.
+Cancelar sigue requiriendo `orders.cancel`. Un usuario de consulta recibe acciones desactivadas.
+Las proyecciones monetarias conservan su contrato: no incluyen estas propiedades y su pago oculto
+sigue siendo `null`, que en esa modalidad no significa Sin seguimiento.
+
+- `PATCH /api/history-orders/:id`: con seguimiento operativo apagado puede corregir texto, folio externo
+  y kilometraje aunque el estado guardado sea terminado o cancelado. No cambia estados ni pago.
+  Con seguimiento operativo encendido, permite edición en proceso o sin seguimiento.
+- `POST /api/history-orders/:id/status`: HTTP 400 si el seguimiento operativo está apagado.
+- `PATCH /api/history-orders/:id/payment-status`: HTTP 400 si el seguimiento de pago está apagado.
+- `GET /api/history-orders`: HTTP 400 al enviar `status` o `paymentStatus` si su seguimiento está apagado.
+- `GET /api/service-history`: aplica ese rechazo para compañías Historial. En planes superiores
+  mantiene filtros monetarios; las órdenes simples sin valor no coinciden con filtros de estado o pago.
+- IDs de cliente/vehículo, búsqueda y paginación funcionan sin filtros de seguimiento.
+
+Los payloads de creación/edición general no admiten `status` ni `paymentStatus`; se usan los endpoints
+específicos. Configuración y creación/escritura se serializan con cambios de suscripción. Las preferencias
+persistidas también gobiernan las órdenes simples antiguas después de subir de plan, sin modificar las
+órdenes monetarias ni los consumidores de `isPaid`.

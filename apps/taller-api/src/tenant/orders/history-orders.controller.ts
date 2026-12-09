@@ -50,6 +50,10 @@ import { HistoryOrdersService } from './history-orders.service';
 
 @ApiTags('history-orders')
 @ApiForbiddenResponse({ description: 'Capacidad del plan o permiso insuficiente' })
+@ApiBadRequestResponse({
+  description:
+    'Seguimiento desactivado: no se permite modificar ni filtrar ese dato. null en respuestas significa Sin seguimiento.',
+})
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
 @RequiresAnyFeature('history_orders', 'service_orders')
@@ -100,7 +104,8 @@ export class HistoryOrdersController {
   @RequiresFeature('history_orders')
   @RequiresPermissions('orders.create')
   @ApiOperation({
-    summary: 'Crear orden simple en Historial. Se asignan folio, fecha y pago Pendiente.',
+    summary:
+      'Crear orden simple. Folio y fecha automáticos; estatus y pago iniciales solo si su seguimiento está activo.',
   })
   @ApiCreatedResponse({ type: HistoryOrderDetailDto })
   create(@CurrentUser() user: AuthenticatedUser, @Body() input: CreateHistoryOrderDto) {
@@ -118,7 +123,7 @@ export class HistoryOrdersController {
   @RequiresPermissions('orders.edit')
   @ApiOperation({
     summary:
-      'Editar trabajo, cliente, vehículo, folio externo o kilometraje de una orden simple en proceso',
+      'Editar una orden simple: si el seguimiento operativo está activo, requiere En proceso o Sin seguimiento',
   })
   @ApiOkResponse({ type: HistoryOrderDetailDto })
   update(

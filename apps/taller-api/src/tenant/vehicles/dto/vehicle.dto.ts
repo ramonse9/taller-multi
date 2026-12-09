@@ -127,7 +127,12 @@ export class VehicleHistoryOrderDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ description: 'Folio de la orden; se entrega como texto por ser bigint' })
   folio!: string;
-  @ApiProperty() status!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'null cuando la orden simple no tiene estatus registrado.',
+  })
+  status!: string | null;
   @ApiProperty() openedAt!: Date;
   @ApiProperty({ nullable: true, type: Date }) closedAt!: Date | null;
 }
