@@ -1,3 +1,4 @@
+import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { normalizeVehicleSerial, vehicleSerialValidator } from "../vehicles/vehicle-serial";
 import {
@@ -51,7 +52,7 @@ import { OrdersService } from "./orders.service";
 
 @Component({
   selector: "app-order-wizard-page",
-  imports: [ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, VehicleEditorComponent],
+  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, VehicleEditorComponent],
   templateUrl: "./order-wizard.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -300,6 +301,12 @@ export class OrderWizardPage implements OnInit {
     this.vehicles.set([]);
     this.showClientForm.set(false);
     this.loadVehicles(client.id);
+  }
+
+  clientUpdated(client: Client): void {
+    if (client.id !== this.orderForm.controls.customerId.value) return;
+    this.clients.update(clients => clients.map(current => current.id === client.id ? client : current));
+    this.selectedClientSummary.set({ id: client.id, displayName: client.displayName, phone: client.phone, type: client.type });
   }
 
   openVehicleEditor(vehicle: Vehicle): void {

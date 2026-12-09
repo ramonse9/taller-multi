@@ -1193,3 +1193,32 @@ test("editar cliente conserva los datos completos y solo publica el guardado con
   assert.equal(emitted[0].phone, "6671234567");
   assert.equal(editor.editingClient(), null);
 });
+
+test("editar cliente y vehículo en paso tres conserva la orden capturada", t => {
+  for (const feature of ["history_orders", "service_orders"]) {
+    const page = fixture(t, ["vehicles.edit", "vehicle_catalog.view"], feature).component(OrderWizardPage);
+    const client = { id: "c", displayName: "Original", phone: null, type: "person" };
+    const vehicle = { id: "v", customerId: "c", licensePlate: null, isActive: true };
+    page.orderForm.patchValue({ customerId: "c", vehicleId: "v" });
+    page.clients.set([client]);
+    page.selectedClientSummary.set(client);
+    page.vehicles.set([vehicle]);
+    page.goTo(3);
+    page.work.set("Trabajo\nrealizado");
+    page.intake.load({ externalFolio: "EXT-3", mileageKm: 120000 });
+    const before = page.orderForm.getRawValue();
+    page.clientUpdated({ ...client, displayName: "Empresa nueva", type: "company", phone: "6671043281" });
+    assert.equal(page.selectedClient().phone, "6671043281");
+    assert.equal(page.selectedClient().type, "company");
+    page.openVehicleEditor(vehicle);
+    page.vehicleUpdated({ ...vehicle, licensePlate: "ABC-123" });
+    assert.equal(page.selectedVehicle().licensePlate, "ABC-123");
+    assert.equal(page.step(), 3);
+    assert.deepEqual(page.orderForm.getRawValue(), before);
+    assert.equal(page.work(), "Trabajo\nrealizado");
+    page.clients.set([]);
+    assert.equal(page.selectedClient().displayName, "Empresa nueva");
+    page.clientUpdated({ ...client, id: "otro", displayName: "No aplicar" });
+    assert.equal(page.selectedClient().displayName, "Empresa nueva");
+  }
+});

@@ -445,6 +445,9 @@
           <strong class="block break-words text-lg">{{ selectedClient()?.displayName }}</strong>
           <p>{{ formatCustomerPhone(selectedClient()?.phone) }}</p>
           <p>{{ selectedClient()?.type === 'company' ? 'Empresa' : 'Persona' }}</p>
+          @if (selectedClient(); as client) {
+          <app-order-contact-editor kind="client" [customer]="client" [vehicle]="vehicle" [readOnly]="saving()" (customerUpdated)="clientUpdated($event)" />
+          }
         </div>
         <div class="min-w-0 border-t border-[#d5dce3] pt-4 dark:border-[#38516d] sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
           <span class="detail-label">VEHÍCULO</span>
@@ -452,6 +455,9 @@
           <p>{{ vehicle.year }} · {{ vehicle.color }}</p>
           <p>Placa: {{ vehicle.licensePlate || 'No registrada' }}</p>
           <p class="break-all">Serie: {{ vehicle.numeroSerie || 'No registrado' }}</p>
+          @if (canEditVehicle()) {
+          <button type="button" class="client-action mt-3" [disabled]="saving()" (click)="openVehicleEditor(vehicle)">Editar vehículo</button>
+          }
         </div>
       </section>
       }
