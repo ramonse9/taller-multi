@@ -1,3 +1,7 @@
+import { OrderContactEditorComponent } from "./order-contact-editor.component";
+import { formatCustomerPhone } from "./order-list-customer.component";
+import { Client } from "../clients/client.models";
+import { Vehicle } from "../vehicles/vehicle.models";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -38,7 +42,7 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -50,6 +54,13 @@ export class OrderDetailPage implements OnInit {
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
   readonly formatShortDate = formatShortDate;
+  readonly formatCustomerPhone = formatCustomerPhone;
+  updateCustomer(client: Client): void {
+    this.order.update(order => order?.customer.id === client.id ? { ...order, customer: { id: client.id, displayName: client.displayName, phone: client.phone, type: client.type } } : order);
+  }
+  updateVehicle(vehicle: Vehicle): void {
+    this.order.update(order => order?.vehicle.id === vehicle.id ? { ...order, vehicle: { ...order.vehicle, ...vehicle } } : order);
+  }
   readonly formatMileageKm = formatMileageKm;
   readonly orderId = this.route.snapshot.paramMap.get("id") ?? "";
   readonly order = signal<Order | null>(null);

@@ -1,3 +1,7 @@
+import { OrderContactEditorComponent } from "./order-contact-editor.component";
+import { formatCustomerPhone } from "./order-list-customer.component";
+import { Client } from "../clients/client.models";
+import { Vehicle } from "../vehicles/vehicle.models";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -28,7 +32,7 @@ import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fiel
 import { validHistoryWork } from "./history-work";
 
 @Component({
-  imports: [RouterLink, OrderIntakeFieldsComponent],
+  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -52,10 +56,18 @@ export class HistoryOrderDetailPage {
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly formatShortDate = formatShortDate;
+  readonly formatCustomerPhone = formatCustomerPhone;
+  updateCustomer(client: Client): void {
+    this.order.update(order => order?.customer.id === client.id ? { ...order, customer: { id: client.id, displayName: client.displayName, phone: client.phone, type: client.type } } : order);
+  }
+  updateVehicle(vehicle: Vehicle): void {
+    this.order.update(order => order?.vehicle.id === vehicle.id ? { ...order, vehicle: { ...order.vehicle, ...vehicle } } : order);
+  }
   readonly formatMileageKm = formatMileageKm;
   readonly paymentOptions = Object.keys(
     HISTORY_PAYMENT_NAMES,
   ) as HistoryPaymentStatus[];
+  readonly relatedRecordsEditable = computed(() => !!this.order() && !("view" in this.order()!));
   private readonly simpleDetail = computed(() => {
     const order = this.order();
     return order?.mode === "simple" && !("view" in order);

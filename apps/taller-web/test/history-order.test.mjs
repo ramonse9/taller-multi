@@ -1109,3 +1109,87 @@ test("el resumen del paso tres conserva teléfono y tipo del cliente aunque camb
     }
   }
 });
+
+async function contactEditorFixture(t, permissions, services = {}) {
+  const { OrderContactEditorComponent } = await import("../src/app/features/orders/order-contact-editor.component.ts");
+  const injector = createEnvironmentInjector([
+    { provide: AuthService, useValue: { hasPermission: p => permissions.includes(p) } },
+    { provide: ClientsService, useValue: services.clients ?? {} },
+    { provide: VehiclesService, useValue: services.vehicles ?? {} },
+  ]);
+  t.after(() => injector.destroy());
+  const editor = runInInjectionContext(injector, () => new OrderContactEditorComponent());
+  editor.customer = { id: "c", displayName: "Cliente", type: "person", phone: null };
+  editor.vehicle = { id: "v" };
+  return editor;
+}
+
+test("editar datos desde detalle exige permisos y respeta proyecciones de solo lectura", async t => {
+  const editor = await contactEditorFixture(t, []);
+  for (const kind of ["client", "vehicle"]) {
+    editor.kind = kind;
+    assert.equal(editor.canEdit(), false);
+    editor.open();
+    assert.equal(editor.loading(), false);
+  }
+  const permitted = await contactEditorFixture(t, ["clients.view", "clients.edit", "vehicles.view", "vehicles.edit", "vehicle_catalog.view"]);
+  for (const kind of ["client", "vehicle"]) {
+    permitted.kind = kind;
+    assert.equal(permitted.canEdit(), true);
+    permitted.readOnly = true;
+    permitted.open();
+    assert.equal(permitted.canEdit(), false);
+    assert.equal(permitted.loading(), false);
+    permitted.readOnly = false;
+  }
+});
+
+test("detalle carga el registro completo, evita duplicados, reintenta y descarta cargas al cambiar vehículo", async t => {
+  const pending = new Subject(); let calls = 0;
+  const editor = await contactEditorFixture(t, ["vehicles.view", "vehicles.edit", "vehicle_catalog.view"], {
+    vehicles: { list: id => { assert.equal(id, "c"); calls++; return pending; } },
+  });
+  editor.kind = "vehicle";
+  editor.ngOnChanges();
+  editor.open(); editor.open();
+  assert.equal(calls, 1);
+  pending.error(new Error("No disponible"));
+  assert.equal(editor.loading(), false);
+  assert.ok(editor.error());
+  const retry = new Subject();
+  editor.vehicles.list = () => retry;
+  editor.open();
+  const vehicle = { id: "v", customerId: "c", brandId: "brand", modelId: "model", licensePlate: "ABC" };
+  retry.next([{ ...vehicle, id: "otro" }, vehicle]); retry.complete();
+  assert.deepEqual(editor.editingVehicle(), vehicle);
+  const emitted = [];
+  editor.vehicleUpdated.subscribe(v => emitted.push(v));
+  editor.vehicleSaved({ ...vehicle, licensePlate: "XYZ" });
+  assert.equal(emitted[0].licensePlate, "XYZ");
+  assert.equal(editor.editingVehicle(), null);
+  const stale = new Subject();
+  editor.vehicles.list = () => stale;
+  editor.open();
+  editor.vehicle = { id: "otro" }; editor.ngOnChanges();
+  stale.next([vehicle]);
+  assert.equal(editor.editingVehicle(), null);
+  assert.equal(editor.loading(), false);
+  editor.vehicleSaved(vehicle);
+  assert.equal(emitted.length, 1);
+});
+
+test("editar cliente conserva los datos completos y solo publica el guardado confirmado", async t => {
+  const client = { id: "c", displayName: "Empresa", type: "company", phone: "6671043281", notes: "Conservar", taxId: "RFC" };
+  const editor = await contactEditorFixture(t, ["clients.view", "clients.edit"], { clients: { getOne: () => of(client) } });
+  editor.kind = "client";
+  editor.open();
+  assert.deepEqual(editor.editingClient(), client);
+  const emitted = [];
+  editor.customerUpdated.subscribe(c => emitted.push(c));
+  editor.editingClient.set(null);
+  assert.equal(emitted.length, 0);
+  editor.open();
+  editor.clientSaved({ ...client, phone: "6671234567" });
+  assert.equal(emitted[0].phone, "6671234567");
+  assert.equal(editor.editingClient(), null);
+});

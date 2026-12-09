@@ -214,8 +214,11 @@
             ><a
               class="mt-1 block text-xl font-bold text-inherit"
               [routerLink]="['/clients', current.customer.id]"
-              >{{ current.customer.displayName }}</a
-            ><a
+              >{{ current.customer.displayName }}</a>
+            <p class="mt-1 text-sm">{{ formatCustomerPhone(current.customer.phone) }}</p>
+            <p class="mt-1 text-sm">{{ current.customer.type === 'company' ? 'Empresa' : 'Persona' }}</p>
+            <app-order-contact-editor class="block" kind="client" [customer]="current.customer" [vehicle]="current.vehicle" (customerUpdated)="updateCustomer($event)" />
+            <a
               class="mt-3 inline-block text-xs font-bold text-[#b94718] dark:text-[#ff9a6f]"
               routerLink="/orders"
               [queryParams]="{customerId: current.customer.id}"
@@ -240,8 +243,8 @@
               class="mt-3 inline-block text-xs font-bold text-[#b94718] dark:text-[#ff9a6f]"
               routerLink="/orders"
               [queryParams]="{customerId: current.customer.id, vehicleId: current.vehicle.id}"
-              >Ver historial del vehículo →</a
-            >
+              >Ver historial del vehículo →</a>
+            <app-order-contact-editor class="block" kind="vehicle" [customer]="current.customer" [vehicle]="current.vehicle" (vehicleUpdated)="updateVehicle($event)" />
           </div>
         </section>
         <section
