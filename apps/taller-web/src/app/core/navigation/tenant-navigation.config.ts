@@ -30,6 +30,7 @@ export interface TenantAccessRule {
   roles?: UserRole[];
   hiddenForPlans?: SubscriptionPlanCode[];
   allowReadOnlyFeature?: boolean;
+  requiresUsableSubscription?: boolean;
 }
 
 export interface TenantNavigationItem extends TenantAccessRule {
@@ -187,6 +188,15 @@ export const TENANT_NAVIGATION: readonly TenantNavigationItem[] = [
     roles: ["company_admin", "admin"],
   },
   {
+    label: "Logotipo del taller",
+    description: "Administra la imagen que aparecerá en los PDF del taller.",
+    link: "/company/logo",
+    icon: "catalog",
+    homeGroup: "management",
+    roles: ["company_admin", "admin"],
+    requiresUsableSubscription: true,
+  },
+  {
     label: "Seguridad",
     description: "Datos de la cuenta y cambio de contraseña.",
     link: "/account",
@@ -271,10 +281,11 @@ export function isTenantAccessAllowed(
 ): boolean {
   if (context.role === "platform_admin") return false;
   if (rule.roles && !rule.roles.includes(context.role)) return false;
+  if ((rule.feature || rule.requiresUsableSubscription) && !context.subscriptionUsable)
+    return false;
   if (context.planCode && rule.hiddenForPlans?.includes(context.planCode))
     return false;
   if (rule.feature) {
-    if (!context.subscriptionUsable) return false;
     const hasFeature = context.features.includes(rule.feature);
     const hasReadOnlyFeature =
       rule.allowReadOnlyFeature &&

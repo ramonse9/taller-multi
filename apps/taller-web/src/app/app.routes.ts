@@ -411,6 +411,15 @@ export const routes: Routes = [
           ),
       },
       {
+        path: "company/logo",
+        canActivate: [roleGuard, featureGuard],
+        data: { roles: ["company_admin", "admin"] },
+        loadComponent: () =>
+          import("./features/company-logo/company-logo.page").then(
+            (m) => m.CompanyLogoPage,
+          ),
+      },
+      {
         path: "account",
         canActivate: [roleGuard],
         data: { roles: ["company_admin", "admin", "user"] },

@@ -144,7 +144,11 @@ test("Contabilidad muestra sólo consulta operativa y facturación por permisos"
 
   const expectedModules = ["Órdenes", "Clientes", "Facturación", "Seguridad"];
   assert.deepEqual(visibleModules(userContext), expectedModules);
-  assert.deepEqual(visibleModules(adminContext), expectedModules);
+  assert.deepEqual(visibleModules(adminContext), [
+    ...expectedModules.slice(0, -1),
+    "Logotipo del taller",
+    "Seguridad",
+  ]);
   assert.deepEqual(visibleActions(userContext), []);
   assert.deepEqual(visibleActions(adminContext), []);
 });
@@ -531,9 +535,21 @@ test("Historial ofrece al administrador solo las acciones y módulos contratados
     "Clientes",
     "Marcas y modelos",
     "Usuarios",
+    "Logotipo del taller",
     "Seguridad",
   ]);
   assert.deepEqual(visibleActions({ ...admin, subscriptionUsable: false }), []);
+});
+
+test("el logotipo de Historial aparece en Administración para los roles autorizados", () => {
+  const logo = TENANT_NAVIGATION.find((item) => item.link === "/company/logo");
+  assert.equal(logo?.homeGroup, "management");
+  for (const role of ["company_admin", "admin", "user", "platform_admin"]) {
+    const admin = role === "company_admin" || role === "admin";
+    const access = { ...historyContext, role, features: [], permissions: [] };
+    assert.equal(isTenantAccessAllowed(logo, access), admin);
+    assert.equal(isTenantAccessAllowed(logo, { ...access, subscriptionUsable: false }), false);
+  }
 });
 
 test("el usuario de consulta puede buscar sin permisos de creación ni acceso financiero", () => {

@@ -1,0 +1,134 @@
+<main
+  class="min-h-screen bg-[#fbfaf7] px-[clamp(1rem,5vw,5rem)] py-8 text-[#17251e] dark:bg-[#111d2e] dark:text-[#edf4fb]"
+>
+  <div class="max-w-4xl">
+    <header class="mb-6">
+      <p class="eyebrow">ADMINISTRACIÓN</p>
+      <h1
+        class="m-0 font-[var(--display)] text-[clamp(2rem,6vw,3.5rem)] font-semibold tracking-[-.04em]"
+      >
+        Logotipo del taller
+      </h1>
+      <p class="mt-2 text-sm text-[#63717d] dark:text-[#afbed0]">
+        El logotipo aparecerá en los PDF de órdenes e historiales de vehículos
+        del taller.
+      </p>
+    </header>
+
+    <section class="form-card-tw p-4 sm:p-6">
+      <div class="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div>
+          <h2 class="field-label">Vista previa</h2>
+          <div
+            class="relative grid min-h-40 place-items-center border border-[#d5dce3] bg-[#f4f6f8] p-4 text-center text-sm text-[#63717d] dark:border-[#38516d] dark:bg-[#22364d] dark:text-[#afbed0]"
+            [attr.aria-busy]="loading()"
+          >
+            @if (loading()) {
+            <div class="loader-tw" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <span class="sr-only">Cargando logotipo…</span>
+            } @else if (previewUrl(); as url) {
+            <img
+              class="max-h-40 max-w-full object-contain"
+              [src]="url"
+              alt="Logotipo actual del taller"
+            />
+            } @else if (loadError()) {
+            <span>Vista previa no disponible</span>
+            } @else {
+            <span>El taller aún no tiene logotipo.</span>
+            }
+          </div>
+        </div>
+
+        <div class="min-w-0 space-y-4">
+          <div>
+            <h2 class="field-label">Archivo del logotipo</h2>
+            <p
+              class="mb-2 text-sm text-[#63717d] dark:text-[#afbed0]"
+              id="logo-file-help"
+            >
+              JPG, PNG o WebP de hasta 2 MB.
+            </p>
+            <input
+              #picker
+              type="file"
+              hidden
+              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+              (change)="selectFile(picker)"
+            />
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                class="secondary-tw min-h-11"
+                aria-describedby="logo-file-help"
+                [disabled]="busy()"
+                (click)="picker.click()"
+              >
+                Elegir imagen
+              </button>
+              @if (file(); as selected) {
+              <span class="min-w-0 wrap-anywhere text-sm" role="status"
+                >{{ selected.name }}</span
+              >
+              }
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="button"
+              class="primary min-h-11"
+              [disabled]="busy() || !file()"
+              (click)="save()"
+            >
+              {{ action() === 'save' ? 'Guardando…' : previewUrl() ? 'Reemplazar
+              logotipo' : 'Guardar logotipo' }}
+            </button>
+            @if (mayHaveLogo()) {
+            <button
+              type="button"
+              class="secondary-tw min-h-11"
+              [disabled]="busy()"
+              (click)="remove()"
+            >
+              {{ action() === 'remove' ? 'Eliminando…' : 'Eliminar logotipo' }}
+            </button>
+            }
+          </div>
+        </div>
+      </div>
+      @if (loadError()) {
+      <div
+        class="mt-4 flex flex-wrap items-center gap-3 bg-[#ffdcd2] px-4 py-3 text-sm text-[#8e3214] dark:bg-[#633d3d] dark:text-[#ffd9d4]"
+        role="alert"
+      >
+        <span>{{ loadError() }}</span>
+        <button
+          type="button"
+          class="bg-transparent p-0 underline"
+          [disabled]="busy()"
+          (click)="load()"
+        >
+          Reintentar
+        </button>
+      </div>
+      } @if (error()) {
+      <p
+        class="mt-4 bg-[#ffdcd2] px-4 py-3 text-sm text-[#8e3214] dark:bg-[#633d3d] dark:text-[#ffd9d4]"
+        role="alert"
+      >
+        {{ error() }}
+      </p>
+      } @if (notice()) {
+      <p
+        class="mt-4 bg-[#cfe9da] px-4 py-3 text-sm text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]"
+        role="status"
+      >
+        {{ notice() }}
+      </p>
+      }
+    </section>
+  </div>
+</main>
