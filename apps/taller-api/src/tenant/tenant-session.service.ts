@@ -10,6 +10,7 @@ export class TenantSessionService {
   async run<T>(
     user: AuthenticatedUser,
     work: (runner: QueryRunner, schemaName: string) => Promise<T>,
+    companyLock: 'share' | 'update' = 'share',
   ): Promise<T> {
     if (!user.companyId) throw new UnauthorizedException('Compañía requerida');
     const runner = this.dataSource.createQueryRunner();
@@ -17,7 +18,7 @@ export class TenantSessionService {
     await runner.startTransaction();
     try {
       const companies = (await runner.query(
-        'SELECT schema_name FROM public.companies WHERE id = $1 AND is_active = true FOR SHARE',
+        `SELECT schema_name FROM public.companies WHERE id = $1 AND is_active = true FOR ${companyLock === 'update' ? 'UPDATE' : 'SHARE'}`,
         [user.companyId],
       )) as Array<{ schema_name: string }>;
       const company = companies[0];

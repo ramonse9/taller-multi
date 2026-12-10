@@ -474,3 +474,17 @@ Su importe es desconocido. Los conteos operativos de clientes y visitas sí pued
 
 B3 no agrega migraciones. Antes de desplegar deben estar aplicadas las migraciones públicas de B1
 (`1700000052000-history-tracking-settings`) y B2 (`1700000053000-history-order-tracking`).
+
+### Logotipo del taller
+
+Los roles `company_admin` y `admin` pueden administrar el logo de su propio taller con una suscripción activa, incluido Historial. La API obtiene la compañía de la sesión.
+
+| Método | Ruta | Resultado |
+| --- | --- | --- |
+| GET | `/api/company/logo` | Imagen PNG. Devuelve 404 si el taller aún no tiene logo. |
+| PUT | `/api/company/logo` | Sube o reemplaza el archivo del campo multipart `logo`. Devuelve 204. |
+| DELETE | `/api/company/logo` | Quita la asociación. Devuelve 204, incluso si el logo ya estaba ausente. |
+
+Configura `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` en el entorno de la API y aplica las migraciones públicas. La carga admite JPG, PNG y WebP estáticos de hasta 2 MiB, 16 millones de píxeles y 8192 píxeles por lado. La API guarda un PNG autenticado de hasta 1024 píxeles por lado, conservando las proporciones.
+
+Cada reemplazo crea un recurso nuevo. La API confirma el cambio en PostgreSQL antes de retirar el anterior. Si Cloudinary falla durante la limpieza, la eliminación queda registrada y se reintenta automáticamente.

@@ -1,8 +1,12 @@
+import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
+import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
+import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
+import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
 import { HistoryOrderTracking1700000053000 } from '../../src/database/migrations/public/1700000053000-history-order-tracking';
 import { HistoryTrackingSettings1700000052000 } from '../../src/database/migrations/public/1700000052000-history-tracking-settings';
 import { VehicleSerialLength1700000051000 } from '../../src/database/migrations/public/1700000051000-vehicle-serial-length';
 import 'reflect-metadata';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { BadGatewayException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as argon2 from 'argon2';
@@ -796,6 +800,21 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   let baseUrl: string;
   let platformToken: string;
 
+  const logoFiles = new Map<string, Buffer>();
+  const logoStorage = {
+    configured: false,
+    assertConfigured: jest.fn(),
+    upload: jest.fn((id: string, png: Buffer) => {
+      logoFiles.set(id, png);
+      return Promise.resolve();
+    }),
+    read: jest.fn((id: string) => Promise.resolve(logoFiles.get(id)!)),
+    remove: jest.fn((id: string) => {
+      logoFiles.delete(id);
+      return Promise.resolve();
+    }),
+  };
+
   const testDatabaseUrl = process.env.TEST_DATABASE_URL!;
 
   beforeAll(async () => {
@@ -860,6 +879,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         VehicleSerialLength1700000051000,
         HistoryTrackingSettings1700000052000,
         HistoryOrderTracking1700000053000,
+        CompanyLogo1700000054000,
+        CompanyLogoCleanup1700000055000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -889,7 +910,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       await migrations.destroy();
     }
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(CloudinaryLogoService)
+      .useValue(logoStorage)
+      .compile();
     app = moduleRef.createNestApplication({ logger: false });
     app.useGlobalPipes(
       new ValidationPipe({
@@ -11351,6 +11375,78 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         })
       ).body.stock,
     ).toBe('10.000');
+  });
+
+  it('administra logotipos en Historial con aislamiento, reemplazo atómico y reintentos', async () => {
+    const first = await provisionAndLogin('Logo Historial', 'logo1@test.local', 'history');
+    const other = await provisionAndLogin('Logo Esencial', 'logo2@test.local', 'essential');
+    const viewer = await createViewer(first.company.id, ['vehicles.view'], 'visor_logo');
+    const path = '/company/logo';
+    const token = first.accessToken;
+    const webp = Buffer.from(
+      'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoIAAQAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=',
+      'base64',
+    );
+    const upload = (accessToken: string, bytes = webp) => {
+      const form = new FormData();
+      form.append('logo', new Blob([new Uint8Array(bytes)], { type: 'image/webp' }), 'taller.webp');
+      return fetch(baseUrl + path, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+      });
+    };
+
+    expect((await request('GET', path)).status).toBe(401);
+    for (const unauthorized of [viewer, platformToken]) {
+      expect((await request('GET', path, { token: unauthorized })).status).toBe(403);
+      expect((await upload(unauthorized)).status).toBe(403);
+      expect((await request('DELETE', path, { token: unauthorized })).status).toBe(403);
+    }
+    expect((await request('GET', path, { token })).status).toBe(404);
+    expect((await upload(token)).status).toBe(204);
+    const original = await requestBinary(path, token);
+    expect(original.contentType).toBe('image/png');
+    expect(original.body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(
+      (await request('GET', path + '?companyId=' + first.company.id, { token: other.accessToken }))
+        .status,
+    ).toBe(404);
+    expect((await request('DELETE', path, { token: other.accessToken })).status).toBe(204);
+
+    expect((await upload(token, Buffer.alloc(2 * 1024 * 1024 + 1))).status).toBe(413);
+    expect((await upload(token, Buffer.from('contenido inválido'))).status).toBe(415);
+    expect(logoStorage.upload).toHaveBeenCalledTimes(1);
+    const oldId = logoStorage.upload.mock.calls[0]![0];
+    expect(oldId).toContain('/' + first.company.id + '/');
+    // Cloudinary can accept the image and still time out before replying.
+    logoStorage.upload.mockImplementationOnce((id, png) => {
+      logoFiles.set(id, png);
+      return Promise.reject(new BadGatewayException());
+    });
+    expect((await upload(token)).status).toBe(502);
+    expect((await requestBinary(path, token)).body).toEqual(original.body);
+    expect(logoStorage.read).toHaveBeenLastCalledWith(oldId);
+    expect(logoStorage.remove).not.toHaveBeenCalled();
+
+    logoStorage.remove.mockRejectedValueOnce(new Error('Cloudinary offline'));
+    expect((await upload(token)).status).toBe(204);
+    const newId = logoStorage.upload.mock.calls[2]![0];
+    expect(newId).not.toBe(oldId);
+    expect(logoFiles.has(oldId)).toBe(true);
+    await control.query('UPDATE public.company_logo_cleanup SET available_at = now()');
+    await app.get(LogoCleanupService).retryPending();
+    expect(logoFiles.has(oldId)).toBe(false);
+    expect(logoFiles.has(newId)).toBe(true);
+
+    const concurrent = await Promise.all([upload(token), upload(token)]);
+    expect(concurrent.map((result) => result.status)).toEqual([204, 204]);
+    expect(logoFiles.size).toBe(1);
+    expect((await requestBinary(path, token)).status).toBe(200);
+    expect((await request('DELETE', path, { token })).status).toBe(204);
+    expect((await request('DELETE', path, { token })).status).toBe(204);
+    expect((await request('GET', path, { token })).status).toBe(404);
+    expect(logoFiles.size).toBe(0);
   });
 
   it('cambia la contraseña del platform_admin, revoca sesiones y permite un nuevo login', async () => {

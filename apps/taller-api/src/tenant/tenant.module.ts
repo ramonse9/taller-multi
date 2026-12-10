@@ -35,11 +35,16 @@ import { SimulatedInvoicesController } from './invoicing/simulated-invoices.cont
 import { SimulatedInvoicesService } from './invoicing/simulated-invoices.service';
 import { BillingReconciliationService } from './invoicing/billing-reconciliation.service';
 import { BillingReconciliationQueryService } from './invoicing/billing-reconciliation-query.service';
+import { CompanyLogoController } from './company-logo/company-logo.controller';
+import { CompanyLogoService } from './company-logo/company-logo.service';
+import { CloudinaryLogoService } from './company-logo/cloudinary-logo.service';
+import { LogoCleanupService } from './company-logo/logo-cleanup.service';
 
 @Global()
 @Module({
   imports: [AuthModule],
   controllers: [
+    CompanyLogoController,
     ClientsController,
     VehiclesController,
     VehicleHistoryController,
@@ -58,6 +63,9 @@ import { BillingReconciliationQueryService } from './invoicing/billing-reconcili
     SimulatedInvoicesController,
   ],
   providers: [
+    CloudinaryLogoService,
+    CompanyLogoService,
+    LogoCleanupService,
     TenantSessionService,
     ClientsService,
     VehiclesService,
