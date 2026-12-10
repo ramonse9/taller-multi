@@ -85,6 +85,6 @@ import { LogoCleanupService } from './company-logo/logo-cleanup.service';
     BillingReconciliationService,
     BillingReconciliationQueryService,
   ],
-  exports: [TenantSessionService, BillingReconciliationService, BillingReconciliationQueryService],
+  exports: [CompanyLogoService, TenantSessionService, BillingReconciliationService, BillingReconciliationQueryService],
 })
 export class TenantModule {}
