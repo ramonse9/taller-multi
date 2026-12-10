@@ -15,6 +15,9 @@ export class Company {
   @Column({ type: 'varchar', length: 150, unique: true })
   name!: string;
 
+  @Column({ name: 'logo_public_id', type: 'text', nullable: true, unique: true })
+  logoPublicId!: string | null;
+
   @Index({ unique: true })
   @Column({ name: 'schema_name', type: 'varchar', length: 63, unique: true })
   schemaName!: string;

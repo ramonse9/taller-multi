@@ -55,6 +55,7 @@ import { AccountingPermissionTemplate1700000047000 } from './migrations/public/1
 import { HistoryPlan1700000048000 } from './migrations/public/1700000048000-history-plan';
 import { HistoryOrders1700000049000 } from './migrations/public/1700000049000-history-orders';
 import { OrderMileage1700000050000 } from './migrations/public/1700000050000-order-mileage';
+import { CompanyLogo1700000054000 } from './migrations/public/1700000054000-company-logo';
 
 export default new DataSource({
   type: 'postgres',
@@ -116,6 +117,7 @@ export default new DataSource({
     VehicleSerialLength1700000051000,
     HistoryTrackingSettings1700000052000,
     HistoryOrderTracking1700000053000,
+    CompanyLogo1700000054000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,
