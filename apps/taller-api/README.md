@@ -502,3 +502,9 @@ Los controladores de PDF usarán `@OrderPdfAccess(scope)` desde `src/pdf/order-p
 Las consultas de datos usarán `OrderPdfPolicyService.run(user, scope, query)`, exportado por `PdfModule`. El callback recibe el QueryRunner, el schema resuelto en el servidor y la visibilidad permitida. La política vuelve a consultar la suscripción y utiliza la transacción de `TenantSessionService`, que comprueba el plan bajo el bloqueo de la compañía.
 
 En las consultas y plantillas de las siguientes etapas se deben seleccionar explícitamente los campos públicos. Costos, utilidades, gastos, notas privadas y fotografías se excluyen de todos los PDF. Las órdenes simples conservan su naturaleza sin importes, incluso en planes superiores. La consulta de clientes asociados usa el mismo ámbito de historial y debe validar la relación original entre orden, cliente y vehículo dentro del schema recibido.
+
+### Datos para el PDF de una orden
+
+`OrderPdfDataService.getOne(user, id, mode)`, exportado por `PdfModule`, consulta una orden de modalidad `simple` o `monetary`. Entrega nombre y logo opcional del taller, folios, fecha de apertura, estatus, kilometraje, cliente original, vehículo y trabajo realizado. La modalidad identifica la tabla original, también después de cambiar de plan.
+
+La consulta usa `OrderPdfPolicyService` y selecciona los campos públicos en una sola sentencia SQL para conservar coherencia entre cabecera y conceptos. Los importes se entregan como texto decimal y los valores desconocidos conservan null. En Historial, los conceptos monetarios se reducen a tipo y descripción. El logo se recupera mediante `CompanyLogoService`; si falla, el resultado conserva los datos con logo null.

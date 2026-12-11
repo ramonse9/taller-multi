@@ -1,3 +1,10 @@
+import { AuthenticatedUser } from '../../src/common/types/authenticated-user';
+import { CompanyLogoService } from '../../src/tenant/company-logo/company-logo.service';
+import { TenantSessionService } from '../../src/tenant/tenant-session.service';
+import { SubscriptionsService } from '../../src/subscriptions/subscriptions.service';
+import { PermissionsService } from '../../src/permissions/permissions.service';
+import { OrderPdfPolicyService } from '../../src/pdf/order-pdf-policy.service';
+import { OrderPdfDataService } from '../../src/pdf/order-pdf-data.service';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
@@ -11447,6 +11454,158 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect((await request('DELETE', path, { token })).status).toBe(204);
     expect((await request('GET', path, { token })).status).toBe(404);
     expect(logoFiles.size).toBe(0);
+  });
+
+  it('consulta datos PDF seguros de ambas modalidades con PostgreSQL y aislamiento por tenant', async () => {
+    const tenant = await provisionAndLogin('PDF datos', 'pdfdatos@test.local', 'essential');
+    const foreign = await provisionAndLogin('PDF ajeno', 'pdfajeno@test.local', 'history');
+    const token = tenant.accessToken;
+    const brand = await request<{ id: string }>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca PDF' },
+    });
+    const model = await request<{ id: string }>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo PDF' },
+    });
+    const customer = await request<{ id: string }>('POST', '/clients', {
+      token,
+      body: { type: 'person', displayName: 'Cliente original PDF' },
+    });
+    const vehicle = await request<{ id: string }>('POST', `/clients/${customer.body.id}/vehicles`, {
+      token,
+      body: { brandId: brand.body.id, modelId: model.body.id, year: 2020, color: 'Azul' },
+    });
+    expect(vehicle.status).toBe(201);
+    const created = await request<{ id: string }>('POST', '/orders', {
+      token,
+      body: {
+        customerId: customer.body.id,
+        vehicleId: vehicle.body.id,
+        externalFolio: 'EXT-PDF',
+        mileageKm: 0,
+        items: [
+          {
+            kind: 'service',
+            description: 'Trabajo público',
+            quantity: 2,
+            unitPrice: 150,
+            unitCost: 99,
+          },
+          { kind: 'product', description: 'Pieza aportada', quantity: 1, affectsOrderTotal: false },
+        ],
+      },
+    });
+    expect(created.status).toBe(201);
+    await request('POST', `/orders/${created.body.id}/notes`, {
+      token,
+      body: { body: 'Nota privada que nunca debe imprimirse' },
+    });
+    const policy = new OrderPdfPolicyService(
+      app.get(PermissionsService),
+      app.get(SubscriptionsService),
+      app.get(TenantSessionService),
+    );
+    const logos = app.get(CompanyLogoService);
+    const service = new OrderPdfDataService(policy, logos);
+    const actor = (await request<AuthenticatedUser>('GET', '/auth/me', { token })).body;
+    const data = await service.getOne(actor, created.body.id, 'monetary');
+    expect(data.workshop).toEqual({ name: 'PDF datos', logo: null });
+    expect(data.order).toMatchObject({
+      mode: 'monetary',
+      externalFolio: 'EXT-PDF',
+      mileageKm: 0,
+      customer: { id: customer.body.id, displayName: 'Cliente original PDF' },
+      total: '300.00',
+      workPerformed: 'Trabajo público\nPieza aportada',
+    });
+    expect(data.order.items[0]).toMatchObject({
+      quantity: '2.000',
+      unitPrice: '150.00',
+      amount: '300.00',
+    });
+    expect(data.order.items[1]).toMatchObject({ affectsOrderTotal: false, amount: '0.00' });
+    expect(JSON.stringify(data)).not.toMatch(
+      /unitCost|costAmount|grossProfit|totalCost|notes|privada|photos/,
+    );
+    const forbidden = { ...actor, role: 'user' as AuthenticatedUser['role'], permissions: [] };
+    await expect(service.getOne(forbidden, created.body.id, 'monetary')).rejects.toThrow(
+      'Permiso requerido',
+    );
+    const viewer = {
+      ...forbidden,
+      permissions: ['orders.view'] as AuthenticatedUser['permissions'],
+    };
+    await expect(service.getOne(viewer, created.body.id, 'monetary')).resolves.toMatchObject({
+      order: { total: '300.00' },
+    });
+    const other = (
+      await request<AuthenticatedUser>('GET', '/auth/me', { token: foreign.accessToken })
+    ).body;
+    await expect(service.getOne(other, created.body.id, 'monetary')).rejects.toThrow(
+      'Orden no encontrada',
+    );
+    await expect(service.getOne(actor, created.body.id, 'simple')).rejects.toThrow(
+      'Orden no encontrada',
+    );
+    await expect(service.getOne(actor, 'invalid', 'monetary')).rejects.toThrow('Identificador');
+
+    const schema = quoteIdentifier(tenant.company.schemaName);
+    await control.query(
+      `UPDATE ${schema}.order_items SET unit_price = NULL, total = NULL WHERE order_id = $1 AND affects_order_total`,
+      [created.body.id],
+    );
+    await control.query(`UPDATE ${schema}.orders SET subtotal = NULL, total = NULL WHERE id = $1`, [
+      created.body.id,
+    ]);
+    const unpriced = await service.getOne(actor, created.body.id, 'monetary');
+    expect(unpriced.order.total).toBeNull();
+    expect(unpriced.order.items[0]).toMatchObject({ unitPrice: null, amount: null });
+
+    // The old request context must not retain monetary access after a downgrade.
+    await control.query(
+      "UPDATE public.company_subscriptions SET plan_code = 'history' WHERE company_id = $1",
+      [actor.companyId],
+    );
+    const technical = await service.getOne(actor, created.body.id, 'monetary');
+    expect(technical.order.items).toEqual([
+      { kind: 'service', description: 'Trabajo público' },
+      { kind: 'product', description: 'Pieza aportada' },
+    ]);
+    expect(technical.order).not.toHaveProperty('total');
+    expect(technical.order).not.toHaveProperty('subtotal');
+    const [simple] = await control.query<{ id: string }[]>(
+      `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, created_by_user_id, updated_by_user_id)
+       VALUES ($1, $2, $3, $4, $4) RETURNING id`,
+      [customer.body.id, vehicle.body.id, 'Trabajo simple\nSegunda línea', actor.id],
+    );
+    const simpleData = await service.getOne(actor, simple!.id, 'simple');
+    expect(simpleData.order).toMatchObject({
+      workPerformed: 'Trabajo simple\nSegunda línea',
+      externalFolio: null,
+      items: [],
+      status: null,
+    });
+    expect(simpleData.order).not.toHaveProperty('total');
+    await control.query(
+      "UPDATE public.company_subscriptions SET plan_code = 'essential' WHERE company_id = $1",
+      [actor.companyId],
+    );
+    await expect(service.getOne(actor, simple!.id, 'simple')).resolves.toMatchObject({
+      order: { mode: 'simple', items: [] },
+    });
+    const readLogo = jest.spyOn(logos, 'read').mockResolvedValueOnce(Buffer.from('logo'));
+    expect((await service.getOne(actor, simple!.id, 'simple')).workshop.logo).toEqual(
+      Buffer.from('logo'),
+    );
+    readLogo.mockRejectedValueOnce(new Error('Cloudinary offline'));
+    expect((await service.getOne(actor, simple!.id, 'simple')).workshop.logo).toBeNull();
+    readLogo.mockRestore();
+    await control.query(
+      "UPDATE public.company_subscriptions SET status = 'suspended' WHERE company_id = $1",
+      [actor.companyId],
+    );
+    await expect(service.getOne(actor, simple!.id, 'simple')).rejects.toThrow();
   });
 
   it('cambia la contraseña del platform_admin, revoca sesiones y permite un nuevo login', async () => {
