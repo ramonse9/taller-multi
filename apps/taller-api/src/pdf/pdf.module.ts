@@ -8,11 +8,15 @@ import { OrderPdfService } from './order-pdf.service';
 import { VehicleHistoryPdfDataService } from './vehicle-history-pdf-data.service';
 import { VehicleHistoryCustomersController } from './vehicle-history-customers.controller';
 
+import { VehicleHistoryPdfService } from './vehicle-history-pdf.service';
+import { VehicleHistoryPdfController } from './vehicle-history-pdf.controller';
+
 @Module({
   imports: [TenantModule],
-  controllers: [OrderPdfController, VehicleHistoryCustomersController],
+  controllers: [OrderPdfController, VehicleHistoryCustomersController, VehicleHistoryPdfController],
   providers: [
     PdfService,
+    VehicleHistoryPdfService,
     OrderPdfPolicyService,
     OrderPdfDataService,
     OrderPdfService,

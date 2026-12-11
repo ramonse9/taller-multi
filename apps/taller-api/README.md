@@ -538,3 +538,9 @@ Sin `clientId`, el historial técnico omite el cliente y todos los importes. Con
 Cada método obtiene sus datos en una sola sentencia SQL dentro de la política tenant, para que conteos, relaciones y filas compartan la misma instantánea. Un vehículo sin órdenes devuelve listas vacías y conteos en cero; un vehículo inexistente o ajeno devuelve 404. Un `clientId` inválido devuelve 400; uno inexistente, ajeno o sin órdenes para ese vehículo devuelve 404. El fallo del logo no impide obtener el historial.
 
 Esta etapa agrega únicamente la consulta interna y el endpoint JSON del resumen. La plantilla y el endpoint PDF del historial corresponden al Prompt 10.
+
+### PDF del historial del vehículo (Prompt 10)
+
+`GET /api/vehicles/:vehicleId/orders/pdf` genera el historial técnico completo. Admite únicamente `clientId` opcional para filtrar por el cliente registrado en las órdenes. Reutiliza la consulta y las políticas del Prompt 9; exige `vehicles.view`, `orders.view` y las capacidades de órdenes e historial del vehículo, también en Historial. IDs inválidos y parámetros no admitidos devuelven 400; vehículos ajenos o clientes sin órdenes para ese vehículo devuelven 404.
+
+Devuelve `application/pdf`, disposición `inline`, nombre seguro y `Cache-Control: private, no-store`. Incluye identidad del taller, vehículo, cantidad de órdenes, folios diferenciados, fechas UTC, trabajos y estados, con encabezados repetidos. El historial completo excluye campos de clientes e importes. El filtrado muestra el cliente y los importes únicamente cuando la consulta los autoriza. Los acumulados suman centavos exactamente y señalan los registros sin importe o sin cotizar, sin convertirlos en ventas de valor cero. Sin órdenes se genera un documento con un aviso. No almacena documentos ni incorpora notas privadas, costos, gastos o utilidades. La integración del botón de historial en Angular queda para el Prompt 11.

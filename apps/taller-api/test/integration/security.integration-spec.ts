@@ -11785,6 +11785,25 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       (await request<VehicleHistoryCustomersDto>('GET', emptyPath, { token })).body.totalOrders,
     ).toBe(0);
 
+    const pdfPath = `/vehicles/${vehicleId}/orders/pdf`;
+    const fullPdf = await requestBinary(pdfPath, token);
+    expect(fullPdf.status).toBe(200);
+    expect(fullPdf.contentType).toBe('application/pdf');
+    expect(fullPdf.cacheControl).toBe('private, no-store');
+    expect(pdfText(fullPdf.body)).toContain('Cantidad de órdenes: 64');
+    expect(pdfText(fullPdf.body)).not.toMatch(/Cliente A|6691234567|Importe MXN|Acumulado|NOTA PRIVADA/);
+    expect(fullPdf.body.toString('latin1').match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(1);
+    const customerPdf = await requestBinary(`${pdfPath}?clientId=${customerA}`, token);
+    expect(customerPdf.status).toBe(200);
+    expect(pdfText(customerPdf.body)).toContain('Cliente A');
+    expect(pdfText(customerPdf.body)).toContain('$300.00');
+    expect(pdfText(customerPdf.body)).toContain('Acumulado de importes conocidos');
+    expect((await requestBinary(`${pdfPath}?clientId=${owner}`, token)).status).toBe(404);
+    expect((await requestBinary(`${pdfPath}?clientId=invalid`, token)).status).toBe(400);
+    expect((await requestBinary(`${pdfPath}?from=2026-01-01`, token)).status).toBe(400);
+    expect((await requestBinary(pdfPath, foreign.accessToken)).status).toBe(404);
+    expect((await requestBinary(pdfPath, platformToken)).status).toBe(403);
+    expect((await request('GET', pdfPath)).status).toBe(401);
     const complete = await history.getHistory(actor, vehicleId);
     expect(complete.totalOrders).toBe(64);
     expect(complete.orders.slice(0, 2).map((o) => o.id)).toEqual([unpriced!.id, monetary.body.id]);
@@ -11924,6 +11943,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ).toBe(66);
       const customerHistory = await history.getHistory(actor, vehicleId, customerA);
       expect(customerHistory.orders[0]).toMatchObject({ id: monetary.body.id });
+      const planPdf = await requestBinary(`${pdfPath}?clientId=${customerA}`, reader);
+      expect(planPdf.status).toBe(200);
+      if (plan === 'history') expect(pdfText(planPdf.body)).not.toMatch(/Importe MXN|\$300|acumulado/i);
       if (plan === 'history') expect(customerHistory.orders[0]).not.toHaveProperty('total');
       else expect(customerHistory.orders[0]!.total).toBe('300.00');
       expect(
