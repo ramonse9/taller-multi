@@ -521,3 +521,20 @@ Ambas rutas requieren una sesión tenant activa y `orders.view`, con las políti
 La respuesta es `application/pdf`, con `Content-Disposition: inline; filename="orden-servicio-<folio>.pdf"` (o `orden-simple-<folio>.pdf`) y `Cache-Control: private, no-store`. El nombre usa únicamente el folio interno saneado. El documento se construye en memoria mediante `OrderPdfService`, la consulta del Prompt 6 y `PdfService.render`; no se vuelve a descargar el logo ni se almacena el PDF.
 
 La plantilla usa tamaño carta, logo opcional, folios diferenciados, fechas identificadas en UTC, campos opcionales omitidos, encabezados de tabla repetidos y numeración de páginas. Las órdenes simples y la proyección de Historial no muestran columnas monetarias ni totales. Los precios desconocidos se indican como «Sin precio» y el total desconocido como pendiente de cotización; los conceptos no cobrables se identifican sin inventar un precio. Se excluyen costos, utilidades, gastos, notas privadas y fotografías. La integración de impresión en Angular corresponde al Prompt 8.
+
+### Consulta para el historial PDF del vehículo (Prompt 9)
+
+`VehicleHistoryPdfDataService`, exportado por `PdfModule`, incorpora:
+
+- `getHistory(user, vehicleId, clientId?)`: reúne todas las órdenes simples y monetarias del vehículo, ordenadas por fecha de apertura descendente, folio numérico descendente y modalidad/ID como desempate estable. Devuelve taller y logo opcional, vehículo, `totalOrders` y `orders`. No usa paginación, búsqueda ni filtros por fecha o estado.
+- `getCustomerSummary(user, vehicleId)`: cuenta el mismo conjunto completo y devuelve `vehicleId`, `totalOrders`, `customerCount`, `ordersWithoutCustomer` y `customers: [{ id, displayName, orderCount }]`. Los clientes se distinguen por ID, aunque tengan el mismo nombre; la lista se ordena por nombre e ID. No descarga el logo ni consulta precios para elaborar el resumen.
+
+El resumen está disponible en **`GET /api/vehicles/:vehicleId/service-history/customers`** con sesión tenant activa, `vehicles.view`, `orders.view`, capacidad `vehicle_history` y `history_orders` o `service_orders`. Reutiliza `OrderPdfAccess` y `OrderPdfPolicyService`, también en Historial. Responde con `Cache-Control: private, no-store`. No admite parámetros de consulta: fechas, paginación y otros filtros devuelven 400 para evitar conteos parciales.
+
+Ambas consultas usan el `customer_id` registrado en cada orden, independiente del propietario actual del vehículo, e incluyen clientes inactivos y órdenes canceladas. El esquema actual exige esa relación; no se añade ninguna migración. El conteo sin cliente contempla registros heredados sin asociación y nunca los atribuye al propietario actual.
+
+Sin `clientId`, el historial técnico omite el cliente y todos los importes. Con `clientId`, valida que ese cliente tenga órdenes del vehículo en el tenant, incluye sus datos y añade `total` solo a órdenes monetarias cuando el plan permite `service_orders`. Los totales desconocidos conservan `null`; las simples no adquieren importes. Nunca incluye costos, gastos, utilidad, notas privadas, fotografías ni datos de auditoría internos. Folios y descripciones provienen de los campos públicos de servicio existentes.
+
+Cada método obtiene sus datos en una sola sentencia SQL dentro de la política tenant, para que conteos, relaciones y filas compartan la misma instantánea. Un vehículo sin órdenes devuelve listas vacías y conteos en cero; un vehículo inexistente o ajeno devuelve 404. Un `clientId` inválido devuelve 400; uno inexistente, ajeno o sin órdenes para ese vehículo devuelve 404. El fallo del logo no impide obtener el historial.
+
+Esta etapa agrega únicamente la consulta interna y el endpoint JSON del resumen. La plantilla y el endpoint PDF del historial corresponden al Prompt 10.

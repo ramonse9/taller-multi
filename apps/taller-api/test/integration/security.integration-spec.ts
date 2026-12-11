@@ -5,6 +5,8 @@ import { SubscriptionsService } from '../../src/subscriptions/subscriptions.serv
 import { PermissionsService } from '../../src/permissions/permissions.service';
 import { OrderPdfPolicyService } from '../../src/pdf/order-pdf-policy.service';
 import { OrderPdfDataService } from '../../src/pdf/order-pdf-data.service';
+import { VehicleHistoryPdfDataService } from '../../src/pdf/vehicle-history-pdf-data.service';
+import { VehicleHistoryCustomersDto } from '../../src/pdf/vehicle-history-pdf-data';
 import { pdfText } from '../helpers/pdf-text';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
@@ -11645,6 +11647,300 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await expect(service.getOne(actor, simple!.id, 'simple')).rejects.toThrow();
     expect((await requestBinary(simplePath, token)).status).toBe(401);
     expect((await requestBinary(pdfPath, token)).status).toBe(401);
+  });
+
+  it('consulta todo el historial PDF del vehículo y resume sus clientes originales sin mezclar tenants ni planes', async () => {
+    const tenant = await provisionAndLogin('Historial PDF', 'historialpdf@test.local', 'control');
+    const foreign = await provisionAndLogin(
+      'Historial PDF ajeno',
+      'historialpdfajeno@test.local',
+      'history',
+    );
+    const foreignCustomer = await request<{ id: string }>('POST', '/clients', {
+      token: foreign.accessToken,
+      body: { type: 'person', displayName: 'Cliente de otro taller' },
+    });
+    expect(foreignCustomer.status).toBe(201);
+    const token = tenant.accessToken;
+    const actor = (await request<AuthenticatedUser>('GET', '/auth/me', { token })).body;
+    const history = app.get(VehicleHistoryPdfDataService);
+    const schema = quoteIdentifier(tenant.company.schemaName);
+    const brand = await request<{ id: string }>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca Historial PDF' },
+    });
+    const model = await request<{ id: string }>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo Historial PDF' },
+    });
+    const customers: string[] = [];
+    for (const displayName of [
+      'Cliente A',
+      'Cliente B',
+      'Propietario actual',
+      'Cliente sin visitas',
+    ]) {
+      const customer = await request<{ id: string }>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName, phone: '6691234567' },
+      });
+      expect(customer.status).toBe(201);
+      customers.push(customer.body.id);
+    }
+    const [customerA, customerB, owner, unrelated] = customers;
+    const createVehicle = () =>
+      request<{ id: string }>('POST', `/clients/${customerA}/vehicles`, {
+        token,
+        body: { brandId: brand.body.id, modelId: model.body.id, year: 2020, color: 'Azul' },
+      });
+    const vehicle = await createVehicle();
+    const emptyVehicle = await createVehicle();
+    expect(vehicle.status).toBe(201);
+    expect(emptyVehicle.status).toBe(201);
+    const vehicleId = vehicle.body.id;
+    const path = `/vehicles/${vehicleId}/service-history/customers`;
+    const emptyPath = `/vehicles/${emptyVehicle.body.id}/service-history/customers`;
+    expect((await request<VehicleHistoryCustomersDto>('GET', path, { token })).body).toEqual({
+      vehicleId,
+      totalOrders: 0,
+      customerCount: 0,
+      ordersWithoutCustomer: 0,
+      customers: [],
+    });
+    expect((await history.getHistory(actor, vehicleId)).orders).toEqual([]);
+
+    const monetary = await request<{ id: string }>('POST', '/orders', {
+      token,
+      body: {
+        customerId: customerA,
+        vehicleId,
+        externalFolio: 'EXT-HIST',
+        mileageKm: 0,
+        items: [
+          {
+            kind: 'service',
+            description: 'Servicio público',
+            quantity: 2,
+            unitPrice: 150,
+            unitCost: 99,
+          },
+          { kind: 'product', description: 'Pieza aportada', quantity: 1, affectsOrderTotal: false },
+        ],
+      },
+    });
+    expect(monetary.status).toBe(201);
+    expect(await history.getCustomerSummary(actor, vehicleId)).toEqual({
+      vehicleId,
+      totalOrders: 1,
+      customerCount: 1,
+      ordersWithoutCustomer: 0,
+      customers: [{ id: customerA, displayName: 'Cliente A', orderCount: 1 }],
+    });
+    await request('POST', `/orders/${monetary.body.id}/notes`, {
+      token,
+      body: { body: 'NOTA PRIVADA EXCLUIDA' },
+    });
+    await control.query(
+      `UPDATE ${schema}.orders SET opened_at = '2026-12-01T00:00:00Z' WHERE id = $1`,
+      [monetary.body.id],
+    );
+    const [unpriced] = await control.query<Array<{ id: string }>>(
+      `INSERT INTO ${schema}.orders(customer_id, vehicle_id, opened_at, status, total, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, '2026-12-01T00:00:00Z', 'completed', NULL, $3, $3) RETURNING id`,
+      [customerB, vehicleId, actor.id],
+    );
+    // More than a UI page, plus both modalities and a historical inactive customer.
+    await control.query(
+      `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, opened_at, created_by_user_id, updated_by_user_id)
+         SELECT $1, $2, 'Trabajo simple ' || n, '2026-01-01'::timestamptz + n * interval '1 day', $3, $3
+         FROM generate_series(1, 61) n`,
+      [customerA, vehicleId, actor.id],
+    );
+    await control.query(
+      `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, status, opened_at, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, 'Trabajo antiguo cliente B', 'cancelled', '2025-01-01', $3, $3)`,
+      [customerB, vehicleId, actor.id],
+    );
+    await control.query(`UPDATE ${schema}.vehicles SET customer_id = $2 WHERE id = $1`, [
+      vehicleId,
+      owner,
+    ]);
+    await control.query(`UPDATE ${schema}.customers SET is_active = false WHERE id = $1`, [
+      customerB,
+    ]);
+    const expectedSummary = {
+      vehicleId,
+      totalOrders: 64,
+      customerCount: 2,
+      ordersWithoutCustomer: 0,
+      customers: [
+        { id: customerA, displayName: 'Cliente A', orderCount: 62 },
+        { id: customerB, displayName: 'Cliente B', orderCount: 2 },
+      ],
+    };
+    const summary = await request<VehicleHistoryCustomersDto>('GET', path, { token });
+    expect(summary.status).toBe(200);
+    expect(summary.body).toEqual(expectedSummary);
+    expect(
+      (await request<VehicleHistoryCustomersDto>('GET', emptyPath, { token })).body.totalOrders,
+    ).toBe(0);
+
+    const complete = await history.getHistory(actor, vehicleId);
+    expect(complete.totalOrders).toBe(64);
+    expect(complete.orders.slice(0, 2).map((o) => o.id)).toEqual([unpriced!.id, monetary.body.id]);
+    expect(complete.orders.at(-1)).toMatchObject({
+      status: 'cancelled',
+      workPerformed: 'Trabajo antiguo cliente B',
+    });
+    expect(complete.orders.find((o) => o.id === monetary.body.id)).toMatchObject({
+      externalFolio: 'EXT-HIST',
+      mileageKm: 0,
+      workPerformed: 'Servicio público\nPieza aportada',
+    });
+    expect(complete).not.toHaveProperty('customer');
+    for (const order of complete.orders) {
+      expect(Object.keys(order).sort()).toEqual(
+        [
+          'externalFolio',
+          'folio',
+          'id',
+          'mileageKm',
+          'mode',
+          'openedAt',
+          'status',
+          'workPerformed',
+        ].sort(),
+      );
+    }
+    expect(JSON.stringify(complete)).not.toMatch(
+      /6691234567|NOTA PRIVADA EXCLUIDA|unitCost|totalCost|grossProfit|createdByUserId/,
+    );
+    const filtered = await history.getHistory(actor, vehicleId, customerA);
+    expect(filtered.customer).toMatchObject({
+      id: customerA,
+      displayName: 'Cliente A',
+      phone: '6691234567',
+    });
+    expect(filtered.totalOrders).toBe(62);
+    expect(filtered.orders[0]).toMatchObject({ id: monetary.body.id, total: '300.00' });
+    expect(filtered.orders.filter((o) => o.mode === 'simple').every((o) => !('total' in o))).toBe(
+      true,
+    );
+    const filteredB = await history.getHistory(actor, vehicleId, customerB);
+    expect(filteredB.totalOrders).toBe(2);
+    expect(filteredB.orders[0]).toMatchObject({ id: unpriced!.id, total: null });
+    for (const clientId of [owner, unrelated, foreignCustomer.body.id]) {
+      await expect(history.getHistory(actor, vehicleId, clientId)).rejects.toThrow(
+        'Cliente sin órdenes',
+      );
+    }
+    await expect(history.getHistory(actor, emptyVehicle.body.id, customerA)).rejects.toThrow(
+      'Cliente sin órdenes',
+    );
+    await expect(history.getHistory(actor, 'bad-id')).rejects.toThrow('Identificador');
+    await expect(history.getHistory(actor, vehicleId, 'bad-id')).rejects.toThrow('Identificador');
+    await expect(history.getCustomerSummary(actor, 'bad-id')).rejects.toThrow('Identificador');
+
+    const reader = await createViewer(
+      tenant.company.id,
+      ['vehicles.view', 'orders.view'],
+      'lector_historial_pdf',
+    );
+    expect((await request('GET', path, { token: reader })).status).toBe(200);
+    for (const [username, permissions] of [
+      ['sin_orden_hist_pdf', ['vehicles.view']],
+      ['sin_vehiculo_hist_pdf', ['orders.view']],
+    ] as const) {
+      const denied = await createViewer(tenant.company.id, [...permissions], username);
+      expect((await request('GET', path, { token: denied })).status).toBe(403);
+    }
+    expect((await request('GET', path)).status).toBe(401);
+    expect((await request('GET', path, { token: platformToken })).status).toBe(403);
+    expect((await request('GET', path, { token: foreign.accessToken })).status).toBe(404);
+    expect(
+      (await request('GET', '/vehicles/invalid/service-history/customers', { token })).status,
+    ).toBe(400);
+    for (const query of ['page=1&limit=1', 'from=2026-01-01', 'clientId=' + customerA]) {
+      expect((await request('GET', `${path}?${query}`, { token })).status).toBe(400);
+    }
+    const foreignActor = (
+      await request<AuthenticatedUser>('GET', '/auth/me', { token: foreign.accessToken })
+    ).body;
+    await expect(history.getHistory(foreignActor, vehicleId)).rejects.toThrow(
+      'Vehículo no encontrado',
+    );
+    const deniedActor = {
+      ...actor,
+      role: 'user' as AuthenticatedUser['role'],
+      permissions: ['orders.view'] as AuthenticatedUser['permissions'],
+    };
+    await expect(history.getHistory(deniedActor, vehicleId)).rejects.toThrow('Permiso requerido');
+
+    // Simulate legacy missing associations only in this disposable test schema.
+    // Production tables still require customer_id; this feature adds no migration.
+    await control.query(
+      `ALTER TABLE ${schema}.history_orders ALTER COLUMN customer_id DROP NOT NULL`,
+    );
+    await control.query(`ALTER TABLE ${schema}.orders ALTER COLUMN customer_id DROP NOT NULL`);
+    await control.query(
+      `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, created_by_user_id, updated_by_user_id)
+         VALUES (NULL, $1, 'Sin cliente simple', $2, $2)`,
+      [vehicleId, actor.id],
+    );
+    await control.query(
+      `INSERT INTO ${schema}.orders(customer_id, vehicle_id, created_by_user_id, updated_by_user_id)
+         VALUES (NULL, $1, $2, $2)`,
+      [vehicleId, actor.id],
+    );
+    expect((await request<VehicleHistoryCustomersDto>('GET', path, { token })).body).toEqual({
+      ...expectedSummary,
+      totalOrders: 66,
+      ordersWithoutCustomer: 2,
+    });
+    expect((await history.getHistory(actor, vehicleId)).totalOrders).toBe(66);
+    expect((await history.getHistory(actor, vehicleId, customerA)).totalOrders).toBe(62);
+    await control.query(
+      `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, created_by_user_id, updated_by_user_id)
+         VALUES (NULL, $1, 'Única visita sin cliente', $2, $2)`,
+      [emptyVehicle.body.id, actor.id],
+    );
+    expect(await history.getCustomerSummary(actor, emptyVehicle.body.id)).toEqual({
+      vehicleId: emptyVehicle.body.id,
+      totalOrders: 1,
+      customerCount: 0,
+      ordersWithoutCustomer: 1,
+      customers: [],
+    });
+    expect((await history.getHistory(actor, emptyVehicle.body.id)).orders).toHaveLength(1);
+
+    for (const plan of ['history', 'control', 'invoicing', 'essential']) {
+      await control.query(
+        'UPDATE public.company_subscriptions SET plan_code = $2 WHERE company_id = $1',
+        [actor.companyId, plan],
+      );
+      expect(
+        (await request<VehicleHistoryCustomersDto>('GET', path, { token: reader })).body
+          .totalOrders,
+      ).toBe(66);
+      const customerHistory = await history.getHistory(actor, vehicleId, customerA);
+      expect(customerHistory.orders[0]).toMatchObject({ id: monetary.body.id });
+      if (plan === 'history') expect(customerHistory.orders[0]).not.toHaveProperty('total');
+      else expect(customerHistory.orders[0]!.total).toBe('300.00');
+      expect(
+        (await history.getHistory(actor, vehicleId)).orders.every((o) => !('total' in o)),
+      ).toBe(true);
+    }
+    const readLogo = jest
+      .spyOn(app.get(CompanyLogoService), 'read')
+      .mockRejectedValueOnce(new Error('offline'));
+    expect((await history.getHistory(actor, vehicleId)).workshop.logo).toBeNull();
+    readLogo.mockRestore();
+    await control.query(
+      "UPDATE public.company_subscriptions SET status = 'suspended' WHERE company_id = $1",
+      [actor.companyId],
+    );
+    expect((await request('GET', path, { token })).status).toBe(401);
+    await expect(history.getCustomerSummary(actor, vehicleId)).rejects.toThrow();
   });
 
   it('cambia la contraseña del platform_admin, revoca sesiones y permite un nuevo login', async () => {
