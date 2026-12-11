@@ -64,6 +64,10 @@ const blob = () =>
   new Blob(["%PDF-1.7\nTest document"], { type: "application/pdf" });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+const { VehicleHistoryPrintComponent } =
+  await import("../src/app/features/vehicles/vehicle-history-print.component.ts");
+const { VehiclesService } =
+  await import("../src/app/features/vehicles/vehicles.service.ts");
 function fixture(t, mode = "monetary", overrides = {}) {
   const urls = [],
     revoked = [];
@@ -125,6 +129,7 @@ function fixture(t, mode = "monetary", overrides = {}) {
           });
         },
       },
+      { provide: VehiclesService, useFactory: () => new VehiclesService() },
       { provide: OrdersService, useFactory: () => new OrdersService() },
       { provide: AuthService, useValue: auth },
       {
@@ -517,4 +522,153 @@ test("un error al abrir la ventana mantiene disponible la descarga", async (t) =
   f.preview.openTab();
   assert.match(f.preview.notice(), /descargar/);
   assert.equal(f.preview.url(), "blob:pdf-0");
+});
+
+function historyFixture(t, overrides = {}) {
+  const f = fixture(t, "monetary", {
+    permissions: ["orders.view", "vehicles.view"],
+    subscription: {
+      planCode: "history",
+      usable: true,
+      features: ["history_orders", "vehicle_history"],
+    },
+    ...overrides,
+  });
+  const button = runInInjectionContext(
+    f.injector,
+    () => new VehicleHistoryPrintComponent(),
+  );
+  button.vehicleId = "vehicle-a";
+  button.preview = f.preview;
+  button.chooser = { nativeElement: { showModal() {}, close() {} } };
+  const summary = (customers, missing = 0) => {
+    const request = f.http.expectOne((r) =>
+      r.url.endsWith("/vehicles/vehicle-a/service-history/customers"),
+    );
+    assert.equal(request.request.params.keys().length, 0);
+    assert.equal(
+      request.request.headers.get("Authorization"),
+      "Bearer access-token",
+    );
+    request.flush({
+      vehicleId: "vehicle-a",
+      customers,
+      customerCount: customers.length,
+      totalOrders: missing + customers.reduce((n, c) => n + c.orderCount, 0),
+      ordersWithoutCustomer: missing,
+    });
+  };
+  const pdf = async (clientId) => {
+    const request = f.http.expectOne((r) =>
+      r.url.endsWith("/vehicles/vehicle-a/orders/pdf"),
+    );
+    assert.equal(request.request.params.get("clientId"), clientId ?? null);
+    assert.equal(request.request.responseType, "blob");
+    assert.equal(
+      request.request.headers.get("Authorization"),
+      "Bearer access-token",
+    );
+    request.flush(blob());
+    await settle();
+  };
+  return { ...f, button, summary, pdf };
+}
+
+test("historial vacío muestra aviso sin pedir PDF", (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.button.print();
+  f.summary([]);
+  assert.match(f.button.message(), /no tiene órdenes/);
+  f.http.expectNone((r) => r.url.endsWith("/pdf"));
+});
+test("un único cliente con todas las órdenes imprime directamente, incluso más allá de una página", async (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.summary([{ id: "original", displayName: "Original", orderCount: 75 }]);
+  assert.equal(f.button.choosing(), false);
+  await f.pdf("original");
+});
+test("todas las órdenes sin cliente imprimen el historial técnico", async (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.summary([], 8);
+  await f.pdf();
+});
+for (const missing of [0, 3]) {
+  test(`varios clientes permiten seleccionar uno o el historial completo, sin cliente=${missing}`, async (t) => {
+    const f = historyFixture(t);
+    f.button.print();
+    f.summary(
+      [
+        { id: "a", displayName: "Igual", orderCount: 60 },
+        { id: "b", displayName: "Igual", orderCount: 2 },
+      ],
+      missing,
+    );
+    assert.equal(f.button.choosing(), true);
+    f.http.expectNone((r) => r.url.endsWith("/pdf"));
+    f.button.selected.set("b");
+    f.button.confirm();
+    f.button.confirm();
+    await f.pdf("b");
+  });
+}
+test("un cliente y órdenes sin cliente exige elegir y permite el historial completo", async (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.summary([{ id: "a", displayName: "Cliente", orderCount: 2 }], 1);
+  assert.equal(f.button.choosing(), true);
+  f.button.confirm();
+  await f.pdf();
+});
+test("cancelar no imprime y una selección ajena al resumen se rechaza", (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.summary([{ id: "a", displayName: "A", orderCount: 2 }], 1);
+  f.button.selected.set("otro");
+  f.button.confirm();
+  f.http.expectNone((r) => r.url.endsWith("/pdf"));
+  f.button.cancel();
+  f.button.confirm();
+  f.http.expectNone(() => true);
+});
+for (const overrides of [
+  { permissions: ["orders.view"] },
+  { permissions: ["vehicles.view"] },
+  { role: "platform_admin" },
+  { subscription: { usable: false, features: [] } },
+]) {
+  test(`historial respeta acceso ${JSON.stringify(overrides)}`, (t) => {
+    const f = historyFixture(t, overrides);
+    f.button.print();
+    f.http.expectNone(() => true);
+  });
+}
+test("cambiar vehículo cancela el resumen y un fallo permite reintentar", (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  const pending = f.http.expectOne((r) => r.url.endsWith("/customers"));
+  f.button.ngOnChanges();
+  assert.equal(pending.cancelled, true);
+  f.button.print();
+  f.http
+    .expectOne((r) => r.url.endsWith("/customers"))
+    .flush(
+      { message: "Sin permiso" },
+      { status: 403, statusText: "Forbidden" },
+    );
+  assert.equal(f.button.loading(), false);
+  assert.match(f.button.error(), /Sin permiso/);
+  f.button.print();
+  f.summary([]);
+});
+test("un cambio de contexto descarta la selección del historial", (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  f.summary([{ id: "a", displayName: "A", orderCount: 2 }], 1);
+  f.auth.user.update((u) => ({ ...u, companyId: "otro" }));
+  f.auth.contextUpdated.next();
+  assert.equal(f.button.choosing(), false);
+  assert.equal(f.button.summary(), null);
 });

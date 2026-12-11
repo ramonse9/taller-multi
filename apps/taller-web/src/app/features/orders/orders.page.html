@@ -36,6 +36,7 @@
     @if (serviceHistory) {
     <app-service-history-list />
     } @else {
+    @if (vehicleId) { <div class="mb-4"><app-vehicle-history-print [vehicleId]="vehicleId" /></div> }
     @if (customerId || vehicleId) {
     <div
       class="mb-5 flex flex-wrap items-center justify-between gap-3 border border-[#d9c6b8] bg-[#fff4eb] px-4 py-3 text-sm dark:border-[#664431] dark:bg-[#35271f]"

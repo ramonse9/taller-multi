@@ -1,3 +1,4 @@
+import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "./order-list-customer.component";
 import {
   ChangeDetectionStrategy,
@@ -45,7 +46,7 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
 
 @Component({
   selector: "app-orders-page",
-  imports: [OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
+  imports: [VehicleHistoryPrintComponent,OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
   templateUrl: "./orders.page.html",
   host: {
     class: "block min-h-screen",

@@ -1,3 +1,4 @@
+import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "../orders/order-list-customer.component";
 import { AuthService } from "../../core/auth/auth.service";
 import {
@@ -23,7 +24,7 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
 
 @Component({
   selector: "app-service-history-list",
-  imports: [OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
+  imports: [VehicleHistoryPrintComponent,OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

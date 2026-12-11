@@ -30,3 +30,11 @@ El detalle monetario, el detalle simple y la vista técnica de un servicio inclu
 `PdfPreviewComponent` es el visor compartido: muestra carga, errores y reintento, permite imprimir, abrir en otra pestaña y descargar. No abre ventanas automáticamente; si el navegador bloquea la pestaña o no admite impresión desde el visor, ofrece la descarga. Cada apertura obtiene un documento actualizado y evita peticiones duplicadas. Cerrar el diálogo cancela la consulta y libera su URL temporal; una pestaña abierta conserva su propia URL hasta cerrarse. Salir del detalle o cambiar el contexto de acceso cierra las vistas temporales y libera sus recursos. No se guardan PDF en almacenamiento persistente del navegador.
 
 Pruebas: `npm run test:pdf`, `npm run test:history`, `npm run test:home` y `npm run build`. La suite PDF usa HttpClient, el interceptor real y dobles de las APIs de ventanas e impresión; cubre autenticación, planes, permisos, cancelación y limpieza de recursos.
+
+## Impresión del historial del vehículo
+
+En las listas de órdenes limitadas a un vehículo, **Imprimir historial** consulta el resumen completo de `/vehicles/:id/service-history/customers`. No envía los filtros de búsqueda, cliente, estado ni página de la lista. Requiere `orders.view`, `vehicles.view`, `vehicle_history` y capacidad de órdenes; está disponible en Historial.
+
+Sin órdenes muestra un aviso. Si todas pertenecen a un solo cliente abre directamente su PDF; si todas carecen de cliente abre el historial técnico completo. Con varios clientes, o con un cliente y órdenes sin cliente, ofrece un diálogo con conteos para elegir el historial completo o un cliente registrado en las órdenes. Nunca toma el propietario actual como cliente del historial.
+
+La descarga usa `/vehicles/:id/orders/pdf` con `clientId` solamente cuando se selecciona un cliente, a través del HttpClient e interceptor existentes. Reutiliza el visor PDF para imprimir, descargar y manejar ventanas bloqueadas. Cada intento consulta nuevamente el resumen; cancela consultas pendientes y descarta la selección al cambiar de vehículo o contexto de acceso. No agrega filtros de fecha. Las pruebas están incluidas en `npm run test:pdf`.

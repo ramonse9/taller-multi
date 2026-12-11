@@ -1,3 +1,6 @@
+@if (filters().get('vehicleId'); as vehicleId) {
+  <div class="mb-4"><app-vehicle-history-print [vehicleId]="vehicleId" /></div>
+}
 @if (filters().get('vehicleId') || filters().get('customerId')) {
 <div class="mb-5 flex flex-wrap justify-between gap-3 border border-[#d9c6b8] bg-[#fff4eb] p-4 text-sm dark:border-[#664431] dark:bg-[#35271f]">
   <span>Órdenes del {{ filters().get('vehicleId') ? 'vehículo' : 'cliente' }} seleccionado.</span>
