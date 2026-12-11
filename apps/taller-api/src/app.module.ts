@@ -14,6 +14,7 @@ import { TenantModule } from './tenant/tenant.module';
 import { VehicleCatalogModule } from './vehicle-catalog/vehicle-catalog.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { PermissionsModule } from './permissions/permissions.module';
+import { PdfModule } from './pdf/pdf.module';
 import { shouldSkipSensitiveRateLimit } from './common/decorators/sensitive-rate-limit.decorator';
 
 @Module({
@@ -48,6 +49,7 @@ import { shouldSkipSensitiveRateLimit } from './common/decorators/sensitive-rate
     VehicleCatalogModule,
     SubscriptionsModule,
     PermissionsModule,
+    PdfModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

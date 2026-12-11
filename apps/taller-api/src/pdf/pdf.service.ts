@@ -26,6 +26,14 @@ export class PdfService {
     } catch {
       // Branding is optional. Tenant authorization above remains mandatory.
     }
+    return this.render({ name, logo }, render);
+  }
+
+  /** Render trusted data already loaded by an authorized tenant query. No I/O or storage. */
+  render(
+    workshop: { name: string; logo: Buffer | null },
+    render: (layout: PdfLayout) => void,
+  ): Promise<Buffer> {
     const doc = new PDFDocument({
       size: 'LETTER',
       margins: { top: 116, bottom: 74, left: 42, right: 42 },
@@ -38,7 +46,7 @@ export class PdfService {
       doc.on('error', reject);
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       try {
-        const layout = new PdfLayout(doc, name, logo, new Date());
+        const layout = new PdfLayout(doc, workshop.name, workshop.logo, new Date());
         render(layout);
         layout.finish();
         doc.end();

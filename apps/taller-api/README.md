@@ -508,3 +508,16 @@ En las consultas y plantillas de las siguientes etapas se deben seleccionar expl
 `OrderPdfDataService.getOne(user, id, mode)`, exportado por `PdfModule`, consulta una orden de modalidad `simple` o `monetary`. Entrega nombre y logo opcional del taller, folios, fecha de apertura, estatus, kilometraje, cliente original, vehículo y trabajo realizado. La modalidad identifica la tabla original, también después de cambiar de plan.
 
 La consulta usa `OrderPdfPolicyService` y selecciona los campos públicos en una sola sentencia SQL para conservar coherencia entre cabecera y conceptos. Los importes se entregan como texto decimal y los valores desconocidos conservan null. En Historial, los conceptos monetarios se reducen a tipo y descripción. El logo se recupera mediante `CompanyLogoService`; si falla, el resultado conserva los datos con logo null.
+
+### PDF de una orden
+
+| Método | Ruta | Documento |
+| --- | --- | --- |
+| GET | `/api/orders/:id/pdf` | Orden monetaria; en Historial muestra únicamente su proyección técnica. |
+| GET | `/api/history-orders/:id/pdf` | Orden simple, también después de pasar a un plan superior. |
+
+Ambas rutas requieren una sesión tenant activa y `orders.view`, con las políticas de roles y planes anteriores. La modalidad se determina por la ruta, no por el plan actual. Un ID inválido devuelve 400; una orden inexistente, ajena o de otra modalidad devuelve 404. Los bloqueos de sesión, suscripción o permisos conservan los 401/403 del flujo de autenticación existente.
+
+La respuesta es `application/pdf`, con `Content-Disposition: inline; filename="orden-servicio-<folio>.pdf"` (o `orden-simple-<folio>.pdf`) y `Cache-Control: private, no-store`. El nombre usa únicamente el folio interno saneado. El documento se construye en memoria mediante `OrderPdfService`, la consulta del Prompt 6 y `PdfService.render`; no se vuelve a descargar el logo ni se almacena el PDF.
+
+La plantilla usa tamaño carta, logo opcional, folios diferenciados, fechas identificadas en UTC, campos opcionales omitidos, encabezados de tabla repetidos y numeración de páginas. Las órdenes simples y la proyección de Historial no muestran columnas monetarias ni totales. Los precios desconocidos se indican como «Sin precio» y el total desconocido como pendiente de cotización; los conceptos no cobrables se identifican sin inventar un precio. Se excluyen costos, utilidades, gastos, notas privadas y fotografías. La integración de impresión en Angular corresponde al Prompt 8.

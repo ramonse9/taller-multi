@@ -39,6 +39,15 @@ export class PdfLayout {
     this.document.addPage();
   }
 
+  section(title: string): void {
+    const doc = this.document;
+    if (doc.y + 70 > this.bottom) this.pageBreak();
+    doc.moveDown(0.5);
+    doc.font('Helvetica-Bold').fontSize(12).fillColor('#17251e');
+    this.text(title);
+    doc.font('Helvetica').fontSize(10);
+  }
+
   text(value: string): void {
     const doc = this.document;
     doc.text(value, this.left, doc.y, { width: this.width });
@@ -52,35 +61,54 @@ export class PdfLayout {
   }
 
   /** Splits oversized cells into lines, repeating column headings on each page. */
-  table(headers: string[], rows: readonly (readonly string[])[]): void {
+  table(
+    headers: string[],
+    rows: readonly (readonly string[])[],
+    widths = headers.map(() => this.width / headers.length),
+  ): void {
     if (!headers.length) return;
     const doc = this.document;
-    const width = this.width / headers.length;
-    if (width < 40) throw new Error('Too many PDF columns');
-    const wrap = (value: string): string[] => {
+    if (
+      widths.length !== headers.length ||
+      widths.some((width) => !Number.isFinite(width) || width < 40) ||
+      Math.abs(widths.reduce((sum, width) => sum + width, 0) - this.width) > 0.01
+    )
+      throw new Error('Invalid PDF column widths');
+    const wrap = (value: string, column: number): string[] => {
       const lines: string[] = [];
       let line = '';
       for (const character of value.replaceAll('\r', '')) {
-        if (character === '\n' || doc.widthOfString(line + character) > width - 12) {
+        if (character === '\n') {
           lines.push(line);
           line = '';
+          continue;
         }
-        if (character !== '\n') line += character;
+        if (doc.widthOfString(line + character) > widths[column]! - 12) {
+          const space = line.lastIndexOf(' ');
+          lines.push(space > 0 ? line.slice(0, space) : line);
+          line = space > 0 ? line.slice(space + 1) : '';
+        }
+        line += character;
       }
       lines.push(line);
       return lines;
     };
-    doc.font('Helvetica').fontSize(10);
+    doc.font('Helvetica-Bold').fontSize(10);
     const headerLines = headers.map(wrap);
+    doc.font('Helvetica');
     const headerHeight = Math.max(...headerLines.map((lines) => lines.length)) * 14 + 12;
     if (headerHeight > 250) throw new Error('PDF column headings are too long');
     const draw = (cells: string[][], count: number, bold: boolean) => {
       const y = doc.y;
       doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(10);
+      if (bold) doc.rect(this.left, y, this.width, count * 14 + 12).fill('#edf3f0');
+      doc.fillColor('#17251e');
+      let x = this.left;
       cells.forEach((lines, column) => {
         lines.slice(0, count).forEach((line, index) => {
-          doc.text(line, this.left + column * width + 6, y + 6 + index * 14, { lineBreak: false });
+          doc.text(line, x + 6, y + 6 + index * 14, { lineBreak: false });
         });
+        x += widths[column]!;
       });
       doc.y = y + count * 14 + 12;
       doc.moveTo(this.left, doc.y).lineTo(570, doc.y).strokeColor('#d5dce3').stroke();

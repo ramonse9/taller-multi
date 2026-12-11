@@ -5,6 +5,7 @@ import { SubscriptionsService } from '../../src/subscriptions/subscriptions.serv
 import { PermissionsService } from '../../src/permissions/permissions.service';
 import { OrderPdfPolicyService } from '../../src/pdf/order-pdf-policy.service';
 import { OrderPdfDataService } from '../../src/pdf/order-pdf-data.service';
+import { pdfText } from '../helpers/pdf-text';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
@@ -299,6 +300,7 @@ interface BinaryHttpResult {
   body: Buffer;
   contentType: string | null;
   contentDisposition: string | null;
+  cacheControl: string | null;
 }
 
 interface PoolStats {
@@ -11510,6 +11512,25 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     const service = new OrderPdfDataService(policy, logos);
     const actor = (await request<AuthenticatedUser>('GET', '/auth/me', { token })).body;
     const data = await service.getOne(actor, created.body.id, 'monetary');
+    const pdfPath = `/orders/${created.body.id}/pdf`;
+    const printable = await requestBinary(pdfPath, token);
+    expect(printable.status).toBe(200);
+    expect(printable.contentType).toBe('application/pdf');
+    expect(printable.contentDisposition).toMatch(/^inline; filename="orden-servicio-\d+\.pdf"$/);
+    expect(printable.cacheControl).toBe('private, no-store');
+    expect(printable.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdfText(printable.body)).toContain('Total: $300.00');
+    expect(pdfText(printable.body)).toContain('Folio externo: EXT-PDF');
+    expect(pdfText(printable.body)).not.toMatch(/privada|Costo|Utilidad|\$99\.00/);
+    expect((await request('GET', pdfPath)).status).toBe(401);
+    expect((await requestBinary(pdfPath, platformToken)).status).toBe(403);
+    expect((await requestBinary(pdfPath, foreign.accessToken)).status).toBe(404);
+    expect((await requestBinary('/orders/invalid/pdf', token)).status).toBe(400);
+    expect((await requestBinary(`/history-orders/${created.body.id}/pdf`, token)).status).toBe(404);
+    const readOnlyToken = await createViewer(tenant.company.id, ['orders.view'], 'lector_pdf');
+    const deniedToken = await createViewer(tenant.company.id, ['vehicles.view'], 'sin_orden_pdf');
+    expect((await requestBinary(pdfPath, readOnlyToken)).status).toBe(200);
+    expect((await requestBinary(pdfPath, deniedToken)).status).toBe(403);
     expect(data.workshop).toEqual({ name: 'PDF datos', logo: null });
     expect(data.order).toMatchObject({
       mode: 'monetary',
@@ -11574,6 +11595,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ]);
     expect(technical.order).not.toHaveProperty('total');
     expect(technical.order).not.toHaveProperty('subtotal');
+    const technicalPdf = await requestBinary(pdfPath, readOnlyToken);
+    expect(technicalPdf.status).toBe(200);
+    expect(pdfText(technicalPdf.body)).toContain('Trabajo público');
+    expect(pdfText(technicalPdf.body)).not.toMatch(/Precio|Importe|Cantidad|Subtotal|Total|\$/);
+    expect((await request('GET', `/orders/${created.body.id}`, { token })).status).toBe(403);
     const [simple] = await control.query<{ id: string }[]>(
       `INSERT INTO ${schema}.history_orders(customer_id, vehicle_id, work_performed, created_by_user_id, updated_by_user_id)
        VALUES ($1, $2, $3, $4, $4) RETURNING id`,
@@ -11587,6 +11613,14 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       status: null,
     });
     expect(simpleData.order).not.toHaveProperty('total');
+    const simplePath = `/history-orders/${simple!.id}/pdf`;
+    const simplePdf = await requestBinary(simplePath, readOnlyToken);
+    expect(simplePdf.status).toBe(200);
+    expect(simplePdf.contentDisposition).toMatch(/^inline; filename="orden-simple-\d+\.pdf"$/);
+    expect(pdfText(simplePdf.body)).toContain('Trabajo simple\nSegunda línea');
+    expect(pdfText(simplePdf.body)).not.toMatch(/Folio externo|Estado:|Precio|Importe|Subtotal|Total|\$/);
+    expect((await requestBinary(simplePath, deniedToken)).status).toBe(403);
+    expect((await requestBinary(simplePath, foreign.accessToken)).status).toBe(404);
     await control.query(
       "UPDATE public.company_subscriptions SET plan_code = 'essential' WHERE company_id = $1",
       [actor.companyId],
@@ -11594,18 +11628,23 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await expect(service.getOne(actor, simple!.id, 'simple')).resolves.toMatchObject({
       order: { mode: 'simple', items: [] },
     });
+    expect((await requestBinary(simplePath, token)).status).toBe(200);
     const readLogo = jest.spyOn(logos, 'read').mockResolvedValueOnce(Buffer.from('logo'));
     expect((await service.getOne(actor, simple!.id, 'simple')).workshop.logo).toEqual(
       Buffer.from('logo'),
     );
     readLogo.mockRejectedValueOnce(new Error('Cloudinary offline'));
     expect((await service.getOne(actor, simple!.id, 'simple')).workshop.logo).toBeNull();
+    readLogo.mockRejectedValueOnce(new Error('Cloudinary offline'));
+    expect((await requestBinary(simplePath, token)).status).toBe(200);
     readLogo.mockRestore();
     await control.query(
       "UPDATE public.company_subscriptions SET status = 'suspended' WHERE company_id = $1",
       [actor.companyId],
     );
     await expect(service.getOne(actor, simple!.id, 'simple')).rejects.toThrow();
+    expect((await requestBinary(simplePath, token)).status).toBe(401);
+    expect((await requestBinary(pdfPath, token)).status).toBe(401);
   });
 
   it('cambia la contraseña del platform_admin, revoca sesiones y permite un nuevo login', async () => {
@@ -11802,6 +11841,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       body: Buffer.from(await response.arrayBuffer()),
       contentType: response.headers.get('content-type'),
       contentDisposition: response.headers.get('content-disposition'),
+      cacheControl: response.headers.get('cache-control'),
     };
   }
 
