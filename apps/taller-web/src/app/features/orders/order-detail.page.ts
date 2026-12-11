@@ -29,6 +29,7 @@ import {
   OrderStatus,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
+import { OrderPrintComponent } from "./order-print.component";
 import {
   OrderBillingAction,
   orderBillingAction,
@@ -42,7 +43,7 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink],
+  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,

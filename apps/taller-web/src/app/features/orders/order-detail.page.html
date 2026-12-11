@@ -40,7 +40,10 @@
           } }
         </div>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        @if (!loading() && order(); as printableOrder) {
+          <app-order-print [order]="printableOrder" [disabled]="saving()" />
+        }
         <button class="theme-toggle" type="button" (click)="theme.toggle()">
           {{ theme.isDark() ? '☀' : '◐' }}</button
         >@if (editable()) {<a

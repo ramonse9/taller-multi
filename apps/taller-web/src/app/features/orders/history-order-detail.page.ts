@@ -28,11 +28,12 @@ import {
   OrderStatus,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
+import { OrderPrintComponent } from "./order-print.component";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
 @Component({
-  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent],
+  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -94,10 +95,18 @@ export class HistoryOrderDetailPage {
   });
 
   constructor() {
-    merge(this.route.paramMap, this.auth.contextUpdated.pipe(map(() => this.route.snapshot.paramMap)))
+    let context = JSON.stringify(this.auth.user());
+    merge(
+      this.route.paramMap.pipe(map(params => ({ params, refresh: false }))),
+      this.auth.contextUpdated.pipe(map(() => ({ params: this.route.snapshot.paramMap, refresh: true }))),
+    )
       .pipe(
-        switchMap((params) => {
-          this.order.set(null);
+        switchMap(({ params, refresh }) => {
+          const nextContext = JSON.stringify(this.auth.user());
+          // Keep the PDF dialog mounted during a routine token refresh. A changed
+          // tenant, plan or permission context still discards the previous detail.
+          if (!refresh || context !== nextContext) this.order.set(null);
+          context = nextContext;
           this.dismissCancellation();
           this.editing.set(false);
           this.saving.set(false);
@@ -111,6 +120,7 @@ export class HistoryOrderDetailPage {
             : this.orders.historyOrder(id);
           return request.pipe(
             catchError((err: unknown) => {
+              this.order.set(null);
               this.error.set(
                 apiErrorMessage(err, "No pudimos consultar la orden."),
               );

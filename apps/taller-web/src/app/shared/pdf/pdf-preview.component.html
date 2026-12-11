@@ -1,0 +1,74 @@
+<dialog
+  #dialog
+  class="dialog-tw m-auto flex-col border-0 text-[var(--ink)] backdrop:bg-black/50 w-[min(72rem,96vw)] max-w-none max-h-[94dvh] overflow-y-auto"
+  aria-label="Vista previa del PDF"
+  (cancel)="$event.preventDefault(); close()"
+  (click)="$event.target === $event.currentTarget && close()"
+>
+  <div class="grid gap-3" [attr.aria-busy]="loading()">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="font-[var(--display)] text-2xl font-semibold">
+        Vista previa del PDF
+      </h2>
+      <button
+        type="button"
+        class="ghost-tw min-h-11"
+        autofocus
+        (click)="close()"
+      >
+        Cerrar
+      </button>
+    </header>
+    @if (loading()) {
+      <p role="status">Generando PDF…</p>
+    }
+    @if (error()) {
+      <p class="form-error" role="alert">{{ error() }}</p>
+      <button
+        type="button"
+        class="secondary-tw w-fit"
+        (click)="load()"
+        [disabled]="loading()"
+      >
+        Reintentar
+      </button>
+    }
+    @if (url(); as downloadUrl) {
+      <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="primary min-h-11"
+          (click)="print()"
+          [disabled]="!ready()"
+        >
+          Imprimir PDF
+        </button>
+        <button type="button" class="secondary-tw min-h-11" (click)="openTab()">
+          Abrir en otra pestaña
+        </button>
+        <a
+          class="secondary-tw min-h-11 no-underline"
+          [href]="downloadUrl"
+          [download]="filename()"
+          >Descargar PDF</a
+        >
+      </div>
+      <p class="text-sm">
+        Si el visor no aparece o no se abre la impresión, abre el PDF en otra
+        pestaña o descárgalo para imprimirlo.
+      </p>
+    }
+    @if (notice()) {
+      <p class="text-sm" role="status">{{ notice() }}</p>
+    }
+    @if (viewerUrl(); as source) {
+      <iframe
+        #viewer
+        title="Documento PDF para imprimir"
+        class="w-full h-[65dvh] min-h-64 border border-[#d5dce3]"
+        [src]="source"
+        (load)="ready.set(true)"
+      ></iframe>
+    }
+  </div>
+</dialog>

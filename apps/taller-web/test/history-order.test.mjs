@@ -1467,6 +1467,7 @@ test("detalle vuelve a consultar acciones y seguimiento al renovar la sesión", 
   const page = f.component(HistoryOrderDetailPage);
   f.request("GET", "history-orders/visit").flush(order);
   f.auth.contextUpdated.next();
+  assert.equal(page.order()?.id, "visit", "renovar el mismo contexto conserva montada la vista previa PDF");
   f.request("GET", "history-orders/visit").flush({
     ...order, tracking: { operationalStatusEnabled: false, paymentEnabled: false },
     actions: { edit: true, changePayment: false, allowedStatuses: [] },
@@ -1474,6 +1475,17 @@ test("detalle vuelve a consultar acciones y seguimiento al renovar la sesión", 
   assert.equal(page.showStatus(), false);
   assert.equal(page.showPayment(), false);
   assert.equal(page.canEdit(), true);
+});
+
+test("detalle descarta la orden al cambiar el contexto durante la renovación", t => {
+  const f = fixture(t, ["orders.view"], "history_orders", {}, "visit");
+  const page = f.component(HistoryOrderDetailPage);
+  f.request("GET", "history-orders/visit").flush(order);
+  f.auth.user = () => ({ companyId: "otro-tenant", subscription: { planCode: "history" } });
+  f.auth.contextUpdated.next();
+  assert.equal(page.order(), null);
+  f.request("GET", "history-orders/visit").flush({ message: "Orden no encontrada" }, { status: 404, statusText: "Not Found" });
+  assert.equal(page.order(), null);
 });
 
 test("renovar el token recarga el contexto confirmado de compañía antes de notificar", async t => {

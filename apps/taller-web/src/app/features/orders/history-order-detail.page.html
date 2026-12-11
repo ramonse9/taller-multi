@@ -12,6 +12,9 @@
       }
       <time [attr.datetime]="visit.openedAt">{{ formatShortDate(visit.openedAt) }}</time>
     </div>
+    <div class="mt-3">
+      <app-order-print [order]="visit" [disabled]="saving() || editing()" />
+    </div>
   </header>
 
   <section aria-label="Cliente y vehículo" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">

@@ -10,6 +10,7 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test:history": "node --test test/history-order.test.mjs",
+    "test:pdf": "node --test test/order-print.test.mjs",
     "test:home": "node --no-warnings --experimental-strip-types --test test/home-navigation.test.mjs"
   },
   "dependencies": {

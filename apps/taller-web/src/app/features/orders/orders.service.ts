@@ -22,6 +22,14 @@ export class OrdersService {
 
   private readonly historyUrl = environment.apiUrl + "/history-orders";
 
+  pdf(id: string, mode: "simple" | "monetary") {
+    const base = mode === "simple" ? this.historyUrl : this.url;
+    return this.http.get(`${base}/${encodeURIComponent(id)}/pdf`, {
+      observe: "response",
+      responseType: "blob",
+    });
+  }
+
   serviceVisit(id: string) {
     return this.http.get<ServiceVisit>(environment.apiUrl + "/service-history/" + id);
   }
