@@ -191,3 +191,30 @@ Para continuar:
 > Continúa con el Prompt 2 de `docs/IMPLEMENTACION_PDF.md`. Revisa la implementación anterior, respeta el alcance acordado y no avances al siguiente prompt.
 
 Repetir el procedimiento para los prompts restantes.
+
+## 9. Revisión integral — Prompt 12 (11 de diciembre de 2026)
+
+Se revisaron la administración del logo, las consultas y plantillas PDF de orden e historial, los guards y políticas de planes, la selección de clientes y el visor Angular. No se encontraron regresiones en las verificaciones automatizadas ejecutadas. No se desplegó ni se ejecutaron migraciones sobre producción.
+
+### Resultados reproducibles
+
+| Verificación | Resultado |
+| --- | --- |
+| Backend: `npm test --workspace apps/taller-api` | 55 suites, 241 pruebas aprobadas |
+| Backend: `npm run test:integration --workspace apps/taller-api` | 9 suites, 75 pruebas aprobadas, PostgreSQL local dedicado de pruebas |
+| Frontend: `npm run test:pdf --workspace apps/taller-web` | 43 pruebas aprobadas |
+| Frontend: `npm run test:history --workspace apps/taller-web` | 50 pruebas aprobadas |
+| Frontend: `npm run test:home --workspace apps/taller-web` | 27 pruebas aprobadas |
+| Compilación de backend y frontend | Ambas aprobadas; no implica despliegue |
+
+Se añadieron tres pruebas del logotipo en Angular: conservación de la imagen vigente ante un reemplazo fallido; validación de tamaño/formato, ausencia y cancelación; reemplazo/eliminación y liberación de URLs temporales. Las pruebas usan HttpClient y el interceptor de autenticación, con respuestas HTTP controladas.
+
+La cobertura existente incluye planes Historial/Esencial/Control/Facturación, roles y permisos de consulta, rechazo entre tenants, suscripciones inactivas, asociaciones originales orden-cliente, varios clientes, órdenes sin cliente, resúmenes no paginados, folios opcionales, importes desconocidos, logo ausente/fallido y textos de varias páginas. El esquema productivo exige cliente en las órdenes; los casos heredados sin cliente se simulan únicamente en el esquema desechable de pruebas.
+
+### Pendientes de validación externa
+
+- Prueba de aceptación en navegadores de escritorio y móviles con sus visores PDF nativos, impresión física y descarga. Las pruebas automatizadas del frontend simulan las APIs de ventana e impresión; no sustituyen esa comprobación.
+- Prueba de humo de carga/lectura/eliminación contra una cuenta Cloudinary de pruebas. Las integraciones automatizadas sustituyen el almacenamiento remoto para no modificar recursos reales.
+- Los campos estructurados privados se excluyen. Las descripciones de trabajo y folios externos son texto libre y se conservan; no existe anonimización automática de datos personales que alguien haya escrito en ellos. Antes de compartir un historial técnico con terceros, debe revisarse ese contenido. Cualquier política adicional de anonimización requiere definir el comportamiento esperado y sus límites.
+
+Estos pendientes no se marcaron como aprobados ni se realizaron sobre producción. Los criterios de aceptación del documento conservan sus casillas para la validación final del responsable del producto.

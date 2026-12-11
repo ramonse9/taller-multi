@@ -68,6 +68,10 @@ const { VehicleHistoryPrintComponent } =
   await import("../src/app/features/vehicles/vehicle-history-print.component.ts");
 const { VehiclesService } =
   await import("../src/app/features/vehicles/vehicles.service.ts");
+const { CompanyLogoPage } =
+  await import("../src/app/features/company-logo/company-logo.page.ts");
+const { CompanyLogoService } =
+  await import("../src/app/features/company-logo/company-logo.service.ts");
 function fixture(t, mode = "monetary", overrides = {}) {
   const urls = [],
     revoked = [];
@@ -130,6 +134,10 @@ function fixture(t, mode = "monetary", overrides = {}) {
         },
       },
       { provide: VehiclesService, useFactory: () => new VehiclesService() },
+      {
+        provide: CompanyLogoService,
+        useFactory: () => new CompanyLogoService(),
+      },
       { provide: OrdersService, useFactory: () => new OrdersService() },
       { provide: AuthService, useValue: auth },
       {
@@ -671,4 +679,81 @@ test("un cambio de contexto descarta la selección del historial", (t) => {
   f.auth.contextUpdated.next();
   assert.equal(f.button.choosing(), false);
   assert.equal(f.button.summary(), null);
+});
+
+test("logo conserva la imagen vigente si falla el reemplazo y libera URLs al salir", (t) => {
+  const f = fixture(t);
+  const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
+  const get = f.http.expectOne((r) => r.url.endsWith("/company/logo"));
+  assert.equal(get.request.responseType, "blob");
+  get.flush(new Blob(["png"], { type: "image/png" }));
+  const original = page.previewUrl();
+  const file = new File(["new png"], "logo.png", { type: "image/png" });
+  page.selectFile({ files: { item: () => file }, value: "" });
+  page.save();
+  page.save();
+  const put = f.http.expectOne((r) => r.method === "PUT");
+  assert.equal(put.request.body.get("logo").name, "logo.png");
+  put.flush(
+    { message: "Cloudinary temporalmente no disponible" },
+    { status: 502, statusText: "Bad Gateway" },
+  );
+  assert.equal(page.previewUrl(), original);
+  assert.equal(page.file(), file);
+  assert.equal(page.busy(), false);
+  assert.deepEqual(f.revoked, []);
+  f.injector.destroy();
+  assert.deepEqual(f.revoked, [original]);
+});
+
+test("logo valida tamaño y formato, admite ausencia y cancela consultas pendientes", (t) => {
+  const f = fixture(t);
+  const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
+  f.http
+    .expectOne((r) => r.url.endsWith("/company/logo"))
+    .flush(new Blob(), { status: 404, statusText: "Not Found" });
+  assert.equal(page.mayHaveLogo(), false);
+  assert.equal(page.loadError(), "");
+  for (const file of [
+    new File([], "empty.png", { type: "image/png" }),
+    new File([new Uint8Array(2 * 1024 * 1024 + 1)], "big.png", {
+      type: "image/png",
+    }),
+    new File(["svg"], "logo.svg", { type: "image/svg+xml" }),
+  ]) {
+    page.selectFile({ files: { item: () => file }, value: "" });
+    page.save();
+    assert.ok(page.error());
+    assert.equal(page.file(), null);
+  }
+  f.http.expectNone(() => true);
+  page.load();
+  const pending = f.http.expectOne((r) => r.url.endsWith("/company/logo"));
+  f.injector.destroy();
+  assert.equal(pending.cancelled, true);
+});
+
+test("logo se reemplaza y elimina manteniendo una sola URL vigente", (t) => {
+  const f = fixture(t);
+  const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
+  f.http
+    .expectOne((r) => r.url.endsWith("/company/logo"))
+    .flush(new Blob(["old"]));
+  page.selectFile({
+    files: {
+      item: () => new File(["new"], "logo.webp", { type: "image/webp" }),
+    },
+    value: "",
+  });
+  page.save();
+  f.http.expectOne((r) => r.method === "PUT").flush(null);
+  f.http.expectOne((r) => r.method === "GET").flush(new Blob(["new"]));
+  assert.deepEqual(f.revoked, ["blob:pdf-0"]);
+  globalThis.window.confirm = () => true;
+  page.remove();
+  page.remove();
+  f.http.expectOne((r) => r.method === "DELETE").flush(null);
+  assert.equal(page.previewUrl(), null);
+  assert.equal(page.mayHaveLogo(), false);
+  assert.deepEqual(f.revoked, ["blob:pdf-0", "blob:pdf-1"]);
 });
