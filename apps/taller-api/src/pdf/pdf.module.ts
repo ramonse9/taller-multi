@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { TenantModule } from '../tenant/tenant.module';
 import { PdfService } from './pdf.service';
+import { OrderPdfPolicyService } from './order-pdf-policy.service';
 
 @Module({
   imports: [TenantModule],
-  providers: [PdfService],
-  exports: [PdfService],
+  providers: [PdfService, OrderPdfPolicyService],
+  exports: [PdfService, OrderPdfPolicyService],
 })
 export class PdfModule {}

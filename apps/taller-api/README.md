@@ -488,3 +488,17 @@ Los roles `company_admin` y `admin` pueden administrar el logo de su propio tall
 Configura `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET` en el entorno de la API y aplica las migraciones públicas. La carga admite JPG, PNG y WebP estáticos de hasta 2 MiB, 16 millones de píxeles y 8192 píxeles por lado. La API guarda un PNG autenticado de hasta 1024 píxeles por lado, conservando las proporciones.
 
 Cada reemplazo crea un recurso nuevo. La API confirma el cambio en PostgreSQL antes de retirar el anterior. Si Cloudinary falla durante la limpieza, la eliminación queda registrada y se reintenta automáticamente.
+
+### Autorización para PDF de órdenes e historiales
+
+Los controladores de PDF usarán `@OrderPdfAccess(scope)` desde `src/pdf/order-pdf-access.ts` en un controlador dedicado. El decorador reúne los guards existentes de sesión, roles, suscripción y permisos. Admite los roles tenant `company_admin`, `admin` y `user`, con acceso automático del administrador principal según la política actual.
+
+| Ámbito | Permisos de consulta | Capacidades del plan | Datos habilitados |
+| --- | --- | --- | --- |
+| `order` | `orders.view` | `history_orders` o `service_orders` | Cliente original e importes monetarios si el plan incluye `service_orders` |
+| `vehicle-history` | `orders.view` y `vehicles.view` | Capacidad de órdenes y `vehicle_history` | Historial técnico |
+| `customer-history` | `orders.view` y `vehicles.view` | Capacidad de órdenes y `vehicle_history` | Cliente seleccionado e importes monetarios si el plan incluye `service_orders` |
+
+Las consultas de datos usarán `OrderPdfPolicyService.run(user, scope, query)`, exportado por `PdfModule`. El callback recibe el QueryRunner, el schema resuelto en el servidor y la visibilidad permitida. La política vuelve a consultar la suscripción y utiliza la transacción de `TenantSessionService`, que comprueba el plan bajo el bloqueo de la compañía.
+
+En las consultas y plantillas de las siguientes etapas se deben seleccionar explícitamente los campos públicos. Costos, utilidades, gastos, notas privadas y fotografías se excluyen de todos los PDF. Las órdenes simples conservan su naturaleza sin importes, incluso en planes superiores. La consulta de clientes asociados usa el mismo ámbito de historial y debe validar la relación original entre orden, cliente y vehículo dentro del schema recibido.
