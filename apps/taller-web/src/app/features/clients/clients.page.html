@@ -52,6 +52,8 @@
           class="field-control py-3! pr-8! pl-11!"
           [formControl]="search"
           type="search"
+          [maxlength]="searchMaxLength"
+          aria-describedby="client-search-help"
           placeholder="Buscar por nombre, RFC, correo o teléfono"
           aria-label="Buscar clientes"
         />
@@ -74,6 +76,10 @@
         </button>
       </div>
     </div>
+
+    <p id="client-search-help" class="mb-4 text-sm text-[#63717d] dark:text-[#afbed0]">
+      Puedes buscar por teléfono completo o por sus últimos cuatro dígitos.
+    </p>
 
     @if (notice()) {
     <div class="mb-4 bg-[#cfe9da] px-4 py-3 text-sm text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]" role="status">

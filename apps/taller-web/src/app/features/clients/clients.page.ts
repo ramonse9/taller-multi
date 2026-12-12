@@ -6,9 +6,9 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import { FormControl, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { debounceTime, distinctUntilChanged, finalize } from "rxjs";
+import { debounceTime, distinctUntilChanged, finalize, Subscription, tap } from "rxjs";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Client, PaginatedClients } from "./client.models";
 import { ClientsService } from "./clients.service";
@@ -50,13 +50,23 @@ export class ClientsPage implements OnInit {
   readonly activeFilter = signal(true);
   readonly editorOpen = signal(false);
   readonly editing = signal<Client | null>(null);
-  readonly search = new FormControl("", { nonNullable: true });
+  readonly searchMaxLength = 100;
+  readonly search = new FormControl("", {
+    nonNullable: true,
+    validators: [Validators.maxLength(this.searchMaxLength)],
+  });
+  private request?: Subscription;
 
   ngOnInit(): void {
     this.search.valueChanges
       .pipe(
-        debounceTime(300),
         distinctUntilChanged(),
+        tap(() => {
+          this.request?.unsubscribe();
+          this.loading.set(true);
+          this.error.set("");
+        }),
+        debounceTime(300),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(() => this.load(1));
@@ -66,9 +76,15 @@ export class ClientsPage implements OnInit {
   }
 
   load(page = this.data().page): void {
+    this.request?.unsubscribe();
+    if (this.search.invalid) {
+      this.loading.set(false);
+      this.error.set(`La búsqueda admite hasta ${this.searchMaxLength} caracteres.`);
+      return;
+    }
     this.loading.set(true);
     this.error.set("");
-    this.clients
+    this.request = this.clients
       .list({
         page,
         limit: 20,
