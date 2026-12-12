@@ -20,11 +20,24 @@ import { OrdersService } from "./orders.service";
     @if (canPrint()) {
       <button
         type="button"
-        class="secondary-tw min-h-11"
+        class="secondary-tw inline-flex min-h-11 items-center justify-center gap-2"
         (click)="print()"
         [disabled]="disabled || preview.opened()"
       >
-        {{ preview.loading() ? "Generando PDF…" : "Imprimir orden" }}
+        <svg
+          aria-hidden="true"
+          class="h-5 w-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+          <path d="M6 14h12v7H6zM18 12h.01" />
+        </svg>
+        {{ preview.loading() ? "Generando PDF…" : "Imprimir" }}
       </button>
       <app-pdf-preview #preview />
     }
