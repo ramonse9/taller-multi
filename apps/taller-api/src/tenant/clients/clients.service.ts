@@ -125,6 +125,7 @@ export class ClientsService {
     return this.tenant.run(user, async (runner, schema) => {
       const table = `${quoteIdentifier(schema)}.customers`;
       const search = query.search.trim();
+      const phoneDigits = this.phoneSearchDigits(search);
       const where = search
         ? `customer.is_active = $1 AND (
             customer.display_name ILIKE $2 ESCAPE '\\' OR
@@ -134,11 +135,13 @@ export class ClientsService {
             customer.tax_id ILIKE $2 ESCAPE '\\' OR
             customer.email ILIKE $2 ESCAPE '\\' OR
             customer.phone ILIKE $2 ESCAPE '\\'
+            ${phoneDigits ? "OR regexp_replace(customer.phone, '[^0-9]', '', 'g') LIKE $3" : ''}
           )`
         : 'customer.is_active = $1';
       const parameters: unknown[] = search
         ? [query.isActive, `%${this.escapeLike(search)}%`]
         : [query.isActive];
+      if (phoneDigits) parameters.push(`%${phoneDigits}%`);
       const countRows = (await runner.query(
         `SELECT count(*)::int AS total FROM ${table} customer WHERE ${where}`,
         parameters,
@@ -558,6 +561,14 @@ export class ClientsService {
         'El Uso de CFDI no es compatible con el régimen fiscal seleccionado',
       );
     }
+  }
+
+  private phoneSearchDigits(value: string): string | null {
+    // Only phone-shaped input enables normalization; general text keeps its literal search.
+    // Parentheses must be balanced and non-nested, and + is allowed only at the start.
+    if (!/^\+?(?:[0-9 -]|\([0-9][0-9 -]*\))+$/.test(value)) return null;
+    const digits = value.replace(/[^0-9]/g, '');
+    return digits.length >= 4 ? digits : null;
   }
 
   private escapeLike(value: string): string {

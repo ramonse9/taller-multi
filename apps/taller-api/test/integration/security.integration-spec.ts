@@ -2832,6 +2832,71 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(betaRows).toEqual([{ display_name: 'Cliente exclusivo Beta' }]);
   });
 
+  it('busca teléfonos normalizados sin alterar texto, paginación ni aislamiento', async () => {
+    const alpha = await provisionAndLogin('Phone Alpha', 'phone.alpha@test.local', 'history');
+    const beta = await provisionAndLogin('Phone Beta', 'phone.beta@test.local');
+    const create = async (token: string, displayName: string, phone: string | null) => {
+      const response = await request<ClientResponse>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName, phone },
+      });
+      expect(response.status).toBe(201);
+      return response.body.id;
+    };
+    const first = await create(alpha.accessToken, 'Teléfono principal', '+52 (667) 123-45-67');
+    const second = await create(alpha.accessToken, 'Teléfono compartido', '6671234567');
+    const inactive = await create(alpha.accessToken, 'Teléfono inactivo', '667 123 45 67');
+    expect(
+      (
+        await request('PATCH', `/clients/${inactive}`, {
+          token: alpha.accessToken,
+          body: { isActive: false },
+        })
+      ).status,
+    ).toBe(200);
+    const literal = await create(alpha.accessToken, "Ana1234 O'Connor 100%_\\", null);
+    await create(beta.accessToken, 'Otro taller', '+52 (667) 123-45-67');
+    const search = (term: string, extra = '') =>
+      request<PaginatedClients>('GET', `/clients?search=${encodeURIComponent(term)}${extra}`, {
+        token: alpha.accessToken,
+      });
+    for (const term of ['6671234567', '(667) 123-45-67', '4567', '45-67']) {
+      const result = await search(term);
+      expect(result.status).toBe(200);
+      expect(result.body.totalItems).toBe(2);
+      expect(new Set(result.body.items.map((item) => item.id))).toEqual(new Set([first, second]));
+    }
+    for (const term of ['+52 667 123 45 67', '526671234567']) {
+      expect((await search(term)).body.items.map((item) => item.id)).toEqual([first]);
+    }
+    const page1 = await search('45-67', '&limit=1&page=1');
+    const page2 = await search('45-67', '&limit=1&page=2');
+    expect(page1.body.totalItems).toBe(2);
+    expect(page2.body.totalItems).toBe(2);
+    expect([...page1.body.items, ...page2.body.items].map((item) => item.id)).toEqual([
+      second,
+      first,
+    ]);
+    expect((await search('45-67', '&isActive=false')).body.items.map((item) => item.id)).toEqual([
+      inactive,
+    ]);
+    for (const term of ['Ana1234', "O'Connor", '%', '_', '\\']) {
+      const result = await search(term);
+      expect(result.body.items.map((item) => item.id)).toEqual([literal]);
+    }
+    for (const term of ['+ - ()', '----', '12+34567', '1234 ext 56', '4-56']) {
+      expect((await search(term)).body.totalItems).toBe(0);
+    }
+    for (const term of ['', '   ']) expect((await search(term)).body.totalItems).toBe(3);
+    expect((await search('x'.repeat(100))).status).toBe(200);
+    expect((await search('x'.repeat(101))).status).toBe(400);
+    const stored = await control.query<Array<{ phone: string | null }>>(
+      `SELECT phone FROM ${quoteIdentifier(alpha.company.schemaName)}.customers WHERE id = $1`,
+      [first],
+    );
+    expect(stored[0]?.phone).toBe('+52 (667) 123-45-67');
+  });
+
   it('normaliza el perfil fiscal y valida el régimen para personas físicas y morales', async () => {
     const alpha = await provisionAndLogin('Fiscal Alpha Integration', 'fiscal.alpha@test.local');
     const beta = await provisionAndLogin('Fiscal Beta Integration', 'fiscal.beta@test.local');

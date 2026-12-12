@@ -60,6 +60,58 @@ describe('ClientsService', () => {
 
   beforeEach(() => query.mockReset());
 
+  it.each(['+52 (667) 123-45-67', '6671234567', '45-67', '(4567)', ' 4567 '])(
+    'adds a shared parameterized phone predicate for %s',
+    async (search) => {
+      query.mockResolvedValueOnce([{ total: 2 }]).mockResolvedValueOnce([row]);
+      const result = await service.list(user, { search, page: 2, limit: 1, isActive: false });
+      const [count, list] = query.mock.calls;
+      if (!count || !list) throw new Error('Expected count and list queries');
+      const digits = search.replace(/[^0-9]/g, '');
+      expect(count[1]).toEqual([false, `%${search.trim()}%`, `%${digits}%`]);
+      expect(list[1]).toEqual([...count[1]!, 1, 1]);
+      expect(list[0]).toContain(`WHERE ${count[0].split(' WHERE ')[1]}`);
+      expect(list[0]).toContain('LIMIT $4 OFFSET $5');
+      expect(result).toMatchObject({ totalItems: 2, totalPages: 2, page: 2 });
+    },
+  );
+
+  it.each([
+    'Ana1234',
+    'ana1234@example.com',
+    '123',
+    '+52',
+    '+ - ()',
+    '----',
+    '1234%',
+    '1234_',
+    '1234\\',
+    '12+34',
+    '++1234',
+    '(1234',
+    '1234)',
+    '((1234))',
+    '1234 ext 56',
+    "O'Connor",
+    'LOPA900101AB1',
+  ])('keeps literal search without phone normalization for %s', async (search) => {
+    query.mockResolvedValueOnce([{ total: 0 }]).mockResolvedValueOnce([]);
+    await service.list(user, { search, page: 1, limit: 20, isActive: true });
+    expect(query.mock.calls[0]?.[1]).toHaveLength(2);
+    expect(query.mock.calls.every(([sql]) => !sql.includes('regexp_replace'))).toBe(true);
+  });
+
+  it.each(['', '   '])(
+    'preserves an unfiltered active listing for blank search %p',
+    async (search) => {
+      query.mockResolvedValueOnce([{ total: 1 }]).mockResolvedValueOnce([{ ...row, phone: null }]);
+      const result = await service.list(user, { search, page: 1, limit: 20, isActive: true });
+      expect(query.mock.calls[0]?.[1]).toEqual([true]);
+      expect(query.mock.calls[1]?.[1]).toEqual([true, 20, 0]);
+      expect(result.items[0]?.phone).toBeNull();
+    },
+  );
+
   it('paginates and qualifies every query with the resolved schema', async () => {
     query.mockResolvedValueOnce([{ total: 1 }]).mockResolvedValueOnce([row]);
 
