@@ -47,9 +47,11 @@ import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fiel
 import { validHistoryWork } from "./history-work";
 import { OrdersService } from "./orders.service";
 
+import { OrderReminderForm, OrderReminderFormComponent } from './order-reminder-form.component';
+
 @Component({
   selector: "app-order-wizard-page",
-  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, VehicleEditorComponent],
+  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, OrderReminderFormComponent, VehicleEditorComponent],
   templateUrl: "./order-wizard.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -145,6 +147,10 @@ export class OrderWizardPage implements OnInit {
   }
 
   readonly intake = new OrderIntakeForm();
+  readonly reminder = new OrderReminderForm();
+  readonly canAddReminder = computed(() =>
+    !this.editing && this.auth.hasPermission("orders.view") && this.auth.hasPermission("orders.edit"),
+  );
   readonly orderForm = new FormGroup({
     intake: this.intake,
     customerId: new FormControl("", {
@@ -701,6 +707,13 @@ export class OrderWizardPage implements OnInit {
     });
   }
 
+  private reminderIsValid(): boolean {
+    if (!this.canAddReminder() || !this.reminder.active()) return true;
+    if (this.reminder.loadingDate()) return false;
+    this.reminder.markAllAsTouched();
+    return this.reminder.valid;
+  }
+
   saveHistory(): void {
     const { customerId, vehicleId } = this.orderForm.controls;
     if (
@@ -713,10 +726,17 @@ export class OrderWizardPage implements OnInit {
       this.saving()
     )
       return;
+    if (!this.reminderIsValid()) return;
     this.error.set("");
     this.saving.set(true);
     this.orders
-      .createHistoryOrder(customerId.value, vehicleId.value, this.work(), this.intake.changes())
+      .createHistoryOrder(
+        customerId.value,
+        vehicleId.value,
+        this.work(),
+        this.intake.changes(),
+        this.canAddReminder() ? this.reminder.changes() : undefined,
+      )
       .pipe(
         finalize(() => this.saving.set(false)),
         takeUntilDestroyed(this.destroyRef),
@@ -738,6 +758,7 @@ export class OrderWizardPage implements OnInit {
       this.orderForm.markAllAsTouched();
       return;
     }
+    if (!this.reminderIsValid()) return;
     const raw = this.orderForm.getRawValue();
     const input: OrderInput = {
       ...this.intake.changes(),
@@ -769,9 +790,10 @@ export class OrderWizardPage implements OnInit {
     };
     this.saving.set(true);
     this.error.set("");
+    const reminder = this.canAddReminder() ? this.reminder.changes() : undefined;
     const request = this.editing
       ? this.orders.update(this.orderId, input)
-      : this.orders.create(input);
+      : this.orders.create(reminder ? { ...input, reminder } : input);
     request
       .pipe(
         finalize(() => this.saving.set(false)),

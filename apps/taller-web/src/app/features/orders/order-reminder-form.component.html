@@ -1,0 +1,92 @@
+<fieldset class="grid gap-4" [disabled]="busy()">
+  <legend class="sr-only">Recordatorio de seguimiento</legend>
+  <label class="flex items-center gap-3 font-semibold">
+    <input
+      #addReminder
+      type="checkbox"
+      class="size-4 accent-[#e86a33]"
+      [checked]="form().active()"
+      (change)="toggle(addReminder.checked)"
+    />
+    Agregar recordatorio
+  </label>
+
+  @if (form().active()) {
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="field-label" for="order-reminder-message">Mensaje</label>
+        <textarea
+          id="order-reminder-message"
+          class="field-control mt-1"
+          rows="3"
+          [maxlength]="messageLimit"
+          [formControl]="form().controls.message"
+          placeholder="Ej. Revisar desgaste de balatas"
+          [attr.aria-invalid]="
+            form().controls.message.touched && form().controls.message.invalid
+              ? true
+              : null
+          "
+          [attr.aria-describedby]="
+            form().controls.message.touched && form().controls.message.invalid
+              ? 'order-reminder-message-error'
+              : null
+          "
+        ></textarea>
+        @if (
+          form().controls.message.touched && form().controls.message.invalid
+        ) {
+          <p id="order-reminder-message-error" class="field-error">
+            Escribe un mensaje de hasta 200 caracteres.
+          </p>
+        }
+      </div>
+      <div>
+        <label class="field-label" for="order-reminder-date"
+          >Fecha del recordatorio</label
+        >
+        <input
+          id="order-reminder-date"
+          type="date"
+          class="field-control mt-1"
+          [formControl]="form().controls.dueOn"
+          (input)="clearPresetRequest()"
+          [attr.aria-invalid]="
+            form().controls.dueOn.touched && form().controls.dueOn.invalid
+              ? true
+              : null
+          "
+          [attr.aria-describedby]="
+            form().controls.dueOn.touched && form().controls.dueOn.invalid
+              ? 'order-reminder-date-error'
+              : null
+          "
+        />
+        @if (form().controls.dueOn.touched && form().controls.dueOn.invalid) {
+          <p id="order-reminder-date-error" class="field-error">
+            Elige una fecha válida.
+          </p>
+        }
+        <div class="mt-2 flex flex-wrap gap-2">
+          @for (preset of presets; track preset.value) {
+            <button
+              type="button"
+              class="secondary-tw"
+              (click)="selectPreset(preset.value)"
+            >
+              {{ preset.label }}
+            </button>
+          }
+        </div>
+        @if (form().loadingDate()) {
+          <p class="mt-2 text-sm" role="status">
+            Consultando fecha del taller…
+          </p>
+        }
+        @if (dateError()) {
+          <p class="field-error" role="alert">{{ dateError() }}</p>
+        }
+      </div>
+    </div>
+  }
+</fieldset>

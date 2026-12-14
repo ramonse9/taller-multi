@@ -169,6 +169,15 @@ export interface OrderInput extends Partial<OrderIntake> {
   items: OrderItemInput[];
 }
 
+export interface OrderReminderInput {
+  message: string;
+  dueOn: string;
+}
+
+export interface CreateOrderInput extends OrderInput {
+  reminder?: OrderReminderInput;
+}
+
 export interface OrderListOptions {
   page: number;
   limit: number;

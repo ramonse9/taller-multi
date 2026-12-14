@@ -1,10 +1,12 @@
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
-import { Observable } from "rxjs";
+import { map, Observable } from "rxjs";
 import { environment } from "../../../environments/environment";
 import {
+  CreateOrderInput,
   Order,
   OrderInput,
+  OrderReminderInput,
   OrderIntake,
   HistoryOrder,
   ServiceVisit,
@@ -43,12 +45,14 @@ export class OrdersService {
     vehicleId: string,
     workPerformed: string,
     intake: Partial<OrderIntake>,
+    reminder?: OrderReminderInput,
   ) {
     return this.http.post<HistoryOrder>(this.historyUrl, {
       ...intake,
       customerId,
       vehicleId,
       workPerformed: workPerformed.trim(),
+      ...(reminder ? { reminder } : {}),
     });
   }
 
@@ -86,11 +90,16 @@ export class OrdersService {
     return this.http.get<PaginatedOrders>(this.url, { params });
   }
 
+  workshopReminderDate(): Observable<string> {
+    return this.http.get<{ localDate: string }>(`${environment.apiUrl}/order-reminders/notifications`)
+      .pipe(map(({ localDate }) => localDate));
+  }
+
   getOne(id: string): Observable<Order> {
     return this.http.get<Order>(`${this.url}/${id}`);
   }
 
-  create(input: OrderInput): Observable<Order> {
+  create(input: CreateOrderInput): Observable<Order> {
     return this.http.post<Order>(this.url, input);
   }
 

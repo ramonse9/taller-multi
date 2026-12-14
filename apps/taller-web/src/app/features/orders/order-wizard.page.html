@@ -479,9 +479,12 @@
       <p role="alert">Escribe un trabajo de entre 1 y 4000 caracteres con contenido.</p>
       }
     </section>
+    @if (canAddReminder()) {
+    <app-order-reminder-form class="form-card-tw mt-4 block p-5 sm:p-7" [form]="reminder" [busy]="saving()" />
+    }
     <div class="mt-6 flex justify-between gap-2">
       <button class="secondary-tw" type="button" (click)="goTo(2)" [disabled]="saving()">← Vehículo</button>
-      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || intake.invalid || !validWork()">
+      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || (canAddReminder() && reminder.loadingDate()) || intake.invalid || !validWork()">
         {{ saving() ? 'Guardando…' : 'Guardar orden' }}
       </button>
     </div>
@@ -912,13 +915,16 @@
         }
       </div>
     </section>
+    @if (canAddReminder()) {
+    <app-order-reminder-form class="form-card-tw mt-4 block p-5 sm:p-7" [form]="reminder" [busy]="saving()" />
+    }
     <div class="mt-6 flex justify-between">
       <button class="secondary-tw" type="button" (click)="goTo(3)">
         ← Conceptos</button
       ><button
         class="primary"
         type="button"
-        [disabled]="saving()"
+        [disabled]="saving() || (canAddReminder() && reminder.loadingDate())"
         (click)="saveOrder()"
       >
         {{ saving() ? 'Guardando…' : (editing ? 'Guardar cambios' : 'Crear

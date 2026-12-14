@@ -189,6 +189,95 @@ test("creación simple admite varias líneas y envía solo cliente, vehículo y 
   assert.deepEqual(f.navigation, [["/history", "visit"]]);
 });
 
+test("los atajos suman semanas o meses naturales sin cambiar de día por la zona del navegador", async () => {
+  const { reminderPresetDate, validReminderDate } =
+    await import("../src/app/features/orders/order-reminder-date.ts");
+  assert.equal(reminderPresetDate("2026-12-26", "twoWeeks"), "2027-01-09");
+  assert.equal(reminderPresetDate("2027-01-31", "oneMonth"), "2027-02-28");
+  assert.equal(reminderPresetDate("2028-01-31", "oneMonth"), "2028-02-29");
+  assert.equal(reminderPresetDate("2026-12-31", "twoMonths"), "2027-02-28");
+  assert.equal(reminderPresetDate("2026-08-31", "oneMonth"), "2026-09-30");
+  assert.equal(reminderPresetDate("2026-01-31", "twoMonths"), "2026-03-31");
+  assert.equal(reminderPresetDate("2026-02-30", "twoWeeks"), null);
+  assert.equal(validReminderDate("2026-01-01T00:00:00Z"), false);
+});
+
+test("los atajos usan el día del taller y una edición manual cancela la respuesta pendiente", async (t) => {
+  const { OrderReminderForm, OrderReminderFormComponent } =
+    await import("../src/app/features/orders/order-reminder-form.component.ts");
+  const f = fixture(t, ["orders.view", "orders.edit"]);
+  const component = f.component(OrderReminderFormComponent);
+  const form = new OrderReminderForm();
+  component.form = () => form;
+  component.toggle(true);
+  component.selectPreset("oneMonth");
+  f.request("GET", "order-reminders/notifications").flush({
+    localDate: "2028-01-31",
+  });
+  assert.equal(form.controls.dueOn.value, "2028-02-29");
+  component.selectPreset("twoWeeks");
+  const previous = f.request("GET", "order-reminders/notifications");
+  component.selectPreset("twoMonths");
+  assert.equal(previous.cancelled, true);
+  const pending = f.request("GET", "order-reminders/notifications");
+  form.controls.dueOn.setValue("2028-04-03");
+  component.clearPresetRequest();
+  assert.equal(pending.cancelled, true);
+  assert.equal(form.controls.dueOn.value, "2028-04-03");
+  component.selectPreset("twoWeeks");
+  f.request("GET", "order-reminders/notifications").flush(null, {
+    status: 503,
+    statusText: "Unavailable",
+  });
+  assert.match(component.dateError(), /manualmente/);
+  assert.equal(form.controls.dueOn.value, "2028-04-03");
+  assert.equal(form.loadingDate(), false);
+});
+
+test("ambas altas incluyen el recordatorio solo si está activado y es válido", (t) => {
+  for (const feature of ["history_orders", "service_orders"]) {
+    const f = fixture(
+      t,
+      ["orders.create", "orders.view", "orders.edit"],
+      feature,
+    );
+    const page = f.component(OrderWizardPage);
+    page.orderForm.patchValue({ customerId: "c", vehicleId: "v" });
+    page.step.set(3);
+    page.work.set("Revisión");
+    const simple = feature === "history_orders";
+    if (!simple)
+      page.items
+        .at(0)
+        .patchValue({ description: "Revisión", quantity: 1, unitPrice: 100 });
+    const save = () => (simple ? page.saveHistory() : page.saveOrder());
+    const endpoint = simple ? "/history-orders" : "/orders";
+    const body = () =>
+      f.http.expectOne((r) => r.method === "POST" && r.url.endsWith(endpoint));
+    page.reminder.active.set(true);
+    page.reminder.patchValue({ message: "   ", dueOn: "2027-02-29" });
+    save();
+    f.http.expectNone(() => true);
+    assert.equal(page.reminder.controls.message.touched, true);
+    page.reminder.patchValue({ message: "x".repeat(201), dueOn: "2028-02-29" });
+    save();
+    f.http.expectNone(() => true);
+    page.reminder.patchValue({ message: "  Revisar balatas  " });
+    save();
+    const request = body();
+    assert.deepEqual(request.request.body.reminder, {
+      message: "Revisar balatas",
+      dueOn: "2028-02-29",
+    });
+    request.flush({ id: "orden" });
+    page.reminder.active.set(false);
+    save();
+    const omitted = body();
+    assert.equal(Object.hasOwn(omitted.request.body, "reminder"), false);
+    omitted.flush({ id: "orden" });
+  }
+});
+
 test("edición, pagos y estado operativo usan peticiones independientes tras subir de plan", (t) => {
   const f = fixture(
     t,
