@@ -10,6 +10,7 @@ import { VehicleHistoryCustomersDto } from '../../src/pdf/vehicle-history-pdf-da
 import { pdfText } from '../helpers/pdf-text';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
+import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
 import { HistoryOrderTracking1700000053000 } from '../../src/database/migrations/public/1700000053000-history-order-tracking';
@@ -892,6 +893,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         HistoryOrderTracking1700000053000,
         CompanyLogo1700000054000,
         CompanyLogoCleanup1700000055000,
+        OrderReminders1700000056000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -3696,6 +3698,22 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       [tenant.company.id],
     );
     expect(versions).toEqual([{ version: TENANT_BASE_VERSION }]);
+  });
+
+  it.each(['history', 'essential'] as const)('aprovisiona recordatorios en el plan %s', async (plan) => {
+    const tenant = await provisionAndLogin(`Recordatorios ${plan}`, `${plan}.avisos@test.local`, plan);
+    const columns = await control.query(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = 'order_reminders'
+         AND column_name IN ('due_on', 'service_order_id', 'history_order_id')
+       ORDER BY column_name`,
+      [tenant.company.schemaName],
+    );
+    expect(columns).toEqual([
+      { column_name: 'due_on', data_type: 'date' },
+      { column_name: 'history_order_id', data_type: 'uuid' },
+      { column_name: 'service_order_id', data_type: 'uuid' },
+    ]);
   });
 
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {

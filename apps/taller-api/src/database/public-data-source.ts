@@ -57,6 +57,7 @@ import { HistoryOrders1700000049000 } from './migrations/public/1700000049000-hi
 import { OrderMileage1700000050000 } from './migrations/public/1700000050000-order-mileage';
 import { CompanyLogo1700000054000 } from './migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from './migrations/public/1700000055000-company-logo-cleanup';
+import { OrderReminders1700000056000 } from './migrations/public/1700000056000-order-reminders';
 
 export default new DataSource({
   type: 'postgres',
@@ -120,6 +121,7 @@ export default new DataSource({
     HistoryOrderTracking1700000053000,
     CompanyLogo1700000054000,
     CompanyLogoCleanup1700000055000,
+    OrderReminders1700000056000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

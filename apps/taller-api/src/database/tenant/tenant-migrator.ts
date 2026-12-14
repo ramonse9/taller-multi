@@ -4,6 +4,7 @@ import { QueryRunner } from 'typeorm';
 import { normalizeAndValidateSchemaName, quoteIdentifier } from '../schema-name';
 import { historyOrderStatements } from './history-order-schema';
 import { orderMileageStatements } from './order-mileage-schema';
+import { orderReminderStatements } from './order-reminder-schema';
 
 export interface TenantMigration {
   readonly version: number;
@@ -11,8 +12,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 33;
-export const TENANT_BASE_NAME = 'tenant-base-v33';
+export const TENANT_BASE_VERSION = 34;
+export const TENANT_BASE_NAME = 'tenant-base-v34';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -462,6 +463,7 @@ export class TenantMigrator {
       ...historyOrderStatements(s),
       ...orderMileageStatements(s),
       ...historyTrackingStatements(s),
+      ...orderReminderStatements(s),
     );
     return includeSimulatedInvoices
       ? statements
