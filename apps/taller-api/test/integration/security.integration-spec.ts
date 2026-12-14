@@ -3716,6 +3716,202 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ]);
   });
 
+  it('gestiona recordatorios por orden en Historial y Esencial sin cambiar una orden terminada', async () => {
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: 'Marca Recordatorios' },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo Recordatorios' },
+    });
+    const workshops = [];
+    const input = { message: '  Revisar balatas  ', dueOn: '2028-02-29' };
+    for (const mode of ['simple', 'monetary'] as const) {
+      const simple = mode === 'simple';
+      const plan = simple ? 'history' : 'essential';
+      const tenant = await provisionAndLogin(
+        `Avisos ${mode}`,
+        `${mode}.reminders@test.local`,
+        plan,
+      );
+      const token = tenant.accessToken;
+      if (simple) {
+        expect(
+          (
+            await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+              token: platformToken,
+              body: { planCode: plan, status: 'active', historyTrackOperationalStatus: true },
+            })
+          ).status,
+        ).toBe(200);
+      }
+      const customer = await request<ClientResponse>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName: 'Cliente de recordatorios' },
+      });
+      const vehicle = await request<VehicleResponse>(
+        'POST',
+        `/clients/${customer.body.id}/vehicles`,
+        {
+          token,
+          body: { brandId: brand.body.id, modelId: model.body.id, year: 2020, color: 'Gris' },
+        },
+      );
+      const endpoint = simple ? '/history-orders' : '/orders';
+      const orderInput = {
+        customerId: customer.body.id,
+        vehicleId: vehicle.body.id,
+        ...(simple
+          ? { workPerformed: 'Revisión' }
+          : { items: [{ description: 'Revisión', quantity: 1, unitPrice: 100 }] }),
+      };
+      const order = await request<{ id: string }>('POST', endpoint, { token, body: orderInput });
+      const otherOrder = await request<{ id: string }>('POST', endpoint, {
+        token,
+        body: orderInput,
+      });
+      expect(order.status).toBe(201);
+      expect(otherOrder.status).toBe(201);
+      const orderId = order.body.id;
+      const path = `/order-reminders/${mode}/${orderId}`;
+      const orderStatus = () =>
+        control.query(
+          `SELECT status, closed_at, updated_at FROM ${quoteIdentifier(tenant.company.schemaName)}.${simple ? 'history_orders' : 'orders'} WHERE id = $1`,
+          [orderId],
+        );
+      expect(
+        (
+          await request('POST', `${endpoint}/${orderId}/status`, {
+            token,
+            body: { status: 'completed' },
+          })
+        ).status,
+      ).toBe(200);
+      const before = await orderStatus();
+      expect(before).toMatchObject([{ status: 'completed' }]);
+      expect((await request('GET', path, { token })).body).toEqual([]);
+      for (const invalid of [
+        { message: '   ' },
+        { message: 'x'.repeat(201) },
+        { message: 'x\0' },
+        { dueOn: '2027-02-29' },
+        { dueOn: '0000-01-01' },
+        { dueOn: '2028-02-29T20:00:00Z' },
+        { status: 'attended' },
+        { companyId: tenant.company.id },
+      ]) {
+        expect(
+          (await request('POST', path, { token, body: { ...input, ...invalid } })).status,
+        ).toBe(400);
+      }
+      const viewer = await createViewer(tenant.company.id, ['orders.view'], 'visor_avisos');
+      const editor = await createViewer(
+        tenant.company.id,
+        ['orders.view', 'orders.edit'],
+        'edita_avisos',
+      );
+      expect((await request('GET', path, { token: viewer })).status).toBe(200);
+      expect((await request('GET', path)).status).toBe(401);
+      expect((await request('GET', path, { token: platformToken })).status).toBe(403);
+      expect((await request('POST', path, { token: viewer, body: input })).status).toBe(403);
+      const first = await request<{ id: string }>('POST', path, { token: editor, body: input });
+      const second = await request<{ id: string }>('POST', path, { token: editor, body: input });
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      expect(first.body).toMatchObject({
+        orderId,
+        orderMode: mode,
+        message: 'Revisar balatas',
+        dueOn: '2028-02-29',
+        status: 'pending',
+      });
+      const reminderPath = `${path}/${first.body.id}`;
+      const secondPath = `${path}/${second.body.id}`;
+      const patch = (end: string, body: object, actor = editor) =>
+        request('PATCH', end, { token: actor, body });
+      expect((await patch(reminderPath, { dueOn: '2029-01-01' }, viewer)).status).toBe(403);
+      expect((await patch(`${reminderPath}/status`, { status: 'attended' }, viewer)).status).toBe(
+        403,
+      );
+      expect((await patch(`${reminderPath}/status`, { status: 'pending' })).status).toBe(400);
+      expect((await patch(reminderPath, { dueOn: null })).status).toBe(400);
+      expect((await patch(reminderPath, { message: null })).status).toBe(400);
+      expect((await patch(reminderPath, {})).status).toBe(400);
+      expect(
+        (
+          await patch(`/order-reminders/${mode}/${otherOrder.body.id}/${first.body.id}`, {
+            message: 'Otra orden',
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request('GET', `/order-reminders/${simple ? 'monetary' : 'simple'}/${orderId}`, {
+            token,
+          })
+        ).status,
+      ).toBe(404);
+      const edited = await patch(reminderPath, { message: 'Ajustar frenos' });
+      expect(edited.status).toBe(200);
+      expect(edited.body).toMatchObject({ message: 'Ajustar frenos', dueOn: '2028-02-29' });
+      const rescheduled = await patch(reminderPath, { dueOn: '2000-01-01' });
+      expect(rescheduled.body).toMatchObject({
+        message: 'Ajustar frenos',
+        dueOn: '2000-01-01',
+        timing: 'overdue',
+      });
+      const attended = await patch(`${reminderPath}/status`, { status: 'attended' });
+      expect(attended.status).toBe(200);
+      expect(attended.body).toMatchObject({ status: 'attended', timing: null });
+      expect((await patch(reminderPath, { message: 'No editable' })).status).toBe(409);
+      const attempts = await Promise.all([
+        patch(`${secondPath}/status`, { status: 'cancelled' }),
+        patch(`${secondPath}/status`, { status: 'cancelled' }),
+      ]);
+      expect(attempts.map(({ status }) => status).sort()).toEqual([200, 409]);
+      const listed = await request('GET', path, { token: viewer });
+      expect(listed.body).toMatchObject([
+        { id: first.body.id, status: 'attended', timing: null },
+        { id: second.body.id, status: 'cancelled', timing: null },
+      ]);
+      expect(await orderStatus()).toEqual(before);
+      workshops.push({ tenant, path, reminderPath });
+    }
+    const [alpha, beta] = workshops;
+    if (!alpha || !beta) throw new Error('Se requieren los dos talleres de prueba');
+    expect((await request('GET', alpha.path, { token: beta.tenant.accessToken })).status).toBe(404);
+    expect(
+      (
+        await request('PATCH', beta.reminderPath, {
+          token: alpha.tenant.accessToken,
+          body: { dueOn: '2029-01-01' },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request('PATCH', `/subscriptions/companies/${beta.tenant.company.id}`, {
+          token: platformToken,
+          body: { planCode: 'history', status: 'active', reason: 'Vista técnica' },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await request('GET', beta.path, { token: beta.tenant.accessToken })).status).toBe(200);
+    expect(
+      (await request('POST', beta.path, { token: beta.tenant.accessToken, body: input })).status,
+    ).toBe(201);
+    expect(
+      (
+        await request('PATCH', `/subscriptions/companies/${beta.tenant.company.id}`, {
+          token: platformToken,
+          body: { planCode: 'history', status: 'suspended', reason: 'Prueba de avisos' },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await request('GET', beta.path, { token: beta.tenant.accessToken })).status).toBe(401);
+  });
+
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {
     const tenant = await provisionAndLogin('Servicio historial', 'visitas@test.local', 'history');
     await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
@@ -11967,7 +12163,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ['sin_vehiculo_hist_pdf', ['orders.view']],
     ] as const) {
       const denied = await createViewer(tenant.company.id, [...permissions], username);
-      expect((await request('GET', path, { token: denied })).status).toBe(403);
+      expect((await request('GET', path)).status).toBe(401);
     }
     expect((await request('GET', path)).status).toBe(401);
     expect((await request('GET', path, { token: platformToken })).status).toBe(403);

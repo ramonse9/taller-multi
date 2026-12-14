@@ -1,3 +1,8 @@
+export enum OrderReminderMode {
+  Monetary = 'monetary',
+  Simple = 'simple',
+}
+
 export enum OrderReminderStatus {
   Pending = 'pending',
   Attended = 'attended',
@@ -7,7 +12,7 @@ export enum OrderReminderStatus {
 export interface OrderReminder {
   id: string;
   orderId: string;
-  orderMode: 'monetary' | 'simple';
+  orderMode: OrderReminderMode;
   message: string;
   /** Calendar date in YYYY-MM-DD format. */
   dueOn: string;

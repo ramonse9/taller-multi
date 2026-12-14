@@ -39,6 +39,8 @@ import { CompanyLogoController } from './company-logo/company-logo.controller';
 import { CompanyLogoService } from './company-logo/company-logo.service';
 import { CloudinaryLogoService } from './company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from './company-logo/logo-cleanup.service';
+import { OrderRemindersController } from './order-reminders/order-reminders.controller';
+import { OrderRemindersService } from './order-reminders/order-reminders.service';
 
 @Global()
 @Module({
@@ -50,6 +52,7 @@ import { LogoCleanupService } from './company-logo/logo-cleanup.service';
     VehicleHistoryController,
     OrdersController,
     HistoryOrdersController,
+    OrderRemindersController,
     ServiceHistoryController,
     ConceptCatalogController,
     InventoryController,
@@ -71,6 +74,7 @@ import { LogoCleanupService } from './company-logo/logo-cleanup.service';
     VehiclesService,
     OrdersService,
     HistoryOrdersService,
+    OrderRemindersService,
     ServiceHistoryService,
     ConceptCatalogService,
     InventoryService,
