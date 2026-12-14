@@ -5,6 +5,8 @@ import { TenantNavigationService } from "../navigation/tenant-navigation.service
 import { ThemeService } from "../theme/theme.service";
 import { ContextNavigationComponent } from "../../shared/context-navigation/context-navigation.component";
 
+import { OrderReminderNotificationsComponent } from '../../features/orders/order-reminder-notifications.component';
+
 @Component({
   selector: "app-shell",
   imports: [
@@ -12,6 +14,7 @@ import { ContextNavigationComponent } from "../../shared/context-navigation/cont
     RouterLinkActive,
     RouterOutlet,
     ContextNavigationComponent,
+    OrderReminderNotificationsComponent,
   ],
   templateUrl: "./app-shell.component.html",
   styleUrl: "./app-shell.component.css",

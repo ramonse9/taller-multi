@@ -25,6 +25,8 @@ import {
 } from "./order.models";
 import { OrdersService } from "./orders.service";
 
+import { canViewOrderReminders } from './order-reminder-access';
+
 @Component({
   selector: "app-order-reminders-panel",
   imports: [OrderReminderFormComponent],
@@ -50,17 +52,7 @@ export class OrderRemindersPanelComponent implements OnChanges {
   readonly cancelTarget = signal<string | null>(null);
   readonly form = new OrderReminderForm();
   readonly formatDate = formatCalendarDate;
-  readonly canView = computed(() => {
-    const user = this.auth.user();
-    return (
-      !!user?.companyId &&
-      !user.mustChangePassword &&
-      user.role !== "platform_admin" &&
-      this.auth.hasPermission("orders.view") &&
-      (this.auth.hasFeature("history_orders") ||
-        this.auth.hasFeature("service_orders"))
-    );
-  });
+  readonly canView = computed(() => canViewOrderReminders(this.auth));
   readonly canManage = computed(
     () => this.canView() && this.auth.hasPermission("orders.edit"),
   );

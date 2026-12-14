@@ -187,6 +187,23 @@ export interface OrderReminder extends OrderReminderInput {
   updatedAt: string;
 }
 
+export interface OrderReminderNotification {
+  id: string;
+  message: string;
+  dueOn: string;
+  order: { id: string; mode: OrderReminderMode; folio: string; externalFolio: string | null };
+  customer: { id: string; displayName: string };
+  vehicle: { id: string; brandName: string; modelName: string; year: number; licensePlate: string | null };
+}
+
+export interface OrderReminderNotifications {
+  localDate: string;
+  dueCount: number;
+  today: OrderReminderNotification[];
+  overdue: OrderReminderNotification[];
+  upcoming: OrderReminderNotification[];
+}
+
 export interface CreateOrderInput extends OrderInput {
   reminder?: OrderReminderInput;
 }

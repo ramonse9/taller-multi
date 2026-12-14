@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
-import { map, Observable } from "rxjs";
+import { map, Observable, Subject, tap } from "rxjs";
 import { environment } from "../../../environments/environment";
 import {
   CreateOrderInput,
@@ -9,6 +9,7 @@ import {
   OrderReminder,
   OrderReminderInput,
   OrderReminderMode,
+  OrderReminderNotifications,
   OrderReminderResolution,
   OrderIntake,
   HistoryOrder,
@@ -26,6 +27,8 @@ export class OrdersService {
   private readonly url = `${environment.apiUrl}/orders`;
 
   private readonly remindersUrl = `${environment.apiUrl}/order-reminders`;
+  private readonly reminderChanges = new Subject<void>();
+  readonly remindersChanged = this.reminderChanges.asObservable();
   private readonly historyUrl = environment.apiUrl + "/history-orders";
 
   pdf(id: string, mode: "simple" | "monetary") {
@@ -53,13 +56,19 @@ export class OrdersService {
     intake: Partial<OrderIntake>,
     reminder?: OrderReminderInput,
   ) {
-    return this.http.post<HistoryOrder>(this.historyUrl, {
-      ...intake,
-      customerId,
-      vehicleId,
-      workPerformed: workPerformed.trim(),
-      ...(reminder ? { reminder } : {}),
-    });
+    return this.http
+      .post<HistoryOrder>(this.historyUrl, {
+        ...intake,
+        customerId,
+        vehicleId,
+        workPerformed: workPerformed.trim(),
+        ...(reminder ? { reminder } : {}),
+      })
+      .pipe(
+        tap(() => {
+          if (reminder) this.reminderChanges.next();
+        }),
+      );
   }
 
   updateHistoryOrder(
@@ -99,10 +108,16 @@ export class OrdersService {
     return this.http.get<PaginatedOrders>(this.url, { params });
   }
 
+  orderReminderNotifications(): Observable<OrderReminderNotifications> {
+    return this.http.get<OrderReminderNotifications>(
+      `${this.remindersUrl}/notifications`,
+    );
+  }
+
   workshopReminderDate(): Observable<string> {
-    return this.http
-      .get<{ localDate: string }>(`${this.remindersUrl}/notifications`)
-      .pipe(map(({ localDate }) => localDate));
+    return this.orderReminderNotifications().pipe(
+      map(({ localDate }) => localDate),
+    );
   }
 
   orderReminders(
@@ -119,10 +134,9 @@ export class OrdersService {
     orderId: string,
     input: OrderReminderInput,
   ): Observable<OrderReminder> {
-    return this.http.post<OrderReminder>(
-      this.orderRemindersUrl(mode, orderId),
-      input,
-    );
+    return this.http
+      .post<OrderReminder>(this.orderRemindersUrl(mode, orderId), input)
+      .pipe(tap(() => this.reminderChanges.next()));
   }
 
   updateOrderReminder(
@@ -131,10 +145,12 @@ export class OrdersService {
     id: string,
     input: OrderReminderInput,
   ): Observable<OrderReminder> {
-    return this.http.patch<OrderReminder>(
-      `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}`,
-      input,
-    );
+    return this.http
+      .patch<OrderReminder>(
+        `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}`,
+        input,
+      )
+      .pipe(tap(() => this.reminderChanges.next()));
   }
 
   resolveOrderReminder(
@@ -143,10 +159,12 @@ export class OrdersService {
     id: string,
     status: OrderReminderResolution,
   ): Observable<OrderReminder> {
-    return this.http.patch<OrderReminder>(
-      `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}/status`,
-      { status },
-    );
+    return this.http
+      .patch<OrderReminder>(
+        `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}/status`,
+        { status },
+      )
+      .pipe(tap(() => this.reminderChanges.next()));
   }
 
   private orderRemindersUrl(mode: OrderReminderMode, orderId: string): string {
@@ -158,7 +176,11 @@ export class OrdersService {
   }
 
   create(input: CreateOrderInput): Observable<Order> {
-    return this.http.post<Order>(this.url, input);
+    return this.http.post<Order>(this.url, input).pipe(
+      tap(() => {
+        if (input.reminder) this.reminderChanges.next();
+      }),
+    );
   }
 
   update(id: string, input: OrderInput): Observable<Order> {

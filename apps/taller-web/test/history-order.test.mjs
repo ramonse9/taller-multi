@@ -6,6 +6,7 @@ import ts from "typescript";
 import "@angular/compiler";
 import {
   createEnvironmentInjector,
+  DOCUMENT,
   inject,
   runInInjectionContext,
   signal,
@@ -82,9 +83,11 @@ function fixture(
   vehiclesService = { list: () => of([]) },
 ) {
   const navigation = [];
+  const document = { visibilityState: "visible" };
   const injector = createEnvironmentInjector(
     [
       ...provideHttpClientTesting(),
+      { provide: DOCUMENT, useValue: document },
       {
         provide: HttpClient,
         useFactory: () => new HttpClient(inject(HttpBackend)),
@@ -141,6 +144,8 @@ function fixture(
   }
   return {
     http,
+    document,
+    orders: injector.get(OrdersService),
     auth: injector.get(AuthService),
     navigation,
     request,
@@ -408,6 +413,172 @@ test("al cambiar de orden o de permisos se descartan respuestas y datos anterior
   assert.equal(next.cancelled, true);
   assert.equal(f.panel.canView(), false);
   assert.deepEqual(f.panel.reminders(), []);
+  f.http.expectNone(() => true);
+});
+
+async function reminderBellFixture(t, permissions = ["orders.view"]) {
+  const { OrderReminderNotificationsComponent } =
+    await import("../src/app/features/orders/order-reminder-notifications.component.ts");
+  const f = fixture(t, permissions);
+  const user = signal({
+    id: "u",
+    role: "user",
+    companyId: "local-a",
+    mustChangePassword: false,
+    permissions,
+    subscription: { planCode: "history" },
+  });
+  f.auth.user = user;
+  f.auth.hasPermission = (permission) =>
+    user().permissions.includes(permission);
+  f.auth.hasFeature = (feature) =>
+    feature ===
+    (user().subscription.planCode === "history"
+      ? "history_orders"
+      : "service_orders");
+  const bell = f.component(OrderReminderNotificationsComponent);
+  bell.ngOnInit();
+  const feed = () => f.request("GET", "order-reminders/notifications");
+  return { ...f, bell, user, feed };
+}
+
+const emptyReminderFeed = {
+  localDate: "2028-02-29",
+  dueCount: 0,
+  today: [],
+  overdue: [],
+  upcoming: [],
+};
+
+function notification(id, mode, dueOn) {
+  return {
+    id,
+    dueOn,
+    message: "Revisar frenos",
+    order: { id: `order-${id}`, mode, folio: "2", externalFolio: null },
+    customer: { id: "c", displayName: "Cliente prueba" },
+    vehicle: {
+      id: "v",
+      brandName: "Marca",
+      modelName: "Modelo",
+      year: 2020,
+      licensePlate: null,
+    },
+  };
+}
+
+test("la campana usa el contador del servidor y abre el detalle correcto sin resolver el aviso", async (t) => {
+  const f = await reminderBellFixture(t);
+  const today = notification("today", "simple", "2028-02-29");
+  const overdue = notification("overdue", "monetary", "2028-02-28");
+  const upcoming = notification("upcoming", "monetary", "2028-03-01");
+  const feed = {
+    ...emptyReminderFeed,
+    dueCount: 2,
+    today: [today],
+    overdue: [overdue],
+    upcoming: [upcoming],
+  };
+  f.feed().flush(feed);
+  assert.equal(f.bell.dueCount(), 2);
+  assert.deepEqual(
+    f.bell.groups().map(({ label }) => label),
+    ["Vencidos", "Hoy", "Próximos"],
+  );
+  assert.deepEqual(f.bell.orderLink(today.order), ["/history", "order-today"]);
+  assert.deepEqual(f.bell.orderLink(overdue.order), [
+    "/history/service",
+    "order-overdue",
+  ]);
+  f.user.update((user) => ({
+    ...user,
+    subscription: { planCode: "essential" },
+  }));
+  assert.deepEqual(f.bell.orderLink(overdue.order), [
+    "/orders",
+    "order-overdue",
+  ]);
+  f.auth.contextUpdated.next();
+  f.feed().flush(feed);
+  const dialog = {
+    open: false,
+    showModal() {
+      this.open = true;
+    },
+    close() {
+      this.open = false;
+    },
+  };
+  f.bell.dialog = { nativeElement: dialog };
+  f.bell.open();
+  assert.equal(dialog.open, true);
+  f.feed().flush(feed);
+  f.bell.close();
+  assert.equal(dialog.open, false);
+  assert.equal(f.bell.dueCount(), 2);
+  f.http.expectNone((r) => r.method !== "GET");
+});
+
+test("la campana actualiza al regresar o guardar cambios confirmados, incluso desde el alta de una orden", async (t) => {
+  const f = await reminderBellFixture(t);
+  f.feed().flush(emptyReminderFeed);
+  f.document.visibilityState = "hidden";
+  f.bell.refreshOnReturn();
+  f.http.expectNone(() => true);
+  f.document.visibilityState = "visible";
+  f.bell.refreshOnReturn();
+  const onReturn = f.feed();
+  f.bell.refreshOnReturn();
+  f.http.expectNone(() => true);
+  const item = notification("1", "simple", "2028-02-29");
+  onReturn.flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  assert.equal(f.bell.dueCount(), 1);
+  f.orders
+    .resolveOrderReminder("simple", item.order.id, item.id, "attended")
+    .subscribe();
+  f.request("PATCH", "order-reminders/simple/order-1/1/status", {
+    status: "attended",
+  }).flush({ id: item.id });
+  f.feed().flush(emptyReminderFeed);
+  assert.equal(f.bell.dueCount(), 0);
+  const reminder = { message: item.message, dueOn: item.dueOn };
+  f.orders.createHistoryOrder("c", "v", "Revisión", {}, reminder).subscribe();
+  f.request("POST", "history-orders", {
+    customerId: "c",
+    vehicleId: "v",
+    workPerformed: "Revisión",
+    reminder,
+  }).flush({ id: item.order.id });
+  f.feed().flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  assert.equal(f.bell.dueCount(), 1);
+  f.orders
+    .updateOrderReminder("simple", item.order.id, item.id, reminder)
+    .subscribe({ error: () => {} });
+  f.request("PATCH", "order-reminders/simple/order-1/1", reminder).flush(null, {
+    status: 409,
+    statusText: "Conflict",
+  });
+  f.http.expectNone(() => true);
+});
+
+test("la campana descarta peticiones y avisos al perder acceso o cambiar de taller", async (t) => {
+  const denied = await reminderBellFixture(t, []);
+  assert.equal(denied.bell.canView(), false);
+  denied.http.expectNone(() => true);
+  const f = await reminderBellFixture(t);
+  const item = notification("1", "simple", "2028-02-29");
+  f.feed().flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  f.bell.refresh();
+  const pending = f.feed();
+  f.user.update((user) => ({ ...user, companyId: "local-b" }));
+  assert.equal(f.bell.dueCount(), 0);
+  f.auth.contextUpdated.next();
+  assert.equal(pending.cancelled, true);
+  f.feed().flush(emptyReminderFeed);
+  f.user.update((user) => ({ ...user, permissions: [] }));
+  f.auth.contextUpdated.next();
+  assert.equal(f.bell.canView(), false);
+  assert.equal(f.bell.feed(), null);
   f.http.expectNone(() => true);
 });
 

@@ -1,13 +1,16 @@
 <div class="app-shell">
   <aside class="sidebar">
-    <a
-      class="logo"
-      [routerLink]="auth.homeUrl()"
-      [attr.aria-label]="companyName()"
-    >
-      <span>{{ companyInitials() }}</span
-      ><strong>{{ companyName() }}</strong>
-    </a>
+    <div class="sidebar-top">
+      <a
+        class="logo"
+        [routerLink]="auth.homeUrl()"
+        [attr.aria-label]="companyName()"
+      >
+        <span>{{ companyInitials() }}</span
+        ><strong>{{ companyName() }}</strong>
+      </a>
+      <app-order-reminder-notifications />
+    </div>
 
     <nav aria-label="Navegación principal">
       @switch (auth.user()?.role) {
