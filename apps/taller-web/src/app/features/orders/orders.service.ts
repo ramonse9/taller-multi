@@ -1,5 +1,5 @@
 import { HttpClient, HttpParams } from "@angular/common/http";
-import { inject, Injectable } from "@angular/core";
+import { inject, Injectable, signal } from "@angular/core";
 import { map, Observable, Subject, tap } from "rxjs";
 import { environment } from "../../../environments/environment";
 import {
@@ -29,6 +29,10 @@ export class OrdersService {
   private readonly remindersUrl = `${environment.apiUrl}/order-reminders`;
   private readonly reminderChanges = new Subject<void>();
   readonly remindersChanged = this.reminderChanges.asObservable();
+  private readonly reminderDay = signal<{
+    companyId: string;
+    date: string;
+  } | null>(null);
   private readonly historyUrl = environment.apiUrl + "/history-orders";
 
   pdf(id: string, mode: "simple" | "monetary") {
@@ -112,6 +116,15 @@ export class OrdersService {
     return this.http.get<OrderReminderNotifications>(
       `${this.remindersUrl}/notifications`,
     );
+  }
+
+  setReminderDay(companyId: string, date: string): void {
+    this.reminderDay.set({ companyId, date });
+  }
+
+  reminderDayFor(companyId: string | null | undefined): string | undefined {
+    const day = this.reminderDay();
+    return day?.companyId === companyId ? day?.date : undefined;
   }
 
   workshopReminderDate(): Observable<string> {

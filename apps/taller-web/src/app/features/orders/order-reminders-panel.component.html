@@ -92,12 +92,13 @@
               <span
                 class="order-status"
                 [class.order-status-in-progress]="
-                  reminder.status === 'pending' && reminder.timing !== 'overdue'
+                  reminder.status === 'pending' &&
+                  timingFor(reminder) !== 'overdue'
                 "
                 [class.order-status-completed]="reminder.status === 'attended'"
                 [class.order-status-cancelled]="
                   reminder.status === 'cancelled' ||
-                  reminder.timing === 'overdue'
+                  timingFor(reminder) === 'overdue'
                 "
               >
                 {{ statusLabel(reminder) }}

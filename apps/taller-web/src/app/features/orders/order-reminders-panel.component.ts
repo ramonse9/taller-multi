@@ -25,7 +25,7 @@ import {
 } from "./order.models";
 import { OrdersService } from "./orders.service";
 
-import { canViewOrderReminders } from './order-reminder-access';
+import { canViewOrderReminders } from "./order-reminder-access";
 
 @Component({
   selector: "app-order-reminders-panel",
@@ -153,9 +153,18 @@ export class OrderRemindersPanelComponent implements OnChanges {
   statusLabel(reminder: OrderReminder): string {
     if (reminder.status === "attended") return "Atendido";
     if (reminder.status === "cancelled") return "Cancelado";
-    if (reminder.timing === "today") return "Pendiente · Hoy";
-    if (reminder.timing === "overdue") return "Vencido";
+    const timing = this.timingFor(reminder);
+    if (timing === "today") return "Pendiente · Hoy";
+    if (timing === "overdue") return "Vencido";
     return "Pendiente";
+  }
+
+  timingFor(reminder: OrderReminder): OrderReminder["timing"] {
+    if (reminder.status !== "pending") return null;
+    const today = this.orders.reminderDayFor(this.auth.user()?.companyId);
+    if (!today) return reminder.timing;
+    if (reminder.dueOn === today) return "today";
+    return reminder.dueOn < today ? "overdue" : "upcoming";
   }
 
   private apply(request: Observable<OrderReminder>, message: string): void {

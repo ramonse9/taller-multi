@@ -108,6 +108,7 @@ export class OrderReminderNotificationsComponent implements OnInit {
     if (!this.canView()) return;
     this.request?.unsubscribe();
     const context = this.contextKey();
+    const companyId = this.auth.user()?.companyId;
     this.error.set(false);
     this.loading.set(true);
     this.request = this.orders
@@ -117,7 +118,11 @@ export class OrderReminderNotificationsComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: (feed) => this.result.set({ context, feed }),
+        next: (feed) => {
+          if (context !== this.contextKey()) return;
+          this.result.set({ context, feed });
+          if (companyId) this.orders.setReminderDay(companyId, feed.localDate);
+        },
         error: (error: unknown) => {
           if (
             error instanceof HttpErrorResponse &&

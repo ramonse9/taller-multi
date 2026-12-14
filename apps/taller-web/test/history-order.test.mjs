@@ -450,6 +450,26 @@ const emptyReminderFeed = {
   upcoming: [],
 };
 
+test("la fecha nueva de la campana actualiza el detalle que sigue abierto", async (t) => {
+  const { OrderReminderNotificationsComponent } = await import(
+    "../src/app/features/orders/order-reminder-notifications.component.ts"
+  );
+  const f = await reminderPanelFixture(t, ["orders.view"]);
+  f.request("GET", f.path).flush([pendingReminder]);
+  const bell = f.component(OrderReminderNotificationsComponent);
+  bell.ngOnInit();
+  f.request("GET", "order-reminders/notifications").flush(emptyReminderFeed);
+  assert.equal(f.panel.statusLabel(pendingReminder), "Pendiente · Hoy");
+  bell.refreshOnReturn();
+  f.request("GET", "order-reminders/notifications").flush({
+    ...emptyReminderFeed,
+    localDate: "2028-03-01",
+  });
+  assert.equal(f.panel.statusLabel(pendingReminder), "Vencido");
+  assert.equal(f.orders.reminderDayFor("otro-taller"), undefined);
+  f.http.expectNone((r) => r.method !== "GET");
+});
+
 function notification(id, mode, dueOn) {
   return {
     id,
