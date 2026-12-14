@@ -53,6 +53,7 @@
           class="field-control mt-1"
           [formControl]="form().controls.dueOn"
           (input)="clearPresetRequest()"
+          (change)="onManualDateChange()"
           [attr.aria-invalid]="
             form().controls.dueOn.touched && form().controls.dueOn.invalid
               ? true
@@ -73,7 +74,8 @@
           @for (preset of presets; track preset.value) {
             <button
               type="button"
-              class="secondary-tw"
+              class="secondary-tw aria-pressed:border-[#e86a33] aria-pressed:bg-[#fff4eb] aria-pressed:font-semibold dark:aria-pressed:border-[#e86a33] dark:aria-pressed:bg-[#35271f]"
+              [attr.aria-pressed]="selectedPreset() === preset.value"
               (click)="selectPreset(preset.value)"
             >
               {{ preset.label }}

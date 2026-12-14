@@ -1,12 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   input,
   signal,
 } from "@angular/core";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import {
   FormControl,
   FormGroup,
@@ -14,8 +15,13 @@ import {
   ValidatorFn,
 } from "@angular/forms";
 import { finalize, Subscription } from "rxjs";
+import { AuthService } from "../../core/auth/auth.service";
 import { OrderReminderInput } from "./order.models";
-import { reminderPresetDate, validReminderDate } from "./order-reminder-date";
+import {
+  ReminderPreset,
+  reminderPresetDate,
+  validReminderDate,
+} from "./order-reminder-date";
 import { OrdersService } from "./orders.service";
 
 const MESSAGE_LIMIT = 200;
@@ -34,6 +40,10 @@ export class OrderReminderForm extends FormGroup<{
 }> {
   readonly active = signal(false);
   readonly loadingDate = signal(false);
+  readonly dueOnValue = toSignal(this.controls.dueOn.valueChanges, {
+    initialValue: "",
+    manualCleanup: true,
+  });
 
   constructor() {
     super({
@@ -68,6 +78,7 @@ export class OrderReminderForm extends FormGroup<{
 })
 export class OrderReminderFormComponent {
   private readonly orders = inject(OrdersService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
   private dateRequest?: Subscription;
   readonly form = input.required<OrderReminderForm>();
@@ -82,16 +93,39 @@ export class OrderReminderFormComponent {
     { label: "En 3 meses", value: "threeMonths" },
     { label: "En 6 meses", value: "sixMonths" },
   ] as const;
+  readonly selectedPreset = computed(() => {
+    const date = this.form().dueOnValue();
+    const today = this.orders.reminderDayFor(this.auth.user()?.companyId);
+    if (!date || !today) return undefined;
+    return this.presets.find(
+      ({ value }) => reminderPresetDate(today, value) === date,
+    )?.value;
+  });
 
   toggle(active: boolean): void {
     this.clearPresetRequest();
     this.form().active.set(active);
   }
 
-  selectPreset(preset: (typeof this.presets)[number]["value"]): void {
+  selectPreset(preset: ReminderPreset): void {
+    this.loadWorkshopDate(preset);
+  }
+
+  onManualDateChange(): void {
+    if (this.form().controls.dueOn.valid) this.loadWorkshopDate();
+  }
+
+  clearPresetRequest(): void {
+    this.dateRequest?.unsubscribe();
+    this.dateError.set("");
+  }
+
+  private loadWorkshopDate(preset?: ReminderPreset): void {
     this.clearPresetRequest();
+    const companyId = this.auth.user()?.companyId;
+    if (!companyId) return;
     const form = this.form();
-    form.loadingDate.set(true);
+    form.loadingDate.set(preset !== undefined);
     this.dateRequest = this.orders
       .workshopReminderDate()
       .pipe(
@@ -100,6 +134,11 @@ export class OrderReminderFormComponent {
       )
       .subscribe({
         next: (localDate) => {
+          if (companyId !== this.auth.user()?.companyId) return;
+          if (validReminderDate(localDate)) {
+            this.orders.setReminderDay(companyId, localDate);
+          }
+          if (!preset) return;
           const date = reminderPresetDate(localDate, preset);
           if (date) {
             form.controls.dueOn.setValue(date);
@@ -107,13 +146,10 @@ export class OrderReminderFormComponent {
             this.showDateError();
           }
         },
-        error: () => this.showDateError(),
+        error: () => {
+          if (preset) this.showDateError();
+        },
       });
-  }
-
-  clearPresetRequest(): void {
-    this.dateRequest?.unsubscribe();
-    this.dateError.set("");
   }
 
   private showDateError(): void {

@@ -96,7 +96,7 @@ function fixture(
       {
         provide: AuthService,
         useValue: {
-          user: () => ({ subscription: { planCode: feature === "history_orders" ? "history" : "essential", historyTrackOperationalStatus: true, historyTrackPayment: true } }),
+          user: () => ({ companyId: "taller-a", subscription: { planCode: feature === "history_orders" ? "history" : "essential", historyTrackOperationalStatus: true, historyTrackPayment: true } }),
           contextUpdated: new Subject(),
           hasFeature: (f) => f === feature,
           hasPermission: (p) => permissions.includes(p),
@@ -223,6 +223,7 @@ test("los atajos usan el día del taller y una edición manual cancela la respue
     localDate: "2028-01-31",
   });
   assert.equal(form.controls.dueOn.value, "2028-02-29");
+  assert.equal(component.selectedPreset(), "oneMonth");
   component.selectPreset("twoWeeks");
   const previous = f.request("GET", "order-reminders/notifications");
   component.selectPreset("twoMonths");
@@ -232,6 +233,7 @@ test("los atajos usan el día del taller y una edición manual cancela la respue
   component.clearPresetRequest();
   assert.equal(pending.cancelled, true);
   assert.equal(form.controls.dueOn.value, "2028-04-03");
+  assert.equal(component.selectedPreset(), undefined);
   component.selectPreset("twoWeeks");
   f.request("GET", "order-reminders/notifications").flush(null, {
     status: 503,
@@ -240,6 +242,38 @@ test("los atajos usan el día del taller y una edición manual cancela la respue
   assert.match(component.dateError(), /manualmente/);
   assert.equal(form.controls.dueOn.value, "2028-04-03");
   assert.equal(form.loadingDate(), false);
+});
+
+test("la fecha manual resalta el atajo equivalente y deselecciona al cambiarla o borrarla", async (t) => {
+  const { OrderReminderForm, OrderReminderFormComponent } =
+    await import("../src/app/features/orders/order-reminder-form.component.ts");
+  const f = fixture(t, ["orders.view", "orders.edit"]);
+  const component = f.component(OrderReminderFormComponent);
+  const form = new OrderReminderForm();
+  component.form = () => form;
+  component.toggle(true);
+
+  form.controls.dueOn.setValue("2028-04-30");
+  component.onManualDateChange();
+  f.request("GET", "order-reminders/notifications").flush({
+    localDate: "2028-01-31",
+  });
+  assert.equal(component.selectedPreset(), "threeMonths");
+
+  form.controls.dueOn.setValue("2028-07-31");
+  component.onManualDateChange();
+  const request = f.request("GET", "order-reminders/notifications");
+  assert.equal(component.selectedPreset(), "sixMonths");
+  request.flush({ localDate: "2028-02-01" });
+  assert.equal(component.selectedPreset(), undefined);
+  assert.equal(form.controls.dueOn.value, "2028-07-31");
+
+  form.controls.dueOn.setValue("2028-02-15");
+  assert.equal(component.selectedPreset(), "twoWeeks");
+  form.controls.dueOn.setValue("");
+  component.onManualDateChange();
+  f.http.expectNone(() => true);
+  assert.equal(component.selectedPreset(), undefined);
 });
 
 test("ambas altas incluyen el recordatorio solo si está activado y es válido", (t) => {
