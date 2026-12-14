@@ -204,6 +204,8 @@ test("los atajos suman semanas o meses naturales sin cambiar de día por la zona
   assert.equal(reminderPresetDate("2026-12-31", "twoMonths"), "2027-02-28");
   assert.equal(reminderPresetDate("2026-08-31", "oneMonth"), "2026-09-30");
   assert.equal(reminderPresetDate("2026-01-31", "twoMonths"), "2026-03-31");
+  assert.equal(reminderPresetDate("2026-01-31", "threeMonths"), "2026-04-30");
+  assert.equal(reminderPresetDate("2027-08-31", "sixMonths"), "2028-02-29");
   assert.equal(reminderPresetDate("2026-02-30", "twoWeeks"), null);
   assert.equal(validReminderDate("2026-01-01T00:00:00Z"), false);
 });

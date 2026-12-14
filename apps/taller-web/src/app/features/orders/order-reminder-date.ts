@@ -1,4 +1,11 @@
-export type ReminderPreset = "twoWeeks" | "oneMonth" | "twoMonths";
+const MONTHS_BY_PRESET = {
+  oneMonth: 1,
+  twoMonths: 2,
+  threeMonths: 3,
+  sixMonths: 6,
+} as const;
+
+export type ReminderPreset = "twoWeeks" | keyof typeof MONTHS_BY_PRESET;
 
 const CALENDAR_DATE = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 
@@ -21,7 +28,7 @@ export function reminderPresetDate(
     date.setUTCDate(date.getUTCDate() + 14);
   } else {
     const day = date.getUTCDate();
-    const months = preset === "oneMonth" ? 1 : 2;
+    const months = MONTHS_BY_PRESET[preset];
     date.setUTCDate(1);
     date.setUTCMonth(date.getUTCMonth() + months);
     const lastOfMonth = new Date(date);

@@ -79,6 +79,8 @@ export class OrderReminderFormComponent {
     { label: "En 2 semanas", value: "twoWeeks" },
     { label: "En 1 mes", value: "oneMonth" },
     { label: "En 2 meses", value: "twoMonths" },
+    { label: "En 3 meses", value: "threeMonths" },
+    { label: "En 6 meses", value: "sixMonths" },
   ] as const;
 
   toggle(active: boolean): void {
