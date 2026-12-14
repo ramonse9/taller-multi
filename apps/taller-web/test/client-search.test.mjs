@@ -95,7 +95,7 @@ for (const term of [
   test(`preserves search and HTTP encoding: ${term}`, (t) => {
     const { page, http } = fixture(t);
     page.search.setValue(term);
-    page.load();
+    page.find();
     const req = http.expectOne((r) => r.params.get("search") === term);
     assert.equal(
       new URL(req.request.urlWithParams).searchParams.get("search"),
@@ -109,45 +109,28 @@ for (const term of [
 test("enforces 100 characters without imposing a phone mask", (t) => {
   const { page, http } = fixture(t);
   page.search.setValue("a".repeat(100));
-  page.load();
+  page.find();
   http.expectOne((r) => r.params.get("search").length === 100).flush(result());
   page.search.setValue("a".repeat(101));
-  page.load();
+  page.find();
   http.expectNone(() => true);
   assert.equal(page.search.invalid, true);
-  assert.match(page.error(), /100/);
+  assert.match(page.searchError(), /100/);
   assert.equal(page.loading(), false);
 });
-test("debounces input, cancels immediately and resets pagination", async (t) => {
-  const { page, http } = fixture(t);
-  page.ngOnInit();
-  const old = http.expectOne(() => true);
-  page.data.set(result(3));
-  page.search.setValue("667");
-  assert.equal(old.cancelled, true);
-  page.search.setValue("+52 (667) 123-45-67");
-  http.expectNone(() => true);
-  await wait();
-  const latest = http.expectOne(() => true);
-  assert.equal(latest.request.params.get("page"), "1");
-  assert.equal(latest.request.params.get("search"), "+52 (667) 123-45-67");
-  latest.flush(result(1, [{ id: "latest", phone: "+52 6671234567" }]));
-  assert.equal(page.data().items[0].id, "latest");
-  assert.equal(page.loading(), false);
-});
-test("returning to previous search during debounce still loads it", async (t) => {
-  const { page, http } = fixture(t);
-  page.ngOnInit();
-  http.expectOne(() => true).flush(result());
-  page.search.setValue("4567");
-  await wait();
-  const old = http.expectOne(() => true);
-  page.search.setValue("other");
-  page.search.setValue("4567");
-  assert.equal(old.cancelled, true);
-  await wait();
-  http.expectOne((r) => r.params.get("search") === "4567").flush(result());
-  assert.equal(page.loading(), false);
+test("typing and clearing wait for Buscar; applied requests alone are cancelled", async t => {
+  const {page,http}=fixture(t);page.ngOnInit();const initial=http.expectOne(()=>true);
+  page.search.setValue('710432');await wait();http.expectNone(()=>true);
+  assert.equal(initial.cancelled,false);initial.flush(result(3));
+  page.find();const pending=http.expectOne(r=>r.params.get('search')==='710432');
+  assert.equal(pending.request.params.get('page'),'1');
+  page.search.setValue('3281');await wait();assert.equal(pending.cancelled,false);http.expectNone(()=>true);
+  page.find();assert.equal(pending.cancelled,true);
+  http.expectOne(r=>r.params.get('search')==='3281').flush(result());
+  page.search.setValue('');page.load(2);
+  http.expectOne(r=>r.params.get('search')==='3281' && r.params.get('page')==='2').flush(result(2));
+  page.filterBy(false);http.expectOne(r=>r.params.get('search')==='3281' && r.params.get('isActive')==='false').flush(result());
+  page.find();http.expectOne(r=>r.params.get('search')==='').flush(result());
 });
 test("filters and pagination cancel older requests and preserve loading and error states", (t) => {
   const { page, http } = fixture(t);
@@ -169,7 +152,7 @@ test("filters and pagination cancel older requests and preserve loading and erro
   http.expectOne(() => true).flush(result());
   assert.deepEqual(page.data().items, []);
 });
-test("destroying the page cancels both requests and pending debounce", async (t) => {
+test("destroying the page cancels applied requests", async (t) => {
   const { page, http, injector } = fixture(t);
   page.ngOnInit();
   const pending = http.expectOne(() => true);
@@ -178,4 +161,17 @@ test("destroying the page cancels both requests and pending debounce", async (t)
   assert.equal(pending.cancelled, true);
   await wait();
   http.expectNone(() => true);
+});
+
+test("Buscar valida uno o dos caracteres sin espacios exteriores y no cambia resultados", t => {
+  const {page,http}=fixture(t);page.ngOnInit();http.expectOne(()=>true).flush(result(2,[{id:'previous'}]));
+  for(const value of ['a',' ab ','  x  ']) {
+    page.search.setValue(value);page.find();http.expectNone(()=>true);
+    assert.equal(page.searchError(),'Escribe al menos 3 caracteres para buscar');
+    assert.equal(page.data().items[0].id,'previous');
+  }
+  for(const value of [' abc ','   ']) {
+    page.search.setValue(value);page.find();assert.equal(page.searchError(),'');
+    http.expectOne(r=>r.params.get('search')===value.trim()).flush(result());
+  }
 });

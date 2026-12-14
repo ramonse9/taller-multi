@@ -1,3 +1,4 @@
+import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "./order-list-customer.component";
 import {
@@ -7,12 +8,11 @@ import {
   OnInit,
   inject,
   signal,
-  computed,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { debounceTime, distinctUntilChanged, finalize, tap, Subscription } from "rxjs";
+import { distinctUntilChanged, finalize, Subscription } from "rxjs";
 import { formatShortDate } from "../../core/dates/date-format";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { ThemeService } from "../../core/theme/theme.service";
@@ -25,7 +25,6 @@ import {
   OrderStatus,
   PaginatedOrders,
 } from "./order.models";
-import { invalidOrderSearch, ORDER_SEARCH_HINT } from "./order-search";
 import { OrdersService } from "./orders.service";
 import { OrderListVehicleComponent } from "./order-list-vehicle.component";
 import { HistoryPage } from "../history/history.page";
@@ -55,13 +54,12 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OrdersPage implements OnInit {
+  readonly searchError = signal("");
   private readonly orders = inject(OrdersService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private activeRequest?: Subscription;
-  readonly searchHint = ORDER_SEARCH_HINT;
-  readonly searchDraft = signal(this.route.snapshot.queryParamMap.get("search") ?? "");
-  readonly invalidSearch = computed(() => invalidOrderSearch(this.searchDraft()));
+  private readonly initialSearch = this.route.snapshot.queryParamMap.get("search") ?? "";
   private readonly destroyRef = inject(DestroyRef);
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
@@ -72,7 +70,8 @@ export class OrdersPage implements OnInit {
   readonly customerId =
     this.route.snapshot.queryParamMap.get("customerId") ?? "";
   readonly vehicleId = this.route.snapshot.queryParamMap.get("vehicleId") ?? "";
-  readonly search = new FormControl(this.searchDraft(), { nonNullable: true });
+  readonly appliedSearch = signal(this.initialSearch.trim());
+  readonly search = new FormControl(this.initialSearch, { nonNullable: true });
   readonly status = new FormControl<OrderStatus | "">(
     orderStatusFromQuery(this.route.snapshot.queryParamMap.get("status")),
     {
@@ -102,13 +101,6 @@ export class OrdersPage implements OnInit {
 
   ngOnInit(): void {
     if (this.serviceHistory) return;
-    this.search.valueChanges
-      .pipe(
-        tap((value) => { this.searchDraft.set(value); this.activeRequest?.unsubscribe(); this.loading.set(false); this.error.set(""); }),
-        debounceTime(300),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(() => this.load(1));
     this.status.valueChanges
       .pipe(distinctUntilChanged(), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.load(1));
@@ -122,20 +114,28 @@ export class OrdersPage implements OnInit {
     this.load(Number.isSafeInteger(page) && page > 0 ? page : 1);
   }
 
+  find(): void {
+    this.searchError.set(searchValidationMessage(this.search.value));
+    if (this.searchError()) return;
+    this.appliedSearch.set(this.search.value.trim());
+    this.load(1);
+  }
+
   load(page = this.data().page): void {
     this.activeRequest?.unsubscribe();
     this.error.set("");
-    if (invalidOrderSearch(this.search.value)) { this.loading.set(false); return; }
+    const validation = searchValidationMessage(this.appliedSearch());
+    if (validation) { this.searchError.set(validation); this.loading.set(false); return; }
     this.loading.set(true);
     void this.router.navigate([], { relativeTo: this.route, queryParamsHandling: "merge", replaceUrl: true,
-      queryParams: { search: this.search.value.trim() || null, page: page === 1 ? null : page,
+      queryParams: { search: this.appliedSearch() || null, page: page === 1 ? null : page,
         status: this.status.value || null, isPaid: this.isPaid.value === "" ? null : String(this.isPaid.value),
         pendingInvoicing: this.pendingInvoicing.value || null } });
     this.activeRequest = this.orders
       .list({
         page,
         limit: 20,
-        search: this.search.value.trim(),
+        search: this.appliedSearch(),
         status: this.status.value,
         customerId: this.customerId || undefined,
         vehicleId: this.vehicleId || undefined,

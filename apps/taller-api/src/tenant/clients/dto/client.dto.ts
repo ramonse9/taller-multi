@@ -177,6 +177,8 @@ export class ClientQueryDto {
   @IsOptional()
   @IsString()
   @Length(0, 100)
+  @Matches(/^$|^[\s\S]{3,}$/u, { message: 'Escribe al menos 3 caracteres para buscar' })
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
   search = '';
 
   @ApiPropertyOptional({ default: true })

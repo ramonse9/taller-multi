@@ -250,13 +250,12 @@ El frontend usa el parámetro general `search`, no un parámetro `numeroSerie`:
 Ejemplo: `/api/service-history?search=MN109&page=1&limit=20`.
 Se quitan espacios exteriores y se busca una secuencia literal en cualquier
 posición, sin distinguir mayúsculas. La coincidencia por serie participa solo
-si el término tiene de 3 a 17 caracteres. No se exige la longitud de captura
+si el término tiene de 1 a 17 caracteres. No se exige la longitud de captura
 (10 o 17). Una serie de 10 solo coincide con fragmentos realmente almacenados.
 `%`, `_` y `\` no actúan como comodines. El máximo general de `search` sigue
 siendo 100. Ausente, vacío o compuesto solo por espacios consulta sin filtro de texto.
-Después de quitar espacios exteriores, un término de 1 o 2 caracteres devuelve
-HTTP 400 con el mensaje «Escribe al menos 3 caracteres para buscar». El mínimo
-de 3 aplica a todos los campos del buscador, incluido cliente, placa y folio.
+Al pulsar Buscar, los términos de uno o dos caracteres (sin espacios exteriores)
+se rechazan con «Escribe al menos 3 caracteres para buscar». El texto vacío permite consultar sin filtro.
 Los términos de más de 17 caracteres pueden coincidir con otros campos, pero
 no con la serie. Los filtros por ID, estatus, pago y paginación siguen funcionando
 con `search` vacío.

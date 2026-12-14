@@ -1,3 +1,4 @@
+import { phoneSearchDigits } from '../../common/search/phone-search';
 import {
   BadRequestException,
   ConflictException,
@@ -125,7 +126,7 @@ export class ClientsService {
     return this.tenant.run(user, async (runner, schema) => {
       const table = `${quoteIdentifier(schema)}.customers`;
       const search = query.search.trim();
-      const phoneDigits = this.phoneSearchDigits(search);
+      const phoneDigits = phoneSearchDigits(search);
       const where = search
         ? `customer.is_active = $1 AND (
             customer.display_name ILIKE $2 ESCAPE '\\' OR
@@ -561,14 +562,6 @@ export class ClientsService {
         'El Uso de CFDI no es compatible con el régimen fiscal seleccionado',
       );
     }
-  }
-
-  private phoneSearchDigits(value: string): string | null {
-    // Only phone-shaped input enables normalization; general text keeps its literal search.
-    // Parentheses must be balanced and non-nested, and + is allowed only at the start.
-    if (!/^\+?(?:[0-9 -]|\([0-9][0-9 -]*\))+$/.test(value)) return null;
-    const digits = value.replace(/[^0-9]/g, '');
-    return digits.length >= 4 ? digits : null;
   }
 
   private escapeLike(value: string): string {

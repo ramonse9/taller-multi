@@ -1,3 +1,4 @@
+import { searchValidationMessage } from "../../shared/search/search-validation";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -8,7 +9,7 @@ import {
 } from "@angular/core";
 import { FormControl, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { debounceTime, distinctUntilChanged, finalize, Subscription, tap } from "rxjs";
+import { finalize, Subscription } from "rxjs";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Client, PaginatedClients } from "./client.models";
 import { ClientsService } from "./clients.service";
@@ -28,6 +29,7 @@ import { ClientEditorComponent } from "./client-editor.component";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ClientsPage implements OnInit {
+  readonly searchError = signal("");
   private readonly clients = inject(ClientsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -56,39 +58,34 @@ export class ClientsPage implements OnInit {
     validators: [Validators.maxLength(this.searchMaxLength)],
   });
   private request?: Subscription;
+  private appliedSearch = "";
 
   ngOnInit(): void {
-    this.search.valueChanges
-      .pipe(
-        distinctUntilChanged(),
-        tap(() => {
-          this.request?.unsubscribe();
-          this.loading.set(true);
-          this.error.set("");
-        }),
-        debounceTime(300),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(() => this.load(1));
     this.load();
     if (this.route.snapshot.queryParamMap.get("new") === "true")
       this.openCreate();
   }
 
-  load(page = this.data().page): void {
-    this.request?.unsubscribe();
+  find(): void {
+    this.searchError.set(searchValidationMessage(this.search.value));
+    if (this.searchError()) return;
     if (this.search.invalid) {
-      this.loading.set(false);
       this.error.set(`La búsqueda admite hasta ${this.searchMaxLength} caracteres.`);
       return;
     }
+    this.appliedSearch = this.search.value.trim();
+    this.load(1);
+  }
+
+  load(page = this.data().page): void {
+    this.request?.unsubscribe();
     this.loading.set(true);
     this.error.set("");
     this.request = this.clients
       .list({
         page,
         limit: 20,
-        search: this.search.value.trim(),
+        search: this.appliedSearch,
         isActive: this.activeFilter(),
       })
       .pipe(

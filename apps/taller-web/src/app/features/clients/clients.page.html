@@ -53,11 +53,13 @@
           [formControl]="search"
           type="search"
           [maxlength]="searchMaxLength"
-          aria-describedby="client-search-help"
+          [attr.aria-describedby]="searchError() ? 'clients-search-error' : 'client-search-help'" [attr.aria-invalid]="searchError() ? true : null" (input)="searchError.set('')"
           placeholder="Buscar por nombre, RFC, correo o teléfono"
           aria-label="Buscar clientes"
         />
+        @if (searchError()) { <p id="clients-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
       </label>
+      <button type="button" class="primary self-start" (click)="find()" [disabled]="search.invalid">Buscar</button>
       <div class="segments-tw flex w-full self-start sm:w-auto" aria-label="Estatus">
         <button
           class="flex-1 sm:flex-none"

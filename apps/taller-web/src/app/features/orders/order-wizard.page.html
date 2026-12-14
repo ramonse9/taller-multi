@@ -62,9 +62,14 @@
         <input
           class="field-control mt-5"
           type="search"
-          [formControl]="clientSearch"
+          [formControl]="clientSearch" maxlength="100"
+          (input)="clientSearchError.set('')"
+          [attr.aria-invalid]="clientSearchError() ? true : null"
+          [attr.aria-describedby]="clientSearchError() ? 'wizard-client-search-error' : null"
           placeholder="Buscar por nombre, teléfono o RFC"
         />
+        @if (clientSearchError()) { <p id="wizard-client-search-error" class="field-error" role="alert">{{ clientSearchError() }}</p> }
+        <button type="button" class="primary mt-3" (click)="findClients()">Buscar</button>
         <div
           class="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-2 text-xs text-[#63717d] dark:text-[#afbed0]"
           aria-live="polite"
@@ -74,7 +79,7 @@
           } @else {
           <span>
             Mostrando {{ clients().length }} de {{ clientTotal() }} {{
-            clientSearch.value.trim() ? 'coincidencias' : 'clientes activos' }}.
+            appliedClientSearch() ? 'coincidencias' : 'clientes activos' }}.
           </span>
           @if (clientTotal() > clients().length) {
           <span>Escribe más para precisar la búsqueda.</span>

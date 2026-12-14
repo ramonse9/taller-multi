@@ -1,3 +1,4 @@
+import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "../orders/order-list-customer.component";
 import { AuthService } from "../../core/auth/auth.service";
@@ -13,7 +14,6 @@ import {
 import { HttpClient } from "@angular/common/http";
 import { Subscription, finalize } from "rxjs";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { invalidOrderSearch, ORDER_SEARCH_HINT } from "../orders/order-search";
 import { formatShortDate } from "../../core/dates/date-format";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
@@ -29,12 +29,12 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HistoryPage implements OnInit {
+  readonly searchError = signal("");
   private readonly auth = inject(AuthService);
   readonly canViewVehicles = this.auth.hasPermission("vehicles.view");
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private activeRequest?: Subscription;
-  readonly searchHint = ORDER_SEARCH_HINT;
   readonly showStatus = computed(() => {
     const subscription = this.auth.user()?.subscription;
     return subscription?.planCode !== "history" || subscription.historyTrackOperationalStatus;
@@ -71,7 +71,6 @@ export class HistoryPage implements OnInit {
     return value && Object.hasOwn(this.payments, value) ? value : "";
   });
   readonly draft = signal(this.route.snapshot.queryParamMap.get("search") ?? "");
-  readonly invalidSearch = computed(() => invalidOrderSearch(this.draft()));
   readonly visits = {
     value: signal<{ items: ServiceVisit[]; hasNextPage: boolean } | undefined>(undefined),
     isLoading: signal(false),
@@ -89,16 +88,10 @@ export class HistoryPage implements OnInit {
 
   changeText(value: string) {
     this.draft.set(value);
-    this.activeRequest?.unsubscribe();
-    this.visits.isLoading.set(false);
-    this.visits.error.set(false);
+    this.searchError.set("");
   }
 
-  onSearchInput(value: string, status: string, paymentStatus: string) {
-    if (!value.trim()) {
-      this.find("", status, paymentStatus);
-      return;
-    }
+  onSearchInput(value: string) {
     this.changeText(value);
   }
 
@@ -115,10 +108,8 @@ export class HistoryPage implements OnInit {
       });
       return;
     }
-    if (this.invalidSearch() || invalidOrderSearch(this.search())) {
-      this.visits.isLoading.set(false);
-      return;
-    }
+    const validation = searchValidationMessage(this.search());
+    if (validation) { this.searchError.set(validation); this.visits.isLoading.set(false); return; }
     const params: Record<string, string> = { search: this.search().trim(), page: String(this.page()) };
     if (this.showStatus() && this.status()) params["status"] = this.status();
     if (this.showPayment() && this.paymentStatus()) params["paymentStatus"] = this.paymentStatus();
@@ -138,7 +129,6 @@ export class HistoryPage implements OnInit {
   }
 
   changePage(page: number) {
-    if (this.invalidSearch()) return;
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParamsHandling: "merge",
@@ -147,8 +137,9 @@ export class HistoryPage implements OnInit {
   }
 
   find(text: string, status: string, paymentStatus: string) {
+    this.searchError.set(searchValidationMessage(text));
+    if (this.searchError()) return;
     this.changeText(text);
-    if (this.invalidSearch()) return;
     void this.router.navigate([], {
       relativeTo: this.route,
       queryParamsHandling: "merge",

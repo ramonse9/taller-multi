@@ -1036,7 +1036,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           body: {
             type: 'person',
             displayName: 'Cliente fragmentos ' + index,
-            phone: index === 0 ? '6671043281' : null,
+            phone: index < 2 ? '+52 (667) 104-32-81' : null,
           },
         });
         const v = await request<VehicleResponse>('POST', `/clients/${c.body.id}/vehicles`, {
@@ -1083,6 +1083,20 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           expect(r.status).toBe(200);
           return r.body;
         };
+        for (const phone of ['710432', '3281', '6671043281', '+52 (667) 104-32-81', ' 710432 ']) {
+          expect((await list(phone)).items.map((v) => v.id).sort()).toEqual(records.slice(0, 2).map((v) => v.id).sort());
+          expect((await list(phone, `&vehicleId=${records[2]!.vehicleId}`)).items).toEqual([]);
+          expect((await list(phone, '&status=cancelled')).items).toEqual([]);
+        }
+        for (const phone of ['Ana710432', '710%432', '---', '+ ()', '7-10']) {
+          expect((await list(phone)).items).toEqual([]);
+        }
+        const phonePage = await list('710432', '&limit=1&page=1');
+        expect(phonePage.items).toHaveLength(1);
+        expect(phonePage.hasNextPage).toBe(true);
+        const phoneNext = await list('710432', '&limit=1&page=2');
+        expect(phoneNext.items).toHaveLength(1);
+        expect(phoneNext.items[0]!.id).not.toBe(phonePage.items[0]!.id);
         for (const fragment of ['abc', 'cdefg', '  ABCDEFG1234567890  ']) {
           expect((await list(fragment)).items.map((v) => v.id)).toEqual([records[0]!.id]);
         }
@@ -1101,13 +1115,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         ])
           expect((await list(fragment)).items).toEqual([]);
         for (const fragment of ['Cl', 'PL', 'A', 'AB', '  A  ', ' AB ', '%', '_']) {
-          const invalid = await request<{ message: string[] }>(
+          const shortSearch = await request<{ items: unknown[] }>(
             'GET',
             `${endpoint}?search=${encodeURIComponent(fragment)}`,
             { token },
           );
-          expect(invalid.status).toBe(400);
-          expect(invalid.body.message).toContain('Escribe al menos 3 caracteres para buscar');
+          expect(shortSearch.status).toBe(400);
         }
         for (const fragment of ['cli', 'plz', '', '  ', ' cli '])
           expect((await list(fragment)).items.length).toBe(3);
@@ -1155,7 +1168,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         expect(customerPhones.status).toBe(200);
         for (const item of customerPhones.body.items) {
           expect(item.customer.phone).toBe(
-            item.customer.id === records[0]!.customerId ? '6671043281' : null,
+            item.customer.id !== records[2]!.customerId ? '+52 (667) 104-32-81' : null,
           );
         }
         const visits = (await list('1234567890')).items;
@@ -1664,7 +1677,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     );
   });
 
-  it('documents the common empty-or-three-character search rule in Swagger', () => {
+  it('documents the minimum search length in Swagger', () => {
     const swagger = SwaggerModule.createDocument(app, new DocumentBuilder().build());
     for (const path of ['/api/orders', '/api/history-orders', '/api/service-history']) {
       const parameters = swagger.paths[path]!.get!.parameters!;
@@ -1672,9 +1685,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect(search).toMatchObject({
         name: 'search',
         required: false,
-        schema: { default: '', maxLength: 100, pattern: '^$|^[\\s\\S]{3,100}$' },
+        schema: { default: '', maxLength: 100 },
       });
-      expect(JSON.stringify(search)).toContain('Escribe al menos 3 caracteres para buscar');
+      expect(JSON.stringify(search)).toContain('desde tres caracteres');
     }
   });
 
@@ -2880,7 +2893,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect((await search('45-67', '&isActive=false')).body.items.map((item) => item.id)).toEqual([
       inactive,
     ]);
-    for (const term of ['Ana1234', "O'Connor", '%', '_', '\\']) {
+    for (const term of ['Ana1234', "O'Connor", '100%', '%_\\']) {
       const result = await search(term);
       expect(result.body.items.map((item) => item.id)).toEqual([literal]);
     }

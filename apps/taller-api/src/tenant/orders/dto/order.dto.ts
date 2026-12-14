@@ -10,10 +10,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   IsUUID,
   Length,
   Max,
-  Matches,
   Min,
   ValidateIf,
   ValidateNested,
@@ -243,15 +243,14 @@ export class OrderQueryDto {
   @ApiPropertyOptional({
     default: '',
     maxLength: 100,
-    pattern: '^$|^[\\s\\S]{3,100}$',
     description:
-      'Search ausente, vacío o solo espacios consulta sin filtro de texto. Se eliminan espacios exteriores; 1 o 2 caracteres devuelve HTTP 400: Escribe al menos 3 caracteres para buscar. Desde 3 caracteres busca por folio del sistema, folio externo, cliente, placa, número de serie, marca o modelo. Coincidencia parcial literal sin distinguir mayúsculas; la serie participa solo con fragmentos de 3 a 17 caracteres.',
+      'Search ausente, vacío o solo espacios consulta sin filtro de texto. Admite búsquedas desde tres caracteres, hasta 100, con coincidencia parcial literal por folio, cliente, placa, serie, marca o modelo. La serie participa con fragmentos de 1 a 17 caracteres. Los teléfonos se comparan sin formato desde cuatro dígitos.',
   })
   @IsOptional()
   @IsString()
   @Length(0, 100)
-  @Matches(/^$|^[\s\S]{3,}$/u, { message: 'Escribe al menos 3 caracteres para buscar' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @Matches(/^$|^[\s\S]{3,}$/u, { message: 'Escribe al menos 3 caracteres para buscar' })
   search = '';
 
   @ApiPropertyOptional({ enum: OrderStatus })

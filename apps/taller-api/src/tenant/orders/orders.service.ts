@@ -1,3 +1,4 @@
+import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
   BadRequestException,
   ConflictException,
@@ -188,6 +189,7 @@ export class OrdersService {
         query.isPaid ?? null,
         query.pendingInvoicing ?? null,
         serialSearchPattern(query.search),
+        phoneSearchPattern(query.search ?? ''),
       ];
       const where = `($1::text IS NULL OR service_order.status = $1)
         AND ($2::uuid IS NULL OR service_order.customer_id = $2)
@@ -195,6 +197,7 @@ export class OrdersService {
         AND ($4 = '%%' OR service_order.folio::text ILIKE $4 ESCAPE '\\'
           OR COALESCE(service_order.external_folio, '') ILIKE $4 ESCAPE '\\'
           OR customer.display_name ILIKE $4 ESCAPE '\\'
+          OR ($8::text IS NOT NULL AND regexp_replace(customer.phone, '[^0-9]', '', 'g') LIKE $8)
           OR COALESCE(vehicle.license_plate, '') ILIKE $4 ESCAPE '\\'
           OR COALESCE(vehicle.serial_number, '') ILIKE $7 ESCAPE '\\'
           OR brand.name ILIKE $4 ESCAPE '\\'
@@ -224,7 +227,7 @@ export class OrdersService {
       const totalItems = Number(countRows[0]?.total ?? 0);
       const rows = (await runner.query(
         `${this.orderSelect(schema)} WHERE ${where}
-         ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $8 OFFSET $9`,
+         ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $9 OFFSET $10`,
         [...parameters, query.limit, offset],
       )) as OrderRow[];
       return {

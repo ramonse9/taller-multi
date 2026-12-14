@@ -1,3 +1,4 @@
+import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -65,7 +66,8 @@ export class ServiceHistoryService {
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
         AND ($4::text IS NULL OR o.payment_status = $4)
-        AND ($5 = '%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\' OR v.license_plate ILIKE $5 ESCAPE '\\'
+        AND ($5 = '%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\'
+          OR ($7::text IS NOT NULL AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE $7) OR v.license_plate ILIKE $5 ESCAPE '\\'
           OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
       const params = [
         query.customerId,
@@ -74,6 +76,7 @@ export class ServiceHistoryService {
         query.paymentStatus,
         orderSearchPattern(query.search ?? ''),
         serialSearchPattern(query.search ?? ''),
+        phoneSearchPattern(query.search ?? ''),
       ];
       const [count] = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from} ${where}`,
@@ -83,7 +86,7 @@ export class ServiceHistoryService {
       const offset = (query.page - 1) * query.limit;
       const items = await runner.manager.query<VehicleServiceVisitDto[]>(
         `SELECT ${serviceColumns(schema)} ${from} ${where}
-         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $7 OFFSET $8`,
+         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $8 OFFSET $9`,
         [...params, query.limit, offset],
       );
       return {

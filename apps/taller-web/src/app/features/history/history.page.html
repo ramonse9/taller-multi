@@ -9,16 +9,14 @@
 }
 <form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:flex"
   (submit)="$event.preventDefault(); find(term.value, status(), paymentStatus())">
-  <label class="min-w-0 flex-1">Cliente, placa o número de serie
-    <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value, status(), paymentStatus())" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'history-search-help' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, placa o número de serie" />
-    @if (invalidSearch()) {
-    <p id="history-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
-    }
+  <label class="min-w-0 flex-1">Cliente, teléfono, placa o número de serie
+    <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value)" [attr.aria-invalid]="searchError() ? true : null" [attr.aria-describedby]="searchError() ? 'history-search-error' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, teléfono, placa o número de serie" />
+    @if (searchError()) { <p id="history-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
   </label>
   @if (showStatus()) {
   <label>Estatus
     <select class="field-control" #statusSelect [value]="status()"
-      (change)="find(term.value, statusSelect.value, paymentStatus())">
+      (change)="find(search(), statusSelect.value, paymentStatus())">
       <option value="">Todos los estatus</option>
       <option value="in_progress">En proceso</option>
       <option value="completed">Terminada</option>
@@ -29,7 +27,7 @@
   @if (showPayment()) {
   <label>Pago
     <select class="field-control" #paymentSelect [value]="paymentStatus()"
-      (change)="find(term.value, status(), paymentSelect.value)">
+      (change)="find(search(), status(), paymentSelect.value)">
       <option value="">Todos los pagos</option>
       <option value="paid">Pagadas</option>
       <option value="deposit">Anticipo</option>
@@ -37,7 +35,7 @@
     </select>
   </label>
   }
-  <button class="primary" [disabled]="invalidSearch()">Buscar</button>
+  <button class="primary">Buscar</button>
 </form>
 @if (visits.isLoading()) {
 <p role="status">Cargando órdenes…</p>

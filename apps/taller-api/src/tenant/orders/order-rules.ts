@@ -33,10 +33,10 @@ export function orderSearchPattern(search: string): string {
   return `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-/** The general search retains its existing length rules; only serial matches use 3–17. */
+/** The general search retains its existing length rules; only serial matches use 1–17. */
 export function serialSearchPattern(search: string): string | null {
   const term = search.trim();
-  return term.length >= 3 && term.length <= 17 ? orderSearchPattern(term) : null;
+  return term.length >= 1 && term.length <= 17 ? orderSearchPattern(term) : null;
 }
 
 // Serialize creation with plan changes so an order always uses the authorized modality.

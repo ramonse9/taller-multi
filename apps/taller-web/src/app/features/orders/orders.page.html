@@ -20,7 +20,7 @@
         {{ theme.isDark() ? '☀' : '◐' }}
       </button>
       @if (!serviceHistory) {
-      <a class="secondary-tw" routerLink="/history" [queryParams]="{ search: search.value || null, customerId: customerId || null, vehicleId: vehicleId || null }">Buscar historial</a>
+      <a class="secondary-tw" routerLink="/history" [queryParams]="{ search: appliedSearch() || null, customerId: customerId || null, vehicleId: vehicleId || null }">Buscar historial</a>
       }
       @if (auth.hasPermission('orders.create') &&
       auth.hasPermission('clients.view') && auth.hasPermission('vehicles.view')
@@ -62,13 +62,12 @@
           class="field-control !pl-11"
           type="search"
           [formControl]="search"
-          placeholder="Buscar por cliente, placa o número de serie"
-          maxlength="100" [attr.aria-invalid]="invalidSearch()" [attr.aria-describedby]="invalidSearch() ? 'order-search-help' : null"
+          placeholder="Buscar por cliente, teléfono, placa o número de serie"
+          maxlength="100" [attr.aria-invalid]="searchError() ? true : null" [attr.aria-describedby]="searchError() ? 'orders-search-error' : null" (input)="searchError.set('')"
         />
-        @if (invalidSearch()) {
-        <p id="order-search-help" class="field-error" role="status">{{ searchHint }}. No se ha aplicado la nueva búsqueda; se conservan los últimos resultados disponibles.</p>
-        }
+        @if (searchError()) { <p id="orders-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
       </div>
+      <button type="button" class="primary self-start" (click)="find()">Buscar</button>
       <select
         class="field-control"
         [formControl]="status"

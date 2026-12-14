@@ -113,9 +113,9 @@ function fixture(
         },
       },
       { provide: VehiclesService, useValue: vehiclesService },
+      { provide: ClientsService, useFactory: () => new ClientsService() },
       ...[
         ThemeService,
-        ClientsService,
 
         VehicleCatalogService,
         ConceptCatalogService,
@@ -831,80 +831,27 @@ async function searchPageFixture(t, Type, params = {}, tracking = {}) {
   return { page, http, navigation, user, contextUpdated };
 }
 
-test("Órdenes bloquea términos cortos y cancela peticiones antes del debounce", async (t) => {
-  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
-  const { page, http, navigation } = await searchPageFixture(t, OrdersPage, { search: " AB ", customerId: "c", page: "4", status: "completed" });
-  assert.equal(page.invalidSearch(), true);
-  http.expectNone(() => true);
-  page.search.setValue(" ABC ");
-  await new Promise(r => setTimeout(r, 330));
-  const first = http.expectOne(r => r.url.endsWith("/orders"));
-  assert.equal(first.request.params.get("search"), "ABC");
-  assert.equal(first.request.params.get("customerId"), "c");
-  assert.equal(first.request.params.get("status"), "completed");
-  assert.equal(first.request.params.get("page"), "1");
-  const confirmed = { page: 1, items: [{ id: "confirmed" }], hasNextPage: false };
-  first.flush(confirmed);
-  page.search.setValue("DEF");
-  await new Promise(r => setTimeout(r, 330));
-  const pending = http.expectOne(r => r.url.endsWith("/orders"));
-  page.search.setValue(" A ");
-  assert.equal(pending.cancelled, true);
-  await new Promise(r => setTimeout(r, 330));
-  http.expectNone(() => true);
-  assert.deepEqual(page.data(), confirmed);
-  page.search.setValue("   ");
-  await new Promise(r => setTimeout(r, 330));
-  const cleared = http.expectOne(r => r.url.endsWith("/orders"));
-  assert.equal(cleared.request.params.get("search") ?? "", "");
-  assert.equal(cleared.request.params.get("customerId"), "c");
-  assert.equal(cleared.request.params.get("page"), "1");
-  cleared.flush(confirmed);
-  assert.equal(navigation.at(-1).queryParams.search, null);
-  page.search.setValue("XYZ");
-  await new Promise(r => setTimeout(r, 330));
-  const interrupted = http.expectOne(r => r.url.endsWith("/orders"));
-  page.search.setValue("X");
-  page.search.setValue("XYZ");
-  assert.equal(interrupted.cancelled, true);
-  await new Promise(r => setTimeout(r, 330));
-  http.expectOne(r => r.url.endsWith("/orders")).flush(confirmed);
-});
-
-test("Historial conserva resultados, bloquea Enter y URLs cortas y mantiene filtros al buscar", async (t) => {
-  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
-  const { page, http, navigation } = await searchPageFixture(t, HistoryPage, { search: "AB", vehicleId: "v", page: "3", status: "completed", paymentStatus: "paid" });
-  assert.equal(page.invalidSearch(), true);
-  http.expectNone(() => true);
-  page.find(" A ", "completed", "paid");
-  assert.equal(navigation.length, 0);
-  page.find(" ABC ", "completed", "paid");
-  const first = http.expectOne(r => r.url.endsWith("/service-history"));
-  assert.equal(first.request.params.get("search"), "ABC");
-  assert.equal(first.request.params.get("vehicleId"), "v");
-  assert.equal(first.request.params.get("paymentStatus"), "paid");
-  assert.equal(first.request.params.get("page"), "1");
-  const confirmed = { items: [{ id: "confirmed" }], hasNextPage: true };
-  first.flush(confirmed);
-  page.find("DEF", "completed", "paid");
-  const pending = http.expectOne(r => r.url.endsWith("/service-history"));
-  page.changeText("AB");
-  assert.equal(pending.cancelled, true);
-  assert.deepEqual(page.visits.value(), confirmed);
-  page.find("AB", "completed", "paid");
-  page.changePage(2);
-  http.expectNone(() => true);
-  page.find("   ", "completed", "paid");
-  const cleared = http.expectOne(r => r.url.endsWith("/service-history"));
-  assert.equal(cleared.request.params.get("search"), "");
-  assert.equal(cleared.request.params.get("vehicleId"), "v");
-  assert.equal(cleared.request.params.get("status"), "completed");
-  cleared.flush(confirmed);
-  page.changeText("DEF");
-  page.changeText("");
-  page.find("", "completed", "paid");
-  await Promise.resolve();
-  http.expectOne(r => r.url.endsWith("/service-history")).flush(confirmed);
+test("Órdenes e Historial solo aplican texto al buscar y conservan filtros", async t => {
+  const {OrdersPage}=await import('../src/app/features/orders/orders.page.ts');
+  const {HistoryPage}=await import('../src/app/features/history/history.page.ts');
+  for(const Type of [OrdersPage,HistoryPage]) {
+    const history=Type===HistoryPage;
+    const {page,http}=await searchPageFixture(t,Type,{search:'ABC',page:'3',customerId:'c',vehicleId:'v'});
+    const initial=http.expectOne(()=>true);
+    const type=text=>history?page.changeText(text):page.search.setValue(text);
+    const find=()=>history?page.find(page.draft(),'',''):page.find();
+    type('710432');await new Promise(r=>setTimeout(r,330));http.expectNone(()=>true);assert.equal(initial.cancelled,false);
+    initial.flush({page:3,items:[],hasNextPage:true});
+    find();const pending=http.expectOne(()=>true);
+    assert.equal(pending.request.params.get('search'),'710432');assert.equal(pending.request.params.get('page'),'1');
+    assert.equal(pending.request.params.get('customerId'),'c');assert.equal(pending.request.params.get('vehicleId'),'v');
+    type(' AB ');find();assert.equal(pending.cancelled,false);
+    http.expectNone(()=>true);assert.equal(page.searchError(),'Escribe al menos 3 caracteres para buscar');
+    type('+52 (667) 104-32-81');find();assert.equal(pending.cancelled,true);
+    const current=http.expectOne(()=>true);assert.equal(current.request.params.get('search'),'+52 (667) 104-32-81');
+    current.flush({page:1,items:[{id:'new'}],hasNextPage:true});
+    type('');http.expectNone(()=>true);find();http.expectOne(r=>(r.params.get('search')??'')==='').flush({items:[],page:1});
+  }
 });
 
 test("la serie admite 10/17, conserva espacios internos inválidos y no recorta valores", async (t) => {
@@ -985,9 +932,10 @@ test("ambas listas envían fragmentos de serie sin validación de captura y cons
   for (const Type of [OrdersPage, HistoryPage]) {
     const isHistory = Type === HistoryPage;
     const { page, http } = await searchPageFixture(t, Type, { search: "AB" });
+    http.expectNone(()=>true);
     for (const term of ["abc", "cdefg", "1234567890", "ABCDEFG1234567890", "ZZZ"]) {
       if (isHistory) page.find(` ${term} `, "", "");
-      else { page.search.setValue(` ${term} `); await new Promise(r => setTimeout(r, 330)); }
+      else { page.search.setValue(` ${term} `); page.find(); }
       const request = http.expectOne(r => r.url.endsWith(isHistory ? "/service-history" : "/orders"));
       assert.equal(request.request.params.get("search"), term);
       const items = term === "ZZZ" ? [] : [
@@ -1040,7 +988,7 @@ test("limpiar búsqueda reinicia página y conserva cliente, vehículo, estatus 
     });
     http.expectOne(() => true).flush({ page: 3, items: [], hasNextPage: false });
     if (history) page.find("   ", "completed", "paid");
-    else { page.search.setValue("   "); await new Promise(r => setTimeout(r, 330)); }
+    else { page.search.setValue("   "); page.find(); }
     const request = http.expectOne(() => true);
     assert.equal(request.request.params.get("search") ?? "", "");
     assert.equal(request.request.params.get("page"), "1");
@@ -1062,7 +1010,7 @@ test("una respuesta cancelada no sustituye los resultados de una búsqueda poste
     const { page, http } = await searchPageFixture(t, Type, { search: "ABC" });
     const old = http.expectOne(() => true);
     if (history) page.find("DEF", "", "");
-    else { page.search.setValue("DEF"); await new Promise(r => setTimeout(r, 330)); }
+    else { page.search.setValue("DEF"); page.find(); }
     assert.equal(old.cancelled, true);
     const current = { page: 1, items: [{ id: "latest" }], hasNextPage: false };
     http.expectOne(() => true).flush(current);
@@ -1071,28 +1019,13 @@ test("una respuesta cancelada no sustituye los resultados de una búsqueda poste
   }
 });
 
-test("la X del buscador de Historial recarga sin texto, conserva filtros y cancela la búsqueda pendiente", async (t) => {
-  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
-  const { page, http, navigation } = await searchPageFixture(t, HistoryPage, {
-    search: "ABC", page: "3", customerId: "c", vehicleId: "v", status: "completed", paymentStatus: "paid",
-  });
-  const pending = http.expectOne(() => true);
-  page.onSearchInput("", "completed", "paid");
-  assert.equal(pending.cancelled, true);
-  assert.equal(page.draft(), "");
-  const cleared = http.expectOne(() => true);
-  for (const [key, value] of Object.entries({ search: "", page: "1", customerId: "c", vehicleId: "v", status: "completed", paymentStatus: "paid" })) {
-    assert.equal(cleared.request.params.get(key), value);
-  }
-  const result = { items: [{ id: "unfiltered" }], hasNextPage: false };
-  cleared.flush(result);
-  assert.deepEqual(page.visits.value(), result);
-  assert.equal(navigation.at(-1).queryParams.search, null);
-  page.onSearchInput("AB", "completed", "paid");
-  http.expectNone(() => true);
-  page.onSearchInput("   ", "completed", "paid");
-  await Promise.resolve();
-  http.expectOne(() => true).flush(result);
+test("la X de Historial conserva la búsqueda aplicada hasta pulsar Buscar", async t => {
+  const {HistoryPage}=await import('../src/app/features/history/history.page.ts');
+  const {page,http}=await searchPageFixture(t,HistoryPage,{search:'ABC',page:'3'});
+  http.expectOne(()=>true).flush({items:[],hasNextPage:true});
+  page.onSearchInput('');http.expectNone(()=>true);
+  page.changePage(2);http.expectOne(r=>r.params.get('search')==='ABC').flush({items:[]});
+  page.onSearchInput('');page.find('','','');http.expectOne(r=>(r.params.get('search')??'')==='').flush({items:[]});
 });
 
 test("teléfono del cliente agrupa diez dígitos y conserva prefijos o números de otra longitud", async () => {
@@ -1565,4 +1498,18 @@ test("solo consulta y proyecciones monetarias no permiten registrar valores sin 
   assert.deepEqual(projected.transitions(), []);
   projected.pay("paid"); projected.changeStatus("completed");
   admin.http.expectNone(() => true);
+});
+
+test("el selector de cliente de una orden espera Buscar y valida texto recortado", async t => {
+  const f=fixture(t,['clients.view']);const page=f.component(OrderWizardPage);page.loading.set(false);
+  for(const value of ['a',' ab ','  x  ']) {
+    page.clientSearch.setValue(value);assert.equal(page.searchingClients(),false);
+    page.findClients();f.http.expectNone(()=>true);
+    assert.equal(page.clientSearchError(),'Escribe al menos 3 caracteres para buscar');
+  }
+  for(const value of [' abc ','710432','   ']) {
+    page.clientSearch.setValue(value);await new Promise(r=>setTimeout(r,330));f.http.expectNone(()=>true);
+    page.findClients();assert.equal(page.clientSearchError(),'');
+    f.http.expectOne(r=>r.params.get('search')===value.trim()).flush({items:[],totalItems:0});
+  }
 });

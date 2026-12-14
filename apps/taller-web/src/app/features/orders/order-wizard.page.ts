@@ -1,3 +1,4 @@
+import { searchValidationMessage } from "../../shared/search/search-validation";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { normalizeVehicleSerial, vehicleSerialValidator } from "../vehicles/vehicle-serial";
@@ -21,14 +22,10 @@ import {
 } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import {
-  catchError,
-  debounceTime,
-  distinctUntilChanged,
   finalize,
   forkJoin,
-  map,
+  Subscription,
   of,
-  switchMap,
 } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
@@ -100,6 +97,9 @@ export class OrderWizardPage implements OnInit {
   readonly canEditVehicle = computed(() =>
     this.auth.hasPermission("vehicles.edit") && this.auth.hasPermission("vehicle_catalog.view"),
   );
+  readonly clientSearchError = signal("");
+  readonly appliedClientSearch = signal("");
+  private clientSearchRequest?: Subscription;
   readonly clientSearch = new FormControl("", { nonNullable: true });
   readonly conceptSearch = new FormControl("", { nonNullable: true });
   readonly brandSearch = new FormControl("", { nonNullable: true });
@@ -213,41 +213,23 @@ export class OrderWizardPage implements OnInit {
     return this.orderForm.controls.items;
   }
 
-  ngOnInit(): void {
-    this.clientSearch.valueChanges
-      .pipe(
-        debounceTime(300),
-        distinctUntilChanged(),
-        switchMap((search) => {
-          this.searchingClients.set(true);
-          this.clientListError.set("");
-          return this.clientsService
-            .list({
-              page: 1,
-              limit: 20,
-              search: search.trim(),
-              isActive: true,
-            })
-            .pipe(
-              map((data) => ({ data, error: "" })),
-              catchError((error: unknown) =>
-                of({
-                  data: null,
-                  error: apiErrorMessage(error, "No pudimos buscar clientes."),
-                }),
-              ),
-            );
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe(({ data, error }) => {
-        this.searchingClients.set(false);
-        this.clientListError.set(error);
-        if (!data) return;
-        this.clients.set(data.items);
-        this.clientTotal.set(data.totalItems);
+  findClients(): void {
+    this.clientSearchError.set(searchValidationMessage(this.clientSearch.value));
+    if (this.clientSearchError() || this.loading()) return;
+    this.clientSearchRequest?.unsubscribe();
+    this.searchingClients.set(true);
+    this.clientListError.set("");
+    this.appliedClientSearch.set(this.clientSearch.value.trim());
+    this.clientSearchRequest = this.clientsService.list({
+      page: 1, limit: 20, search: this.appliedClientSearch(), isActive: true,
+    }).pipe(finalize(() => this.searchingClients.set(false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: data => { this.clients.set(data.items); this.clientTotal.set(data.totalItems); },
+        error: error => this.clientListError.set(apiErrorMessage(error, "No pudimos buscar clientes.")),
       });
+  }
 
+  ngOnInit(): void {
     forkJoin({
       clients: this.clientsService.list({
         page: 1,
@@ -372,6 +354,7 @@ export class OrderWizardPage implements OnInit {
           this.clients.update((clients) => [client, ...clients]);
           this.clientTotal.update((total) => total + 1);
           this.clientSearch.setValue("");
+          this.clientSearchError.set("");
           this.clientForm.reset({
             type: "person",
             displayName: "",

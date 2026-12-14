@@ -1,3 +1,4 @@
+import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
@@ -48,7 +49,8 @@ export class HistoryOrdersService {
       const from = `${orderFrom(quoteIdentifier(schemaName))}
         WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)
           AND ($3::text IS NULL OR o.status=$3) AND ($4::text IS NULL OR o.payment_status=$4)
-          AND ($5='%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\' OR v.license_plate ILIKE $5 ESCAPE '\\'
+          AND ($5='%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\'
+          OR ($7::text IS NOT NULL AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE $7) OR v.license_plate ILIKE $5 ESCAPE '\\'
             OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
       const params = [
         query.customerId,
@@ -57,6 +59,7 @@ export class HistoryOrdersService {
         query.paymentStatus,
         orderSearchPattern(query.search),
         serialSearchPattern(query.search ?? ''),
+        phoneSearchPattern(query.search ?? ''),
       ];
       const counts = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from}`,
@@ -65,7 +68,7 @@ export class HistoryOrdersService {
       const total = counts[0]!.total;
       const offset = (query.page - 1) * query.limit;
       const items = await runner.manager.query<HistoryOrderSummaryDto[]>(
-        `SELECT ${orderColumns} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $7 OFFSET $8`,
+        `SELECT ${orderColumns} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $8 OFFSET $9`,
         [...params, query.limit, offset],
       );
       return {
