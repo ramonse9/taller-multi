@@ -41,9 +41,11 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   cancelled: ["in_progress"],
 };
 
+import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
+
 @Component({
   selector: "app-order-detail-page",
-  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent],
+  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,

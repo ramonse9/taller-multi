@@ -146,6 +146,7 @@
     <p class="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{{ visit.workPerformed }}</p>
     }
   </section>
+  <app-order-reminders-panel class="mt-6 block" [orderId]="visit.id" [mode]="visit.mode" />
   } @else if (!error()) {
   <p role="status">Cargando orden…</p>
   }

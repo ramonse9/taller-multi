@@ -1,18 +1,20 @@
-<fieldset class="grid gap-4" [disabled]="busy()">
+<fieldset class="@container grid gap-4" [disabled]="busy()">
   <legend class="sr-only">Recordatorio de seguimiento</legend>
-  <label class="flex items-center gap-3 font-semibold">
-    <input
-      #addReminder
-      type="checkbox"
-      class="size-4 accent-[#e86a33]"
-      [checked]="form().active()"
-      (change)="toggle(addReminder.checked)"
-    />
-    Agregar recordatorio
-  </label>
+  @if (showToggle()) {
+    <label class="flex items-center gap-3 font-semibold">
+      <input
+        #addReminder
+        type="checkbox"
+        class="size-4 accent-[#e86a33]"
+        [checked]="form().active()"
+        (change)="toggle(addReminder.checked)"
+      />
+      Agregar recordatorio
+    </label>
+  }
 
   @if (form().active()) {
-    <div class="grid gap-4 sm:grid-cols-2">
+    <div class="grid gap-4 @lg:grid-cols-2">
       <div>
         <label class="field-label" for="order-reminder-message">Mensaje</label>
         <textarea

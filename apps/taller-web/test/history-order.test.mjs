@@ -8,6 +8,7 @@ import {
   createEnvironmentInjector,
   inject,
   runInInjectionContext,
+  signal,
 } from "@angular/core";
 import { HttpBackend, HttpClient } from "@angular/common/http";
 import {
@@ -276,6 +277,138 @@ test("ambas altas incluyen el recordatorio solo si está activado y es válido",
     assert.equal(Object.hasOwn(omitted.request.body, "reminder"), false);
     omitted.flush({ id: "orden" });
   }
+});
+
+async function reminderPanelFixture(t, permissions, mode = "simple") {
+  const { OrderRemindersPanelComponent } =
+    await import("../src/app/features/orders/order-reminders-panel.component.ts");
+  const f = fixture(t, permissions);
+  const user = signal({
+    id: "u",
+    companyId: "taller-a",
+    role: "user",
+    mustChangePassword: false,
+    permissions,
+    subscription: { planCode: "history" },
+  });
+  f.auth.user = user;
+  f.auth.hasPermission = (permission) => user().permissions.includes(permission);
+  const panel = f.component(OrderRemindersPanelComponent);
+  panel.orderId = "orden";
+  panel.mode = mode;
+  panel.ngOnChanges();
+  return { ...f, panel, user, path: `order-reminders/${mode}/orden` };
+}
+
+const pendingReminder = {
+  id: "reminder-1",
+  orderId: "orden",
+  orderMode: "simple",
+  status: "pending",
+  timing: "today",
+  dueOn: "2028-02-29",
+  message: "Revisar balatas",
+  createdAt: "2028-02-01T18:00:00Z",
+  updatedAt: "2028-02-01T18:00:00Z",
+};
+
+test("el detalle muestra vencidos y resueltos, formatea la fecha civil y respeta el acceso de solo consulta", async (t) => {
+  const f = await reminderPanelFixture(t, ["orders.view"]);
+  const today = pendingReminder;
+  const overdue = { ...today, id: "reminder-2", timing: "overdue" };
+  const resolved = {
+    ...today,
+    id: "reminder-3",
+    status: "attended",
+    timing: null,
+  };
+  f.request("GET", f.path).flush([today, overdue, resolved]);
+  assert.deepEqual(
+    f.panel.reminders().map((r) => f.panel.statusLabel(r)),
+    ["Pendiente · Hoy", "Vencido", "Atendido"],
+  );
+  assert.match(f.panel.formatDate(today.dueOn), /^29\b/);
+  assert.equal(f.panel.canManage(), false);
+  f.panel.openEditor();
+  f.panel.openEditor(today);
+  f.panel.resolve(today.id, "attended");
+  f.panel.askCancellation(today.id);
+  assert.equal(f.panel.editor(), null);
+  assert.equal(f.panel.cancelTarget(), null);
+  f.http.expectNone(() => true);
+});
+
+test("el detalle técnico permite agregar, reprogramar y resolver sin editar la orden", async (t) => {
+  const f = await reminderPanelFixture(
+    t,
+    ["orders.view", "orders.edit"],
+    "monetary",
+  );
+  const first = { ...pendingReminder, orderMode: "monetary" };
+  const second = { ...first, id: "reminder-2" };
+  const { panel, request, path } = f;
+  request("GET", path).flush([first]);
+  panel.openEditor();
+  panel.save();
+  f.http.expectNone(() => true);
+  assert.equal(panel.form.controls.message.touched, true);
+  panel.form.patchValue({ message: "  Revisar balatas ", dueOn: first.dueOn });
+  panel.save();
+  request("POST", path, {
+    message: "Revisar balatas",
+    dueOn: first.dueOn,
+  }).flush(second);
+  assert.equal(panel.editor(), null);
+  assert.equal(panel.reminders().length, 2);
+  panel.openEditor(first);
+  assert.equal(panel.form.controls.message.value, first.message);
+  panel.form.patchValue({ message: "Revisar frenos", dueOn: "2028-03-03" });
+  panel.save();
+  const updated = {
+    ...first,
+    message: "Revisar frenos",
+    dueOn: "2028-03-03",
+    timing: "upcoming",
+  };
+  request("PATCH", `${path}/${first.id}`, {
+    message: updated.message,
+    dueOn: updated.dueOn,
+  }).flush(updated);
+  panel.resolve(first.id, "attended");
+  panel.resolve(first.id, "attended");
+  request("PATCH", `${path}/${first.id}/status`, { status: "attended" }).flush({
+    ...updated,
+    status: "attended",
+    timing: null,
+  });
+  panel.openEditor(updated);
+  assert.equal(panel.editor(), null);
+  panel.resolve(second.id, "cancelled");
+  f.http.expectNone(() => true);
+  panel.askCancellation(second.id);
+  panel.resolve(second.id, "cancelled");
+  request("PATCH", `${path}/${second.id}/status`, {
+    status: "cancelled",
+  }).flush({ ...second, status: "cancelled", timing: null });
+  assert.deepEqual(
+    panel.reminders().map((r) => panel.statusLabel(r)),
+    ["Cancelado", "Atendido"],
+  );
+});
+
+test("al cambiar de orden o de permisos se descartan respuestas y datos anteriores", async (t) => {
+  const f = await reminderPanelFixture(t, ["orders.view", "orders.edit"]);
+  const previous = f.request("GET", f.path);
+  f.panel.orderId = "otra";
+  f.panel.ngOnChanges();
+  assert.equal(previous.cancelled, true);
+  const next = f.request("GET", "order-reminders/simple/otra");
+  f.user.update((user) => ({ ...user, permissions: [] }));
+  f.auth.contextUpdated.next();
+  assert.equal(next.cancelled, true);
+  assert.equal(f.panel.canView(), false);
+  assert.deepEqual(f.panel.reminders(), []);
+  f.http.expectNone(() => true);
 });
 
 test("edición, pagos y estado operativo usan peticiones independientes tras subir de plan", (t) => {

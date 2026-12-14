@@ -32,8 +32,10 @@ import { OrderPrintComponent } from "./order-print.component";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
+import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
+
 @Component({
-  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent],
+  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -72,6 +72,7 @@ export class OrderReminderFormComponent {
   private dateRequest?: Subscription;
   readonly form = input.required<OrderReminderForm>();
   readonly busy = input(false);
+  readonly showToggle = input(true);
   readonly dateError = signal("");
   readonly messageLimit = MESSAGE_LIMIT;
   readonly presets = [

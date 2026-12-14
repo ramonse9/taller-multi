@@ -6,7 +6,10 @@ import {
   CreateOrderInput,
   Order,
   OrderInput,
+  OrderReminder,
   OrderReminderInput,
+  OrderReminderMode,
+  OrderReminderResolution,
   OrderIntake,
   HistoryOrder,
   ServiceVisit,
@@ -22,6 +25,7 @@ export class OrdersService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/orders`;
 
+  private readonly remindersUrl = `${environment.apiUrl}/order-reminders`;
   private readonly historyUrl = environment.apiUrl + "/history-orders";
 
   pdf(id: string, mode: "simple" | "monetary") {
@@ -33,7 +37,9 @@ export class OrdersService {
   }
 
   serviceVisit(id: string) {
-    return this.http.get<ServiceVisit>(environment.apiUrl + "/service-history/" + id);
+    return this.http.get<ServiceVisit>(
+      environment.apiUrl + "/service-history/" + id,
+    );
   }
 
   historyOrder(id: string) {
@@ -56,7 +62,10 @@ export class OrdersService {
     });
   }
 
-  updateHistoryOrder(id: string, changes: Partial<OrderIntake> & { workPerformed?: string }) {
+  updateHistoryOrder(
+    id: string,
+    changes: Partial<OrderIntake> & { workPerformed?: string },
+  ) {
     return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, changes);
   }
 
@@ -91,8 +100,57 @@ export class OrdersService {
   }
 
   workshopReminderDate(): Observable<string> {
-    return this.http.get<{ localDate: string }>(`${environment.apiUrl}/order-reminders/notifications`)
+    return this.http
+      .get<{ localDate: string }>(`${this.remindersUrl}/notifications`)
       .pipe(map(({ localDate }) => localDate));
+  }
+
+  orderReminders(
+    mode: OrderReminderMode,
+    orderId: string,
+  ): Observable<OrderReminder[]> {
+    return this.http.get<OrderReminder[]>(
+      this.orderRemindersUrl(mode, orderId),
+    );
+  }
+
+  createOrderReminder(
+    mode: OrderReminderMode,
+    orderId: string,
+    input: OrderReminderInput,
+  ): Observable<OrderReminder> {
+    return this.http.post<OrderReminder>(
+      this.orderRemindersUrl(mode, orderId),
+      input,
+    );
+  }
+
+  updateOrderReminder(
+    mode: OrderReminderMode,
+    orderId: string,
+    id: string,
+    input: OrderReminderInput,
+  ): Observable<OrderReminder> {
+    return this.http.patch<OrderReminder>(
+      `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}`,
+      input,
+    );
+  }
+
+  resolveOrderReminder(
+    mode: OrderReminderMode,
+    orderId: string,
+    id: string,
+    status: OrderReminderResolution,
+  ): Observable<OrderReminder> {
+    return this.http.patch<OrderReminder>(
+      `${this.orderRemindersUrl(mode, orderId)}/${encodeURIComponent(id)}/status`,
+      { status },
+    );
+  }
+
+  private orderRemindersUrl(mode: OrderReminderMode, orderId: string): string {
+    return `${this.remindersUrl}/${mode}/${encodeURIComponent(orderId)}`;
   }
 
   getOne(id: string): Observable<Order> {

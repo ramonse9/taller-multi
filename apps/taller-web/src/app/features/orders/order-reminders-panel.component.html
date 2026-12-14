@@ -1,0 +1,174 @@
+@if (canView()) {
+  <section
+    class="form-card-tw grid gap-4 p-5"
+    aria-labelledby="order-reminders-title"
+  >
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <h2
+        id="order-reminders-title"
+        class="font-[var(--display)] text-2xl font-semibold"
+      >
+        Recordatorios
+      </h2>
+      @if (
+        canManage() &&
+        !editor() &&
+        !cancelTarget() &&
+        !loading() &&
+        !listError()
+      ) {
+        <button
+          type="button"
+          class="secondary-tw"
+          [disabled]="saving()"
+          (click)="openEditor()"
+        >
+          Agregar recordatorio
+        </button>
+      }
+    </header>
+
+    @if (notice()) {
+      <p class="text-sm" role="status">{{ notice() }}</p>
+    }
+    @if (actionError()) {
+      <p class="field-error" role="alert">{{ actionError() }}</p>
+    }
+    @if (loading()) {
+      <p class="text-sm" role="status">Cargando recordatorios…</p>
+    }
+    @if (listError()) {
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="field-error" role="alert">{{ listError() }}</p>
+        <button type="button" class="secondary-tw" (click)="reload()">
+          Reintentar
+        </button>
+      </div>
+    }
+
+    @if (canManage() && editor(); as draft) {
+      <form
+        class="grid gap-3 border-t border-[#d5dce3] pt-4 dark:border-[#38516d]"
+        (submit)="$event.preventDefault(); save()"
+      >
+        <h3 class="font-semibold">
+          {{ draft.reminderId ? "Editar recordatorio" : "Nuevo recordatorio" }}
+        </h3>
+        <app-order-reminder-form
+          [form]="form"
+          [showToggle]="false"
+          [busy]="saving()"
+        />
+        <div class="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            class="primary"
+            [disabled]="saving() || form.loadingDate()"
+          >
+            {{ saving() ? "Guardando…" : "Guardar recordatorio" }}
+          </button>
+          <button
+            type="button"
+            class="secondary-tw"
+            [disabled]="saving()"
+            (click)="closeEditor()"
+          >
+            Descartar
+          </button>
+        </div>
+      </form>
+    }
+
+    @if (reminders().length) {
+      <ul class="grid gap-4">
+        @for (reminder of reminders(); track reminder.id) {
+          <li
+            class="grid gap-2 border-t border-[#d5dce3] pt-4 dark:border-[#38516d]"
+          >
+            <div class="flex flex-wrap items-baseline gap-2 text-sm">
+              <time class="font-semibold" [attr.datetime]="reminder.dueOn">{{
+                formatDate(reminder.dueOn)
+              }}</time>
+              <span
+                class="order-status"
+                [class.order-status-in-progress]="
+                  reminder.status === 'pending' && reminder.timing !== 'overdue'
+                "
+                [class.order-status-completed]="reminder.status === 'attended'"
+                [class.order-status-cancelled]="
+                  reminder.status === 'cancelled' ||
+                  reminder.timing === 'overdue'
+                "
+              >
+                {{ statusLabel(reminder) }}
+              </span>
+            </div>
+            <p class="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {{ reminder.message }}
+            </p>
+            @if (
+              canManage() &&
+              reminder.status === "pending" &&
+              !editor() &&
+              !loading() &&
+              !listError()
+            ) {
+              @if (cancelTarget() === reminder.id) {
+                <p class="m-0 text-sm">¿Cancelar este recordatorio?</p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="secondary-tw"
+                    [disabled]="saving()"
+                    (click)="cancelTarget.set(null)"
+                  >
+                    Volver
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-tw"
+                    [disabled]="saving()"
+                    (click)="resolve(reminder.id, 'cancelled')"
+                  >
+                    Sí, cancelar
+                  </button>
+                </div>
+              } @else if (!cancelTarget()) {
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="secondary-tw"
+                    [disabled]="saving()"
+                    (click)="openEditor(reminder)"
+                  >
+                    Editar o reprogramar
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-tw"
+                    [disabled]="saving()"
+                    (click)="resolve(reminder.id, 'attended')"
+                  >
+                    Marcar como atendido
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-tw"
+                    [disabled]="saving()"
+                    (click)="askCancellation(reminder.id)"
+                  >
+                    Cancelar recordatorio
+                  </button>
+                </div>
+              }
+            }
+          </li>
+        }
+      </ul>
+    } @else if (!loading() && !listError() && !editor()) {
+      <p class="text-sm text-[#63717d] dark:text-[#afbed0]">
+        Esta orden todavía no tiene recordatorios.
+      </p>
+    }
+  </section>
+}

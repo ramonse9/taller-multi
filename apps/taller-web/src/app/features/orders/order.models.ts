@@ -174,6 +174,19 @@ export interface OrderReminderInput {
   dueOn: string;
 }
 
+export type OrderReminderMode = "simple" | "monetary";
+export type OrderReminderResolution = "attended" | "cancelled";
+
+export interface OrderReminder extends OrderReminderInput {
+  id: string;
+  orderId: string;
+  orderMode: OrderReminderMode;
+  status: "pending" | OrderReminderResolution;
+  timing: "today" | "overdue" | "upcoming" | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateOrderInput extends OrderInput {
   reminder?: OrderReminderInput;
 }
