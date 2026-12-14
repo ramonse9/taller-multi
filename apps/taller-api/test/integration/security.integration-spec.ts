@@ -11,6 +11,7 @@ import { pdfText } from '../helpers/pdf-text';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
 import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
+import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
 import { HistoryOrderTracking1700000053000 } from '../../src/database/migrations/public/1700000053000-history-order-tracking';
@@ -3876,7 +3877,15 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         { id: second.body.id, status: 'cancelled', timing: null },
       ]);
       expect(await orderStatus()).toEqual(before);
-      workshops.push({ tenant, path, reminderPath });
+      workshops.push({
+        tenant,
+        path,
+        reminderPath,
+        viewer,
+        orderId,
+        customerId: customer.body.id,
+        vehicleId: vehicle.body.id,
+      });
     }
     const [alpha, beta] = workshops;
     if (!alpha || !beta) throw new Error('Se requieren los dos talleres de prueba');
@@ -3898,9 +3907,110 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ).status,
     ).toBe(200);
     expect((await request('GET', beta.path, { token: beta.tenant.accessToken })).status).toBe(200);
+    const feed = '/order-reminders/notifications';
+    const betaToken = beta.tenant.accessToken;
+    const empty = await request<OrderReminderNotificationsDto>('GET', feed, { token: beta.viewer });
+    expect(empty.status).toBe(200);
+    expect(empty.body).toMatchObject({ dueCount: 0, today: [], overdue: [], upcoming: [] });
+    const [clock] = await control.query<Array<{ local_date: string; tomorrow: string }>>(
+      `SELECT to_char(local_date, 'YYYY-MM-DD') AS local_date,
+              to_char(local_date + 1, 'YYYY-MM-DD') AS tomorrow
+       FROM (SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Mazatlan')::date AS local_date) clock`,
+    );
+    expect(empty.body.localDate).toBe(clock!.local_date);
+
+    const simple = await request<{ id: string; folio: string }>('POST', '/history-orders', {
+      token: betaToken,
+      body: {
+        customerId: beta.customerId,
+        vehicleId: beta.vehicleId,
+        externalFolio: 'EXT-AVISO',
+        workPerformed: 'Seguimiento de frenos',
+      },
+    });
+    expect(simple.status).toBe(201);
+    const createNotice = async (path: string, token: string, message: string, dueOn: string) => {
+      const result = await request<{ id: string }>('POST', path, {
+        token,
+        body: { message, dueOn },
+      });
+      expect(result.status).toBe(201);
+      return result.body.id;
+    };
+    const todayId = await createNotice(beta.path, betaToken, 'Revisar hoy', clock!.local_date);
+    const simplePath = `/order-reminders/simple/${simple.body.id}`;
+    const overdueId = await createNotice(simplePath, betaToken, 'Revisión vencida', '2000-01-01');
+    const upcomingId = await createNotice(simplePath, betaToken, 'Revisar mañana', clock!.tomorrow);
+    const foreignId = await createNotice(
+      alpha.path,
+      alpha.tenant.accessToken,
+      'Otro taller',
+      '2000-01-01',
+    );
+    const notices = await request<OrderReminderNotificationsDto>('GET', feed, {
+      token: beta.viewer,
+    });
+    expect(notices.status).toBe(200);
+    expect(notices.body).toEqual({
+      localDate: clock!.local_date,
+      dueCount: 2,
+      today: [
+        expect.objectContaining({
+          id: todayId,
+          message: 'Revisar hoy',
+          dueOn: clock!.local_date,
+          order: {
+            id: beta.orderId,
+            mode: 'monetary',
+            folio: expect.any(String),
+            externalFolio: null,
+          },
+          customer: { id: beta.customerId, displayName: 'Cliente de recordatorios' },
+          vehicle: {
+            id: beta.vehicleId,
+            brandName: 'Marca Recordatorios',
+            modelName: 'Modelo Recordatorios',
+            year: 2020,
+            licensePlate: null,
+          },
+        }),
+      ],
+      overdue: [
+        expect.objectContaining({
+          id: overdueId,
+          message: 'Revisión vencida',
+          dueOn: '2000-01-01',
+          order: {
+            id: simple.body.id,
+            mode: 'simple',
+            folio: simple.body.folio,
+            externalFolio: 'EXT-AVISO',
+          },
+        }),
+      ],
+      upcoming: [expect.objectContaining({ id: upcomingId, dueOn: clock!.tomorrow })],
+    });
     expect(
-      (await request('POST', beta.path, { token: beta.tenant.accessToken, body: input })).status,
-    ).toBe(201);
+      (await request<OrderReminderNotificationsDto>('GET', feed, { token: alpha.viewer })).body,
+    ).toMatchObject({ dueCount: 1, today: [], overdue: [{ id: foreignId }], upcoming: [] });
+    expect((await request('GET', feed, { token: platformToken })).status).toBe(403);
+    expect((await request('GET', feed)).status).toBe(401);
+    expect(
+      (
+        await request('PATCH', `${simplePath}/${overdueId}/status`, {
+          token: betaToken,
+          body: { status: 'attended' },
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await request<OrderReminderNotificationsDto>('GET', feed, { token: beta.viewer })).body,
+    ).toMatchObject({
+      dueCount: 1,
+      today: [{ id: todayId }],
+      overdue: [],
+      upcoming: [{ id: upcomingId }],
+    });
     expect(
       (
         await request('PATCH', `/subscriptions/companies/${beta.tenant.company.id}`, {
@@ -3910,6 +4020,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ).status,
     ).toBe(200);
     expect((await request('GET', beta.path, { token: beta.tenant.accessToken })).status).toBe(401);
+    expect((await request('GET', feed, { token: betaToken })).status).toBe(401);
   });
 
   it('registra órdenes simples aisladas, corrige su pago y consulta visitas sin número de serie', async () => {

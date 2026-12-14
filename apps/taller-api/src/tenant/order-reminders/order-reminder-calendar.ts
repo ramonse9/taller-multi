@@ -27,6 +27,10 @@ export function orderReminderTiming(
   today: string,
 ): OrderReminderTiming | null {
   if (reminder.status !== OrderReminderStatus.Pending) return null;
-  if (reminder.dueOn === today) return 'today';
-  return reminder.dueOn < today ? 'overdue' : 'upcoming';
+  return pendingReminderTiming(reminder.dueOn, today);
+}
+
+export function pendingReminderTiming(dueOn: string, today: string): OrderReminderTiming {
+  if (dueOn === today) return 'today';
+  return dueOn < today ? 'overdue' : 'upcoming';
 }

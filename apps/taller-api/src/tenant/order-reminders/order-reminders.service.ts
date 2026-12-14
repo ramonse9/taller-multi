@@ -14,7 +14,15 @@ import {
   ResolveOrderReminderDto,
   UpdateOrderReminderDto,
 } from './dto/order-reminder.dto';
-import { orderReminderTiming, workshopReminderDate } from './order-reminder-calendar';
+import {
+  OrderReminderNotificationsDto,
+  ReminderNotificationDto,
+} from './dto/order-reminder-notifications.dto';
+import {
+  orderReminderTiming,
+  pendingReminderTiming,
+  workshopReminderDate,
+} from './order-reminder-calendar';
 import { OrderReminder, OrderReminderMode, OrderReminderStatus } from './order-reminder.model';
 
 const ORDER_SOURCE = {
@@ -30,6 +38,47 @@ type ReminderRow = Omit<OrderReminder, 'orderId' | 'orderMode'>;
 @Injectable()
 export class OrderRemindersService {
   constructor(private readonly tenant: TenantSessionService) {}
+
+  notifications(user: AuthenticatedUser): Promise<OrderReminderNotificationsDto> {
+    return this.tenant.run(user, async (runner, schemaName) => {
+      const schema = quoteIdentifier(schemaName);
+      const localDate = await workshopReminderDate(runner, user.companyId!);
+      const reminders = await runner.manager.query<ReminderNotificationDto[]>(
+        `SELECT r.id, r.message, to_char(r.due_on, 'YYYY-MM-DD') AS "dueOn",
+           json_build_object(
+             'id', COALESCE(service.id, history.id),
+             'mode', CASE WHEN service.id IS NOT NULL THEN $2::text ELSE $3::text END,
+             'folio', COALESCE(service.folio, history.folio)::text,
+             'externalFolio', COALESCE(service.external_folio, history.external_folio)
+           ) AS "order",
+           json_build_object('id', c.id, 'displayName', c.display_name) AS customer,
+           json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name,
+             'year', v.model_year, 'licensePlate', v.license_plate) AS vehicle
+         FROM ${schema}.order_reminders r
+         LEFT JOIN ${schema}.orders service ON service.id = r.service_order_id
+         LEFT JOIN ${schema}.history_orders history ON history.id = r.history_order_id
+         JOIN ${schema}.customers c ON c.id = COALESCE(service.customer_id, history.customer_id)
+         JOIN ${schema}.vehicles v ON v.id = COALESCE(service.vehicle_id, history.vehicle_id)
+         JOIN public.vehicle_brands b ON b.id = v.brand_id
+         JOIN public.vehicle_models m ON m.id = v.model_id
+         WHERE r.status = $1
+         ORDER BY r.due_on, r.created_at, r.id`,
+        [OrderReminderStatus.Pending, OrderReminderMode.Monetary, OrderReminderMode.Simple],
+      );
+      const notifications: OrderReminderNotificationsDto = {
+        localDate,
+        dueCount: 0,
+        today: [],
+        overdue: [],
+        upcoming: [],
+      };
+      for (const reminder of reminders) {
+        notifications[pendingReminderTiming(reminder.dueOn, localDate)].push(reminder);
+      }
+      notifications.dueCount = notifications.today.length + notifications.overdue.length;
+      return notifications;
+    });
+  }
 
   list(user: AuthenticatedUser, mode: OrderReminderMode, orderId: string) {
     return this.withOrder(user, mode, orderId, async (runner, table, foreignKey) => {

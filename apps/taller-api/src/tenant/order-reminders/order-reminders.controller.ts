@@ -32,6 +32,7 @@ import {
   ResolveOrderReminderDto,
   UpdateOrderReminderDto,
 } from './dto/order-reminder.dto';
+import { OrderReminderNotificationsDto } from './dto/order-reminder-notifications.dto';
 import { OrderReminderMode } from './order-reminder.model';
 import { OrderRemindersService } from './order-reminders.service';
 
@@ -42,11 +43,20 @@ import { OrderRemindersService } from './order-reminders.service';
 @UseGuards(JwtAuthGuard, RolesGuard, SubscriptionGuard, PermissionGuard)
 @Roles(PlatformRole.CompanyAdmin, PlatformRole.Admin, PlatformRole.User)
 @RequiresAnyFeature('history_orders', 'service_orders')
-@Controller('order-reminders/:mode/:orderId')
+@Controller('order-reminders')
 export class OrderRemindersController {
   constructor(private readonly reminders: OrderRemindersService) {}
 
-  @Get()
+  @Get('notifications')
+  @Header('Cache-Control', 'private, no-store')
+  @RequiresPermissions('orders.view')
+  @ApiOperation({ summary: 'Consultar recordatorios pendientes para la campana' })
+  @ApiOkResponse({ type: OrderReminderNotificationsDto })
+  notifications(@CurrentUser() user: AuthenticatedUser): Promise<OrderReminderNotificationsDto> {
+    return this.reminders.notifications(user);
+  }
+
+  @Get(':mode/:orderId')
   @Header('Cache-Control', 'private, no-store')
   @RequiresPermissions('orders.view')
   @ApiOperation({ summary: 'Listar todos los recordatorios de una orden, incluidos los resueltos' })
@@ -59,7 +69,7 @@ export class OrderRemindersController {
     return this.reminders.list(user, mode, orderId);
   }
 
-  @Post()
+  @Post(':mode/:orderId')
   @RequiresPermissions('orders.view', 'orders.edit')
   @ApiOperation({ summary: 'Agregar un recordatorio pendiente a una orden' })
   @ApiCreatedResponse({ type: OrderReminderResponseDto })
@@ -72,7 +82,7 @@ export class OrderRemindersController {
     return this.reminders.create(user, mode, orderId, input);
   }
 
-  @Patch(':reminderId')
+  @Patch(':mode/:orderId/:reminderId')
   @RequiresPermissions('orders.view', 'orders.edit')
   @ApiOperation({ summary: 'Editar el mensaje o reprogramar un recordatorio pendiente' })
   @ApiOkResponse({ type: OrderReminderResponseDto })
@@ -87,7 +97,7 @@ export class OrderRemindersController {
     return this.reminders.update(user, mode, orderId, reminderId, input);
   }
 
-  @Patch(':reminderId/status')
+  @Patch(':mode/:orderId/:reminderId/status')
   @RequiresPermissions('orders.view', 'orders.edit')
   @ApiOperation({ summary: 'Marcar un recordatorio pendiente como atendido o cancelado' })
   @ApiOkResponse({ type: OrderReminderResponseDto })
