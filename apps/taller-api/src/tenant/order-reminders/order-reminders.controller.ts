@@ -24,6 +24,7 @@ import { JwtAuthGuard, Roles, RolesGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionGuard, RequiresPermissions } from '../../permissions/permission.guard';
+import { ORDER_REMINDER_WRITE_PERMISSIONS } from '../../permissions/permission-policies';
 import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
 import { RequiresAnyFeature, SubscriptionGuard } from '../../subscriptions/subscription.guard';
 import {
@@ -70,7 +71,7 @@ export class OrderRemindersController {
   }
 
   @Post(':mode/:orderId')
-  @RequiresPermissions('orders.view', 'orders.edit')
+  @RequiresPermissions(...ORDER_REMINDER_WRITE_PERMISSIONS)
   @ApiOperation({ summary: 'Agregar un recordatorio pendiente a una orden' })
   @ApiCreatedResponse({ type: OrderReminderResponseDto })
   create(
@@ -83,7 +84,7 @@ export class OrderRemindersController {
   }
 
   @Patch(':mode/:orderId/:reminderId')
-  @RequiresPermissions('orders.view', 'orders.edit')
+  @RequiresPermissions(...ORDER_REMINDER_WRITE_PERMISSIONS)
   @ApiOperation({ summary: 'Editar el mensaje o reprogramar un recordatorio pendiente' })
   @ApiOkResponse({ type: OrderReminderResponseDto })
   @ApiConflictResponse({ description: 'El recordatorio ya está atendido o cancelado' })
@@ -98,7 +99,7 @@ export class OrderRemindersController {
   }
 
   @Patch(':mode/:orderId/:reminderId/status')
-  @RequiresPermissions('orders.view', 'orders.edit')
+  @RequiresPermissions(...ORDER_REMINDER_WRITE_PERMISSIONS)
   @ApiOperation({ summary: 'Marcar un recordatorio pendiente como atendido o cancelado' })
   @ApiOkResponse({ type: OrderReminderResponseDto })
   @ApiConflictResponse({ description: 'El recordatorio ya está atendido o cancelado' })

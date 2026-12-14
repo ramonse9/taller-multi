@@ -33,6 +33,7 @@ import { PermissionsService } from '../../permissions/permissions.service';
 import {
   ORDER_MANUAL_COST_PERMISSIONS,
   ORDER_PAYMENT_PERMISSIONS,
+  ORDER_REMINDER_WRITE_PERMISSIONS,
 } from '../../permissions/permission-policies';
 import {
   ChangeOrderStatusDto,
@@ -112,6 +113,11 @@ export class OrdersController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateOrderDto,
   ): Promise<OrderResponseDto> {
+    if (input.reminder) {
+      for (const permission of ORDER_REMINDER_WRITE_PERMISSIONS) {
+        this.permissions.assert(user, permission);
+      }
+    }
     return this.secureOrder(user, this.orders.create(user, input));
   }
 

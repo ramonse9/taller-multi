@@ -81,9 +81,9 @@ export class OrderRemindersService {
   }
 
   list(user: AuthenticatedUser, mode: OrderReminderMode, orderId: string) {
-    return this.withOrder(user, mode, orderId, async (runner, table, foreignKey) => {
+    return this.withOrder(user, mode, orderId, async (runner, schema, foreignKey) => {
       const rows = await runner.manager.query<ReminderRow[]>(
-        `SELECT ${REMINDER_COLUMNS} FROM ${table} WHERE ${foreignKey} = $1
+        `SELECT ${REMINDER_COLUMNS} FROM ${schema}.order_reminders WHERE ${foreignKey} = $1
          ORDER BY due_on, created_at, id`,
         [orderId],
       );
@@ -99,19 +99,33 @@ export class OrderRemindersService {
     orderId: string,
     input: CreateOrderReminderDto,
   ) {
-    return this.withOrder(user, mode, orderId, async (runner, table, foreignKey) => {
-      const [row] = await runner.manager.query<ReminderRow[]>(
-        `INSERT INTO ${table} (${foreignKey}, message, due_on) VALUES ($1, $2, $3::date)
-         RETURNING ${REMINDER_COLUMNS}`,
-        [orderId, input.message, input.dueOn],
-      );
+    return this.withOrder(user, mode, orderId, async (runner, schema) => {
+      const row = await this.insertInTransaction(runner, schema, mode, orderId, input);
       return this.toResponse(
-        row!,
+        row,
         mode,
         orderId,
         await workshopReminderDate(runner, user.companyId!),
       );
     });
+  }
+
+  /** Reuses the caller's tenant transaction, including when the order is created. */
+  async insertInTransaction(
+    runner: QueryRunner,
+    schema: string,
+    mode: OrderReminderMode,
+    orderId: string,
+    input: CreateOrderReminderDto,
+  ): Promise<ReminderRow> {
+    const { foreignKey } = ORDER_SOURCE[mode];
+    const [row] = await runner.manager.query<ReminderRow[]>(
+      `INSERT INTO ${schema}.order_reminders (${foreignKey}, message, due_on) VALUES ($1, $2, $3::date)
+       RETURNING ${REMINDER_COLUMNS}`,
+      [orderId, input.message, input.dueOn],
+    );
+    if (!row) throw new Error('No se pudo crear el recordatorio');
+    return row;
   }
 
   update(
@@ -152,11 +166,11 @@ export class OrderRemindersService {
     assignments: string,
     values: Array<string | null>,
   ) {
-    return this.withOrder(user, mode, orderId, async (runner, table, foreignKey) => {
+    return this.withOrder(user, mode, orderId, async (runner, schema, foreignKey) => {
       const identity = [orderId, reminderId];
       const [row] = await runner.manager.query<ReminderRow[]>(
         `WITH changed AS (
-           UPDATE ${table} SET ${assignments}, updated_at = now()
+           UPDATE ${schema}.order_reminders SET ${assignments}, updated_at = now()
            WHERE ${foreignKey} = $1 AND id = $2 AND status = $3
            RETURNING ${REMINDER_COLUMNS}
          ) SELECT * FROM changed`,
@@ -164,7 +178,7 @@ export class OrderRemindersService {
       );
       if (!row) {
         const [existing] = await runner.manager.query<unknown[]>(
-          `SELECT 1 FROM ${table} WHERE ${foreignKey} = $1 AND id = $2`,
+          `SELECT 1 FROM ${schema}.order_reminders WHERE ${foreignKey} = $1 AND id = $2`,
           identity,
         );
         if (!existing) throw new NotFoundException('Recordatorio no encontrado en esta orden');
@@ -183,7 +197,7 @@ export class OrderRemindersService {
     user: AuthenticatedUser,
     mode: OrderReminderMode,
     orderId: string,
-    work: (runner: QueryRunner, table: string, foreignKey: string) => Promise<T>,
+    work: (runner: QueryRunner, schema: string, foreignKey: string) => Promise<T>,
   ): Promise<T> {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
@@ -193,7 +207,7 @@ export class OrderRemindersService {
         [orderId],
       );
       if (!order) throw new NotFoundException('Orden no encontrada en la compañía');
-      return work(runner, `${schema}.order_reminders`, foreignKey);
+      return work(runner, schema, foreignKey);
     });
   }
 

@@ -4,7 +4,7 @@ import { IsEnum, IsString, IsUUID, Matches, NotContains, ValidateIf } from 'clas
 import {
   OrderCustomerResponseDto,
   OrderQueryDto,
-  OrderIntakeDto,
+  CreateOrderIntakeDto,
   OrderStatus,
   OrderVehicleResponseDto,
   PaginatedOrdersResponseDto,
@@ -16,7 +16,7 @@ export enum HistoryPaymentStatus {
   Paid = 'paid',
 }
 
-export class CreateHistoryOrderDto extends OrderIntakeDto {
+export class CreateHistoryOrderDto extends CreateOrderIntakeDto {
   @ApiProperty({ format: 'uuid', example: '4435b072-b994-47bb-9466-a24eff9c360f' })
   @IsUUID()
   customerId!: string;
@@ -38,9 +38,10 @@ export class CreateHistoryOrderDto extends OrderIntakeDto {
   workPerformed!: string;
 }
 
-export class UpdateHistoryOrderDto extends PartialType(CreateHistoryOrderDto, {
-  skipNullProperties: false,
-}) {}
+export class UpdateHistoryOrderDto extends PartialType(
+  OmitType(CreateHistoryOrderDto, ['reminder'] as const),
+  { skipNullProperties: false },
+) {}
 export class ChangeHistoryPaymentDto {
   @ApiProperty({
     enum: HistoryPaymentStatus,

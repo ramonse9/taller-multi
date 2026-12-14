@@ -5,6 +5,8 @@ import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
+import { OrderReminderMode } from '../order-reminders/order-reminder.model';
+import { OrderRemindersService } from '../order-reminders/order-reminders.service';
 import { OrderStatus } from './dto/order.dto';
 import {
   CreateHistoryOrderDto,
@@ -40,7 +42,10 @@ const orderColumns = `'simple' AS mode, o.id, o.folio::text,
 
 @Injectable()
 export class HistoryOrdersService {
-  constructor(private readonly tenant: TenantSessionService) {}
+  constructor(
+    private readonly tenant: TenantSessionService,
+    private readonly reminders: OrderRemindersService,
+  ) {}
 
   list(user: AuthenticatedUser, query: HistoryOrderQueryDto): Promise<PaginatedHistoryOrdersDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
@@ -112,7 +117,18 @@ export class HistoryOrdersService {
           settings.paymentEnabled ? HistoryPaymentStatus.Pending : null,
         ],
       );
-      return this.recordEvent(runner, schema, order!.id, user, 'created');
+      if (!order) throw new Error('No se pudo crear la orden');
+      const detail = await this.recordEvent(runner, schema, order.id, user, 'created');
+      if (input.reminder) {
+        await this.reminders.insertInTransaction(
+          runner,
+          schema,
+          OrderReminderMode.Simple,
+          order.id,
+          input.reminder,
+        );
+      }
+      return detail;
     });
   }
 

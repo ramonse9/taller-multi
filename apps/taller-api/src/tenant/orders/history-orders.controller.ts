@@ -35,7 +35,10 @@ import {
   RequiresPermissions,
   RequiresAnyPermission,
 } from '../../permissions/permission.guard';
-import { ORDER_PAYMENT_PERMISSIONS } from '../../permissions/permission-policies';
+import {
+  ORDER_PAYMENT_PERMISSIONS,
+  ORDER_REMINDER_WRITE_PERMISSIONS,
+} from '../../permissions/permission-policies';
 import { PermissionsService } from '../../permissions/permissions.service';
 import { ChangeOrderStatusDto, OrderStatus } from './dto/order.dto';
 import {
@@ -109,6 +112,11 @@ export class HistoryOrdersController {
   })
   @ApiCreatedResponse({ type: HistoryOrderDetailDto })
   create(@CurrentUser() user: AuthenticatedUser, @Body() input: CreateHistoryOrderDto) {
+    if (input.reminder) {
+      for (const permission of ORDER_REMINDER_WRITE_PERMISSIONS) {
+        this.permissions.assert(user, permission);
+      }
+    }
     return this.orders.create(user, input);
   }
 

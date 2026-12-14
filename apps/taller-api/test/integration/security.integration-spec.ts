@@ -3717,6 +3717,134 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ]);
   });
 
+  it.each(['history', 'essential'] as const)(
+    'guarda orden y recordatorio juntos en %s y revierte el alta si falla el recordatorio',
+    async (plan) => {
+      const simple = plan === 'history';
+      const mode = simple ? 'simple' : 'monetary';
+      const endpoint = simple ? '/history-orders' : '/orders';
+      const tenant = await provisionAndLogin(
+        `Alta avisos ${plan}`,
+        `${plan}.alta.avisos@test.local`,
+        plan,
+      );
+      const token = tenant.accessToken;
+      const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+        token: platformToken,
+        body: { name: `Marca Alta Avisos ${plan}` },
+      });
+      const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+        token: platformToken,
+        body: { brandId: brand.body.id, name: 'Modelo Alta Avisos' },
+      });
+      const customer = await request<ClientResponse>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName: 'Cliente de alta con recordatorio' },
+      });
+      const vehicle = await request<VehicleResponse>(
+        'POST',
+        `/clients/${customer.body.id}/vehicles`,
+        {
+          token,
+          body: { brandId: brand.body.id, modelId: model.body.id, year: 2020, color: 'Gris' },
+        },
+      );
+      const orderInput = {
+        customerId: customer.body.id,
+        vehicleId: vehicle.body.id,
+        ...(simple
+          ? { workPerformed: 'Revisión de frenos' }
+          : {
+              items: [
+                { kind: 'service', description: 'Revisión de frenos', quantity: 1, unitPrice: 100 },
+              ],
+            }),
+      };
+      const create = (body: object, actor = token) =>
+        request<{ id: string }>('POST', endpoint, {
+          token: actor,
+          body: { ...orderInput, ...body },
+        });
+      const path = (orderId: string) => `/order-reminders/${mode}/${orderId}`;
+      const reminder = { message: '  Revisar balatas  ', dueOn: '2028-02-29' };
+      const withReminder = await create({ reminder });
+      expect(withReminder.status).toBe(201);
+      expect((await request('GET', path(withReminder.body.id), { token })).body).toMatchObject([
+        {
+          orderId: withReminder.body.id,
+          orderMode: mode,
+          message: 'Revisar balatas',
+          dueOn: '2028-02-29',
+          status: 'pending',
+        },
+      ]);
+      const creator = await createViewer(
+        tenant.company.id,
+        ['orders.create', 'orders.view'],
+        'alta_sin_gestion',
+      );
+      const withoutReminder = await create({}, creator);
+      expect(withoutReminder.status).toBe(201);
+      expect((await request('GET', path(withoutReminder.body.id), { token })).body).toEqual([]);
+      expect((await create({ reminder }, creator)).status).toBe(403);
+      expect(
+        (
+          await request('PATCH', `${endpoint}/${withReminder.body.id}`, {
+            token,
+            body: { reminder },
+          })
+        ).status,
+      ).toBe(400);
+
+      const schema = quoteIdentifier(tenant.company.schemaName);
+      const tables = simple
+        ? ['history_orders', 'history_order_events', 'order_reminders']
+        : ['orders', 'order_items', 'order_status_history', 'order_reminders'];
+      const snapshot = () =>
+        Promise.all(
+          tables.map((table) =>
+            control.query<Array<{ total: number }>>(
+              `SELECT count(*)::int AS total FROM ${schema}.${table}`,
+            ),
+          ),
+        );
+      const before = await snapshot();
+      for (const invalid of [
+        null,
+        [],
+        [reminder],
+        {},
+        { ...reminder, message: ' ' },
+        { ...reminder, message: 'x'.repeat(201) },
+        { ...reminder, dueOn: '2027-02-29' },
+        { ...reminder, status: 'attended' },
+      ]) {
+        expect((await create({ reminder: invalid })).status).toBe(400);
+      }
+      expect(await snapshot()).toEqual(before);
+
+      // Fail inside PostgreSQL after the order has been inserted, not during DTO validation.
+      await control.query(`ALTER TABLE ${schema}.order_reminders
+        ADD CONSTRAINT reminder_fixture_failure CHECK (message <> 'Fallo simulado de persistencia')`);
+      try {
+        const failed = await create({
+          reminder: { ...reminder, message: 'Fallo simulado de persistencia' },
+        });
+        expect(failed.status).toBe(500);
+        expect(await snapshot()).toEqual(before);
+      } finally {
+        await control.query(
+          `ALTER TABLE ${schema}.order_reminders DROP CONSTRAINT reminder_fixture_failure`,
+        );
+      }
+      const retried = await create({ reminder });
+      expect(retried.status).toBe(201);
+      expect((await request('GET', path(retried.body.id), { token })).body).toMatchObject([
+        { orderId: retried.body.id, status: 'pending' },
+      ]);
+    },
+  );
+
   it('gestiona recordatorios por orden en Historial y Esencial sin cambiar una orden terminada', async () => {
     const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
       token: platformToken,

@@ -10,6 +10,8 @@ import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
+import { OrderReminderMode } from '../order-reminders/order-reminder.model';
+import { OrderRemindersService } from '../order-reminders/order-reminders.service';
 import {
   ChangeOrderStatusDto,
   ChangeOrderPaymentStatusDto,
@@ -174,7 +176,10 @@ interface OrderStatusHistoryRow {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly tenant: TenantSessionService) {}
+  constructor(
+    private readonly tenant: TenantSessionService,
+    private readonly reminders: OrderRemindersService,
+  ) {}
 
   list(user: AuthenticatedUser, query: OrderQueryDto): Promise<PaginatedOrdersResponseDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
@@ -276,6 +281,15 @@ export class OrdersService {
         [orderId, user.id],
       );
       await this.recalculate(runner, schema, orderId, user.id);
+      if (input.reminder) {
+        await this.reminders.insertInTransaction(
+          runner,
+          schema,
+          OrderReminderMode.Monetary,
+          orderId,
+          input.reminder,
+        );
+      }
       return this.getOrder(runner, schema, orderId);
     });
   }

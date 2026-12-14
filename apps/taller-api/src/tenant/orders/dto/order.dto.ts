@@ -8,6 +8,7 @@ import {
   IsEnum,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -18,6 +19,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+
+import { CreateOrderReminderDto } from '../../order-reminders/dto/order-reminder.dto';
 
 const trimString = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -164,7 +167,19 @@ export class OrderIntakeDto {
   mileageKm?: number | null;
 }
 
-export class CreateOrderDto extends OrderIntakeDto {
+export class CreateOrderIntakeDto extends OrderIntakeDto {
+  @ApiPropertyOptional({
+    type: CreateOrderReminderDto,
+    description: 'Recordatorio pendiente asociado al alta',
+  })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => CreateOrderReminderDto)
+  reminder?: CreateOrderReminderDto;
+}
+
+export class CreateOrderDto extends CreateOrderIntakeDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   customerId!: string;
