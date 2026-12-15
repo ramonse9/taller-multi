@@ -11,6 +11,7 @@ import { pdfText } from '../helpers/pdf-text';
 import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1700000054000-company-logo';
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
 import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
+import { WorkshopInformation1700000057000 } from '../../src/database/migrations/public/1700000057000-workshop-information';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -895,6 +896,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         CompanyLogo1700000054000,
         CompanyLogoCleanup1700000055000,
         OrderReminders1700000056000,
+        WorkshopInformation1700000057000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,

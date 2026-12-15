@@ -15,6 +15,18 @@ export class Company {
   @Column({ type: 'varchar', length: 150, unique: true })
   name!: string;
 
+  @Column({ name: 'display_name', type: 'varchar', length: 150, nullable: true })
+  displayName!: string | null;
+
+  @Column({ name: 'contact_address', type: 'varchar', length: 300, nullable: true })
+  contactAddress!: string | null;
+
+  @Column({ name: 'contact_phone', type: 'varchar', length: 40, nullable: true })
+  contactPhone!: string | null;
+
+  @Column({ name: 'contact_email', type: 'varchar', length: 254, nullable: true })
+  contactEmail!: string | null;
+
   @Column({ name: 'logo_public_id', type: 'text', nullable: true, unique: true })
   logoPublicId!: string | null;
 
@@ -45,4 +57,8 @@ export class Company {
 
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
+
+  get workshopDisplayName(): string {
+    return this.displayName?.trim() || this.name;
+  }
 }
