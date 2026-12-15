@@ -3,7 +3,7 @@
   class="dialog-tw m-auto flex-col border-0 text-[var(--ink)] backdrop:bg-black/50 w-[min(72rem,96vw)] max-w-none max-h-[94dvh] overflow-y-auto"
   aria-label="Vista previa del PDF"
   (cancel)="$event.preventDefault(); close()"
-  (click)="$event.target === $event.currentTarget && close()"
+  (click)="closeFromBackdrop($event)"
 >
   <div class="grid gap-3" [attr.aria-busy]="loading()">
     <header class="flex flex-wrap items-center justify-between gap-3">

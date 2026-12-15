@@ -147,6 +147,10 @@ export class PdfPreviewComponent {
     this.dialog?.nativeElement.close();
   }
 
+  closeFromBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget) this.close();
+  }
+
   reset(): void {
     this.close();
     this.closePopup();

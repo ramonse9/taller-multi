@@ -417,6 +417,18 @@ test("el bloqueo de ventanas mantiene el visor y la descarga sin repetir HTTP", 
   f.http.expectNone(() => true);
 });
 
+test("los clics dentro del visor permiten descargar y solo el fondo cierra el diálogo", async (t) => {
+  const f = fixture(t);
+  await f.load();
+  const result = f.preview.closeFromBackdrop({ target: {}, currentTarget: f.dialog });
+  assert.equal(result, undefined);
+  assert.equal(f.dialog.open, true);
+  assert.ok(f.preview.url());
+  f.preview.closeFromBackdrop({ target: f.dialog, currentTarget: f.dialog });
+  assert.equal(f.dialog.open, false);
+  assert.equal(f.preview.url(), null);
+});
+
 test("imprime el visor y ofrece alternativas si el navegador lo impide", async (t) => {
   const f = fixture(t);
   await f.load();
