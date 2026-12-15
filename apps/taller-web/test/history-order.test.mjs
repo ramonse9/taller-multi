@@ -538,7 +538,7 @@ function notification(id, mode, dueOn) {
   };
 }
 
-test("la campana usa el contador del servidor y abre el detalle correcto sin resolver el aviso", async (t) => {
+test("la campana separa los contadores de vencidos y pendientes y abre la orden sin resolver el aviso", async (t) => {
   const f = await reminderBellFixture(t);
   const today = notification("today", "simple", "2028-02-29");
   const overdue = notification("overdue", "monetary", "2028-02-28");
@@ -546,14 +546,16 @@ test("la campana usa el contador del servidor y abre el detalle correcto sin res
   const upcoming = notification("upcoming", "monetary", "2028-03-07");
   const feed = {
     ...emptyReminderFeed,
-    dueCount: 2,
+    dueCount: 1,
     today: [today],
     overdue: [overdue],
     pending: [pending],
     upcoming: [upcoming],
   };
   f.feed().flush(feed);
-  assert.equal(f.bell.dueCount(), 2);
+  assert.equal(f.bell.dueCount(), 1);
+  assert.equal(f.bell.pendingCount(), 2);
+  assert.equal(f.bell.bellLabel(), "Notificaciones, 1 recordatorio vencido, 2 recordatorios pendientes");
   assert.deepEqual(
     f.bell.groups().map(({ label, items }) => [label, items.map(({ id }) => id)]),
     [["Vencidos", ["overdue"]], ["Pendientes", ["today", "pending"]], ["Próximos", ["upcoming"]]],
@@ -588,7 +590,8 @@ test("la campana usa el contador del servidor y abre el detalle correcto sin res
   f.feed().flush(feed);
   f.bell.close();
   assert.equal(dialog.open, false);
-  assert.equal(f.bell.dueCount(), 2);
+  assert.equal(f.bell.dueCount(), 1);
+  assert.equal(f.bell.pendingCount(), 2);
   f.http.expectNone((r) => r.method !== "GET");
 });
 
@@ -604,16 +607,32 @@ test("la campana actualiza al regresar o guardar cambios confirmados, incluso de
   f.bell.refreshOnReturn();
   f.http.expectNone(() => true);
   const item = notification("1", "simple", "2028-02-29");
-  onReturn.flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  onReturn.flush({ ...emptyReminderFeed, today: [item] });
+  assert.equal(f.bell.dueCount(), 0);
+  assert.equal(f.bell.pendingCount(), 1);
+  assert.equal(f.bell.bellLabel(), "Notificaciones, 1 recordatorio pendiente");
+  assert.equal(f.bell.groups()[0].label, "Pendientes");
+  const nextDay = {
+    ...emptyReminderFeed,
+    localDate: "2028-03-01",
+    upcomingFrom: "2028-03-08",
+  };
+  f.bell.refreshOnReturn();
+  f.feed().flush({ ...nextDay, dueCount: 1, overdue: [item] });
   assert.equal(f.bell.dueCount(), 1);
+  assert.equal(f.bell.pendingCount(), 0);
+  assert.equal(f.bell.bellLabel(), "Notificaciones, 1 recordatorio vencido");
+  assert.equal(f.bell.groups()[0].label, "Vencidos");
   f.orders
     .resolveOrderReminder("simple", item.order.id, item.id, "attended")
     .subscribe();
   f.request("PATCH", "order-reminders/simple/order-1/1/status", {
     status: "attended",
   }).flush({ id: item.id });
-  f.feed().flush(emptyReminderFeed);
+  f.feed().flush(nextDay);
   assert.equal(f.bell.dueCount(), 0);
+  assert.equal(f.bell.pendingCount(), 0);
+  assert.equal(f.bell.bellLabel(), "Notificaciones");
   const reminder = { message: item.message, dueOn: item.dueOn };
   f.orders.createHistoryOrder("c", "v", "Revisión", {}, reminder).subscribe();
   f.request("POST", "history-orders", {
@@ -622,7 +641,7 @@ test("la campana actualiza al regresar o guardar cambios confirmados, incluso de
     workPerformed: "Revisión",
     reminder,
   }).flush({ id: item.order.id });
-  f.feed().flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  f.feed().flush({ ...nextDay, dueCount: 1, overdue: [item] });
   assert.equal(f.bell.dueCount(), 1);
   f.orders
     .updateOrderReminder("simple", item.order.id, item.id, reminder)
@@ -639,12 +658,14 @@ test("la campana descarta peticiones y avisos al perder acceso o cambiar de tall
   assert.equal(denied.bell.canView(), false);
   denied.http.expectNone(() => true);
   const f = await reminderBellFixture(t);
-  const item = notification("1", "simple", "2028-02-29");
-  f.feed().flush({ ...emptyReminderFeed, dueCount: 1, today: [item] });
+  const item = notification("1", "simple", "2028-02-28");
+  const today = notification("2", "simple", "2028-02-29");
+  f.feed().flush({ ...emptyReminderFeed, dueCount: 1, overdue: [item], today: [today] });
   f.bell.refresh();
   const pending = f.feed();
   f.user.update((user) => ({ ...user, companyId: "local-b" }));
   assert.equal(f.bell.dueCount(), 0);
+  assert.equal(f.bell.pendingCount(), 0);
   f.auth.contextUpdated.next();
   assert.equal(pending.cancelled, true);
   f.feed().flush(emptyReminderFeed);

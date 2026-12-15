@@ -21,16 +21,23 @@
 }
 .bell-count {
   position: absolute;
-  inset-block-start: -0.25rem;
   inset-inline-end: -0.25rem;
-  min-width: 1.1rem;
-  padding: 0.13rem 0.25rem;
+  min-inline-size: 1.125rem;
+  padding: 0.125rem 0.25rem;
+  border-width: 1px;
+  border-style: solid;
   border-radius: 1rem;
-  background: #ffb18f;
-  color: #492010;
+  text-align: center;
   font-size: 0.68rem;
   line-height: 1.1;
   font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.bell-count-overdue {
+  inset-block-start: -0.25rem;
+}
+.bell-count-pending {
+  inset-block-end: -0.25rem;
 }
 svg {
   display: block;

@@ -77,7 +77,7 @@ export class OrderRemindersService {
       for (const reminder of reminders) {
         notifications[pendingReminderTiming(reminder.dueOn, calendar)].push(reminder);
       }
-      notifications.dueCount = notifications.today.length + notifications.overdue.length;
+      notifications.dueCount = notifications.overdue.length;
       return notifications;
     });
   }

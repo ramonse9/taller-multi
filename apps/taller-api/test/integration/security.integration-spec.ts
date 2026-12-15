@@ -4086,7 +4086,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(notices.body).toEqual({
       localDate: clock!.local_date,
       upcomingFrom: clock!.day_seven,
-      dueCount: 2,
+      dueCount: 1,
       today: [
         expect.objectContaining({
           id: todayId,
@@ -4140,7 +4140,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(
       (await request<OrderReminderNotificationsDto>('GET', feed, { token: beta.viewer })).body,
     ).toMatchObject({
-      dueCount: 1,
+      dueCount: 0,
       today: [{ id: todayId }],
       overdue: [],
       pending: [{ id: pending.id }],

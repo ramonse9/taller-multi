@@ -65,12 +65,29 @@ export class OrderReminderNotificationsComponent implements OnInit {
   readonly loading = signal(false);
   readonly error = signal(false);
   readonly dueCount = computed(() => this.feed()?.dueCount ?? 0);
+  private readonly pendingItems = computed(() => {
+    const feed = this.feed();
+    return feed ? [...feed.today, ...feed.pending] : [];
+  });
+  readonly pendingCount = computed(() => this.pendingItems().length);
+  readonly bellLabel = computed(() => {
+    const parts = ["Notificaciones"];
+    const overdue = this.dueCount();
+    const pending = this.pendingCount();
+    if (overdue) {
+      parts.push(`${overdue} ${overdue === 1 ? "recordatorio vencido" : "recordatorios vencidos"}`);
+    }
+    if (pending) {
+      parts.push(`${pending} ${pending === 1 ? "recordatorio pendiente" : "recordatorios pendientes"}`);
+    }
+    return parts.join(", ");
+  });
   readonly groups = computed(() => {
     const feed = this.feed();
     return feed
       ? [
           { timing: "overdue", label: "Vencidos", items: feed.overdue },
-          { timing: "pending", label: "Pendientes", items: [...feed.today, ...feed.pending] },
+          { timing: "pending", label: "Pendientes", items: this.pendingItems() },
           { timing: "upcoming", label: "Próximos", items: feed.upcoming },
         ].filter((group) => group.items.length > 0)
       : [];

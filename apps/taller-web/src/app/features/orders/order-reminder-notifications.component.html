@@ -1,23 +1,26 @@
 @if (canView()) {
+  @let overdueCount = dueCount();
+  @let pending = pendingCount();
   <button
     type="button"
     class="bell"
     aria-haspopup="dialog"
     aria-controls="order-notifications"
-    [attr.aria-label]="
-      dueCount()
-        ? 'Notificaciones, ' + dueCount() + ' recordatorios por atender'
-        : 'Notificaciones'
-    "
-    title="Notificaciones"
+    [attr.aria-label]="bellLabel()"
+    [title]="bellLabel()"
     (click)="open()"
   >
     <svg aria-hidden="true" viewBox="0 0 24 24">
       <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
     </svg>
-    @if (dueCount()) {
-      <span class="bell-count" aria-hidden="true">{{
-        dueCount() > 99 ? "99+" : dueCount()
+    @if (overdueCount) {
+      <span class="bell-count bell-count-overdue reminder-overdue" aria-hidden="true">{{
+        overdueCount > 99 ? "99+" : overdueCount
+      }}</span>
+    }
+    @if (pending) {
+      <span class="bell-count bell-count-pending reminder-pending" aria-hidden="true">{{
+        pending > 99 ? "99+" : pending
       }}</span>
     }
   </button>

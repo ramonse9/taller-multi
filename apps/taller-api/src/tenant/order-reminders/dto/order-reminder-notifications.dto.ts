@@ -39,7 +39,7 @@ export class OrderReminderNotificationsDto implements OrderReminderCalendar {
   @ApiProperty({ type: String, format: 'date', description: 'Primer día para recordatorios próximos' })
   upcomingFrom!: string;
 
-  @ApiProperty({ description: 'Total de recordatorios pendientes de hoy y vencidos' })
+  @ApiProperty({ description: 'Total de recordatorios vencidos' })
   dueCount!: number;
 
   @ApiProperty({ type: [ReminderNotificationDto] }) today!: ReminderNotificationDto[];
