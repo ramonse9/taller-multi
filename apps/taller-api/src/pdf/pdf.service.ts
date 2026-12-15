@@ -3,6 +3,7 @@ import * as PDFDocument from 'pdfkit';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { TenantSessionService } from '../tenant/tenant-session.service';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
+import { UpdateWorkshopInformationDto } from '../tenant/workshop-information/dto/workshop-information.dto';
 import { PdfLayout } from './pdf-layout';
 import { PdfWorkshop, readPdfWorkshop } from './pdf-workshop';
 
@@ -13,14 +14,22 @@ export class PdfService {
     private readonly logos: CompanyLogoService,
   ) {}
 
-  async generate(user: AuthenticatedUser, render: (layout: PdfLayout) => void): Promise<Buffer> {
+  async generate(
+    user: AuthenticatedUser,
+    render: (layout: PdfLayout) => void,
+    { draft, temporaryLogo }: { draft?: UpdateWorkshopInformationDto; temporaryLogo?: Buffer } = {},
+  ): Promise<Buffer> {
     const workshop = await this.tenant.run(user, (runner) =>
-      readPdfWorkshop(runner, user.companyId!),
+      readPdfWorkshop(runner, user.companyId!, draft),
     );
-    try {
-      workshop.logo = await this.logos.read(user);
-    } catch {
-      // Branding is optional. Tenant authorization above remains mandatory.
+    if (temporaryLogo) {
+      workshop.logo = temporaryLogo;
+    } else {
+      try {
+        workshop.logo = await this.logos.read(user);
+      } catch {
+        // Branding is optional. Tenant authorization above remains mandatory.
+      }
     }
     return this.render(workshop, render);
   }

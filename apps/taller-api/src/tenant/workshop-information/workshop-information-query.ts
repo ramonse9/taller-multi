@@ -1,11 +1,15 @@
 import { QueryRunner } from 'typeorm';
 import { Company } from '../../companies/entities/company.entity';
-import { WorkshopInformationResponseDto } from './dto/workshop-information.dto';
+import {
+  UpdateWorkshopInformationDto,
+  WorkshopInformationResponseDto,
+} from './dto/workshop-information.dto';
 
 /** Reads only the profile fields in the caller's authorized company transaction. */
 export async function readWorkshopInformation(
   runner: QueryRunner,
   id: string,
+  draft: UpdateWorkshopInformationDto = {},
 ): Promise<WorkshopInformationResponseDto> {
   const company = await runner.manager.findOneOrFail(Company, {
     where: { id },
@@ -18,11 +22,18 @@ export async function readWorkshopInformation(
       contactEmail: true,
     },
   });
+  const {
+    displayName = company.displayName,
+    contactAddress = company.contactAddress,
+    contactPhone = company.contactPhone,
+    contactEmail = company.contactEmail,
+  } = draft;
+  company.displayName = displayName;
   return {
-    displayName: company.displayName,
+    displayName,
     workshopDisplayName: company.workshopDisplayName,
-    contactAddress: company.contactAddress,
-    contactPhone: company.contactPhone,
-    contactEmail: company.contactEmail,
+    contactAddress,
+    contactPhone,
+    contactEmail,
   };
 }

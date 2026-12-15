@@ -12115,6 +12115,110 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(logoFiles.size).toBe(0);
   });
 
+  it('previsualiza el encabezado PDF del taller con un borrador y un logo temporal sin guardar cambios', async () => {
+    const tenant = await provisionAndLogin('Taller Vista Previa', 'vista_pdf@test.local', 'history');
+    const other = await provisionAndLogin('Otro Taller Vista', 'otra_vista_pdf@test.local', 'essential');
+    const viewer = await createViewer(tenant.company.id, ['orders.view'], 'visor_vista_pdf');
+    const token = tenant.accessToken;
+    const path = '/company/information/preview';
+    const existing = {
+      displayName: 'Perfil Guardado Vista',
+      contactAddress: 'Calle Guardada 10',
+      contactPhone: '+52 669 555 0102',
+      contactEmail: 'guardado@example.com',
+    };
+    const saved = await request('PATCH', '/company/information', { token, body: existing });
+    expect(saved.status).toBe(200);
+    const webp = Buffer.from(
+      'UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoIAAQAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=',
+      'base64',
+    );
+    const appendLogo = (form: FormData, image: Buffer) => {
+      form.append('logo', new Blob([new Uint8Array(image)], { type: 'image/webp' }), 'logo.webp');
+    };
+    const preview = (accessToken?: string, fields: Record<string, string> = {}, image?: Buffer, query = '') => {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(fields)) form.set(key, value);
+      if (image) appendLogo(form, image);
+      return fetch(baseUrl + path + query, {
+        method: 'POST',
+        ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+        body: form,
+      });
+    };
+
+    expect((await preview()).status).toBe(401);
+    for (const unauthorized of [viewer, platformToken]) expect((await preview(unauthorized)).status).toBe(403);
+    expect((await preview(token, { companyId: other.company.id })).status).toBe(400);
+    expect((await preview(token, { contactEmail: 'incorrecto' })).status).toBe(400);
+    expect((await preview(token, { displayName: 'a'.repeat(151) })).status).toBe(400);
+    expect((await preview(token, {}, Buffer.from('archivo inválido'))).status).toBe(415);
+    expect((await preview(token, {}, Buffer.alloc(2 * 1024 * 1024 + 1))).status).toBe(413);
+
+    const noLogo = await preview(token);
+    expect(noLogo.status).toBe(200);
+    expect(noLogo.headers.get('content-type')).toBe('application/pdf');
+    expect(noLogo.headers.get('content-disposition')).toBe('inline; filename="vista-previa-taller.pdf"');
+    expect(noLogo.headers.get('cache-control')).toBe('private, no-store');
+    const textOnly = Buffer.from(await noLogo.arrayBuffer());
+    expect(textOnly.toString('latin1')).not.toContain('/Subtype /Image');
+    expect(pdfText(textOnly)).toContain('Perfil Guardado Vista');
+    expect(pdfText(textOnly)).toContain('Documento de muestra');
+
+    const fromOther = await preview(other.accessToken, {}, undefined, `?companyId=${tenant.company.id}`);
+    expect(fromOther.status).toBe(200);
+    const otherText = pdfText(Buffer.from(await fromOther.arrayBuffer()));
+    expect(otherText).toContain(other.company.name);
+    expect(otherText).not.toContain(existing.displayName);
+    expect(otherText).not.toContain(existing.contactEmail);
+
+    const originalLogo = new FormData();
+    appendLogo(originalLogo, webp);
+    expect((await fetch(baseUrl + '/company/logo', {
+      method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: originalLogo,
+    })).status).toBe(204);
+    const storedLogo = await requestBinary('/company/logo', token);
+    expect(storedLogo.status).toBe(200);
+    const withStored = await preview(token);
+    expect(withStored.status).toBe(200);
+    expect(Buffer.from(await withStored.arrayBuffer()).toString('latin1')).toContain('/Subtype /Image');
+
+    const uploads = logoStorage.upload.mock.calls.length;
+    const reads = logoStorage.read.mock.calls.length;
+    const removals = logoStorage.remove.mock.calls.length;
+    const replacementPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAABgAAAAMCAIAAAD3UuoiAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHElEQVQokWNQqi6hCmIYNUhpNIyURtNRNc5AAAA+rzMwDIof8QAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const draft = { displayName: '  Perfil Borrador Vista  ', contactAddress: '', contactEmail: 'borrador@example.com' };
+    const temporary = await preview(token, draft, replacementPng);
+    expect(temporary.status).toBe(200);
+    const bytes = Buffer.from(await temporary.arrayBuffer());
+    expect(bytes.toString('latin1')).toContain('/Subtype /Image');
+    expect(bytes.toString('latin1')).toContain('/Width 24');
+    const text = pdfText(bytes);
+    for (const value of [draft.displayName.trim(), existing.contactPhone, draft.contactEmail]) {
+      expect(text).toContain(value);
+    }
+    for (const value of [existing.displayName, existing.contactAddress, existing.contactEmail]) {
+      expect(text).not.toContain(value);
+    }
+    expect(logoStorage.upload).toHaveBeenCalledTimes(uploads);
+    expect(logoStorage.read).toHaveBeenCalledTimes(reads);
+    expect(logoStorage.remove).toHaveBeenCalledTimes(removals);
+    expect((await request('GET', '/company/information', { token })).body).toEqual(saved.body);
+    expect((await requestBinary('/company/logo', token)).body).toEqual(storedLogo.body);
+
+    logoStorage.read.mockRejectedValueOnce(new Error('Cloudinary offline'));
+    const fallback = await preview(token, { displayName: '   ' });
+    expect(fallback.status).toBe(200);
+    const fallbackBytes = Buffer.from(await fallback.arrayBuffer());
+    expect(fallbackBytes.toString('latin1')).not.toContain('/Subtype /Image');
+    expect(pdfText(fallbackBytes)).toContain(tenant.company.name);
+    expect(pdfText(fallbackBytes)).not.toContain(existing.displayName);
+    expect((await request('DELETE', '/company/logo', { token })).status).toBe(204);
+  });
+
   it('consulta datos PDF seguros de ambas modalidades con PostgreSQL y aislamiento por tenant', async () => {
     const tenant = await provisionAndLogin('PDF datos', 'pdfdatos@test.local', 'essential');
     const foreign = await provisionAndLogin('PDF ajeno', 'pdfajeno@test.local', 'history');

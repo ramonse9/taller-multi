@@ -10,10 +10,16 @@ import { VehicleHistoryCustomersController } from './vehicle-history-customers.c
 
 import { VehicleHistoryPdfService } from './vehicle-history-pdf.service';
 import { VehicleHistoryPdfController } from './vehicle-history-pdf.controller';
+import { WorkshopPdfPreviewController } from './workshop-pdf-preview.controller';
 
 @Module({
   imports: [TenantModule],
-  controllers: [OrderPdfController, VehicleHistoryCustomersController, VehicleHistoryPdfController],
+  controllers: [
+    OrderPdfController,
+    VehicleHistoryCustomersController,
+    VehicleHistoryPdfController,
+    WorkshopPdfPreviewController,
+  ],
   providers: [
     PdfService,
     VehicleHistoryPdfService,
