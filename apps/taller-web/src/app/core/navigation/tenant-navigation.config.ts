@@ -188,8 +188,8 @@ export const TENANT_NAVIGATION: readonly TenantNavigationItem[] = [
     roles: ["company_admin", "admin"],
   },
   {
-    label: "Logotipo del taller",
-    description: "Administra la imagen que aparecerá en los PDF del taller.",
+    label: "Información del taller",
+    description: "Administra el nombre, los datos de contacto y el logotipo del taller.",
     link: "/company/logo",
     icon: "catalog",
     homeGroup: "management",

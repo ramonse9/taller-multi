@@ -1,0 +1,149 @@
+<section
+  class="form-card-tw p-4 sm:p-6"
+  aria-labelledby="workshop-details-title"
+>
+  <h2
+    id="workshop-details-title"
+    class="m-0 mb-4 font-[var(--display)] text-2xl font-semibold"
+  >
+    Datos del taller
+  </h2>
+  @if (loading()) {
+    <p class="m-0 text-sm" role="status">Cargando información del taller…</p>
+  } @else if (loadError()) {
+    <div class="flex flex-wrap items-center gap-3" role="alert">
+      <span class="field-error">{{ loadError() }}</span>
+      <button class="secondary-tw min-h-11" type="button" (click)="load()">
+        Reintentar
+      </button>
+    </div>
+  } @else if (data(); as current) {
+    <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <fieldset
+        class="m-0 grid min-w-0 gap-4 border-0 p-0 sm:grid-cols-2"
+        [disabled]="saving()"
+      >
+        <div class="min-w-0 sm:col-span-2">
+          @let nameError = fieldError("displayName");
+          <label class="field-label" for="workshop-display-name"
+            >Nombre visible</label
+          >
+          <input
+            class="field-control"
+            id="workshop-display-name"
+            formControlName="displayName"
+            autocomplete="organization"
+            [maxlength]="limits.displayName"
+            [placeholder]="
+              current.displayName ? '' : current.workshopDisplayName
+            "
+            [attr.aria-invalid]="nameError ? true : null"
+            [attr.aria-describedby]="
+              nameError
+                ? 'workshop-name-help workshop-name-error'
+                : 'workshop-name-help'
+            "
+          />
+          <p id="workshop-name-help" class="field-hint m-0 mt-1">
+            Si lo dejas vacío, se usará el nombre actual del taller.
+          </p>
+          @if (nameError) {
+            <p id="workshop-name-error" class="field-error">{{ nameError }}</p>
+          }
+        </div>
+
+        <div class="min-w-0 sm:col-span-2">
+          @let addressError = fieldError("contactAddress");
+          <label class="field-label" for="workshop-address">Dirección</label>
+          <textarea
+            class="field-control"
+            id="workshop-address"
+            formControlName="contactAddress"
+            rows="2"
+            autocomplete="street-address"
+            [maxlength]="limits.contactAddress"
+            [attr.aria-invalid]="addressError ? true : null"
+            [attr.aria-describedby]="
+              addressError ? 'workshop-address-error' : null
+            "
+          ></textarea>
+          @if (addressError) {
+            <p id="workshop-address-error" class="field-error">
+              {{ addressError }}
+            </p>
+          }
+        </div>
+
+        <div class="min-w-0">
+          @let phoneError = fieldError("contactPhone");
+          <label class="field-label" for="workshop-phone"
+            >Teléfono de contacto</label
+          >
+          <input
+            class="field-control"
+            id="workshop-phone"
+            formControlName="contactPhone"
+            type="tel"
+            autocomplete="tel"
+            [maxlength]="limits.contactPhone"
+            placeholder="+52 (669) 555-0100"
+            [attr.aria-invalid]="phoneError ? true : null"
+            [attr.aria-describedby]="phoneError ? 'workshop-phone-error' : null"
+          />
+          @if (phoneError) {
+            <p id="workshop-phone-error" class="field-error">
+              {{ phoneError }}
+            </p>
+          }
+        </div>
+
+        <div class="min-w-0">
+          @let emailError = fieldError("contactEmail");
+          <label class="field-label" for="workshop-email"
+            >Correo de contacto</label
+          >
+          <input
+            class="field-control"
+            id="workshop-email"
+            formControlName="contactEmail"
+            type="email"
+            autocomplete="email"
+            [maxlength]="limits.contactEmail"
+            placeholder="taller@ejemplo.com"
+            [attr.aria-invalid]="emailError ? true : null"
+            [attr.aria-describedby]="emailError ? 'workshop-email-error' : null"
+          />
+          @if (emailError) {
+            <p id="workshop-email-error" class="field-error">
+              {{ emailError }}
+            </p>
+          }
+        </div>
+
+        <button
+          class="primary min-h-11 w-full sm:col-span-2 sm:w-fit"
+          type="submit"
+          [disabled]="!form.dirty"
+        >
+          {{ saving() ? "Guardando…" : "Guardar información" }}
+        </button>
+      </fieldset>
+      @if (saveError()) {
+        <p
+          class="mt-4 bg-[#ffdcd2] px-4 py-3 text-sm text-[#8e3214] dark:bg-[#633d3d] dark:text-[#ffd9d4]"
+          role="alert"
+        >
+          {{ saveError() }}
+        </p>
+      }
+      @if (notice()) {
+        <p
+          class="mt-4 bg-[#cfe9da] px-4 py-3 text-sm text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]"
+          role="status"
+        >
+          {{ notice() }}
+        </p>
+      }
+    </form>
+  }
+</section>

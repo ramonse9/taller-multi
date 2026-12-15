@@ -21,6 +21,7 @@ import {
   HttpTestingController,
 } from "@angular/common/http/testing";
 import { DomSanitizer } from "@angular/platform-browser";
+import { FormBuilder } from "@angular/forms";
 import { of, Subject, TimeoutError } from "rxjs";
 
 registerHooks({
@@ -72,6 +73,10 @@ const { CompanyLogoPage } =
   await import("../src/app/features/company-logo/company-logo.page.ts");
 const { CompanyLogoService } =
   await import("../src/app/features/company-logo/company-logo.service.ts");
+const { WorkshopInformationFormComponent } =
+  await import("../src/app/features/company-logo/workshop-information-form.component.ts");
+const { WorkshopInformationService } =
+  await import("../src/app/features/company-logo/workshop-information.service.ts");
 function fixture(t, mode = "monetary", overrides = {}) {
   const urls = [],
     revoked = [];
@@ -137,6 +142,11 @@ function fixture(t, mode = "monetary", overrides = {}) {
       {
         provide: CompanyLogoService,
         useFactory: () => new CompanyLogoService(),
+      },
+      { provide: FormBuilder, useFactory: () => new FormBuilder() },
+      {
+        provide: WorkshopInformationService,
+        useFactory: () => new WorkshopInformationService(),
       },
       { provide: OrdersService, useFactory: () => new OrdersService() },
       { provide: AuthService, useValue: auth },
@@ -679,6 +689,60 @@ test("un cambio de contexto descarta la selección del historial", (t) => {
   f.auth.contextUpdated.next();
   assert.equal(f.button.choosing(), false);
   assert.equal(f.button.summary(), null);
+});
+
+const savedWorkshop = {
+  displayName: null,
+  workshopDisplayName: "Taller de prueba",
+  contactAddress: "Calle Ejemplo 30\nMazatlán",
+  contactPhone: "+52 (669) 555-0100",
+  contactEmail: "taller@example.com",
+};
+
+test("información del taller carga los datos y actualiza solo los campos editados", (t) => {
+  const { injector, http } = fixture(t);
+  const page = runInInjectionContext(injector, () => new WorkshopInformationFormComponent());
+  const path = "/company/information";
+  http.expectOne((r) => r.method === "GET" && r.url.endsWith(path)).flush(savedWorkshop);
+  assert.equal(page.data().workshopDisplayName, "Taller de prueba");
+  assert.deepEqual(page.form.getRawValue(), {
+    displayName: "",
+    contactAddress: savedWorkshop.contactAddress,
+    contactPhone: savedWorkshop.contactPhone,
+    contactEmail: savedWorkshop.contactEmail,
+  });
+  page.form.patchValue({ contactAddress: "  ", displayName: " Servicio del Pacífico " });
+  page.save();
+  page.save();
+  const patch = http.expectOne((r) => r.method === "PATCH" && r.url.endsWith(path));
+  assert.equal(patch.request.headers.get("Authorization"), "Bearer access-token");
+  assert.deepEqual(patch.request.body, { displayName: "Servicio del Pacífico", contactAddress: null });
+  patch.flush({ ...savedWorkshop, ...patch.request.body, workshopDisplayName: "Servicio del Pacífico" });
+  assert.equal(page.notice(), "Se guardó la información del taller.");
+  assert.equal(page.form.controls.contactAddress.value, "");
+  assert.equal(page.form.dirty, false);
+  page.save();
+  http.expectNone((r) => r.method === "PATCH");
+});
+
+test("información del taller permite reintentar y conserva el borrador si falla el guardado", (t) => {
+  const { injector, http } = fixture(t);
+  const page = runInInjectionContext(injector, () => new WorkshopInformationFormComponent());
+  const unavailable = { status: 503, statusText: "Unavailable" };
+  http.expectOne((r) => r.method === "GET").flush({ message: "Sin conexión" }, unavailable);
+  assert.equal(page.loadError(), "Sin conexión");
+  page.load();
+  http.expectOne((r) => r.method === "GET").flush(savedWorkshop);
+  page.form.patchValue({ contactPhone: "12x", contactEmail: "incorrecto", displayName: "a".repeat(151) });
+  page.save();
+  for (const field of ["contactPhone", "contactEmail", "displayName"]) assert.ok(page.fieldError(field));
+  http.expectNone((r) => r.method === "PATCH");
+  page.form.patchValue({ contactPhone: "+52 (669) 555-0101", contactEmail: savedWorkshop.contactEmail, displayName: "" });
+  page.save();
+  http.expectOne((r) => r.method === "PATCH").flush({ message: "Sin conexión" }, unavailable);
+  assert.equal(page.saveError(), "Sin conexión");
+  assert.equal(page.form.controls.contactPhone.value, "+52 (669) 555-0101");
+  assert.equal(page.data().contactPhone, savedWorkshop.contactPhone);
 });
 
 test("logo conserva la imagen vigente si falla el reemplazo y libera URLs al salir", (t) => {

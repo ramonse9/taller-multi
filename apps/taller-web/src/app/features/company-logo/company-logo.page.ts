@@ -11,12 +11,14 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { CompanyLogoService } from "./company-logo.service";
+import { WorkshopInformationFormComponent } from "./workshop-information-form.component";
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 @Component({
   selector: "app-company-logo-page",
+  imports: [WorkshopInformationFormComponent],
   templateUrl: "./company-logo.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

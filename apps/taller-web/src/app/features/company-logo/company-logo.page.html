@@ -7,18 +7,17 @@
       <h1
         class="m-0 font-[var(--display)] text-[clamp(2rem,6vw,3.5rem)] font-semibold tracking-[-.04em]"
       >
-        Logotipo del taller
+        Información del taller
       </h1>
-      <p class="mt-2 text-sm text-[#63717d] dark:text-[#afbed0]">
-        El logotipo aparecerá en los PDF de órdenes e historiales de vehículos
-        del taller.
-      </p>
     </header>
 
-    <section class="form-card-tw p-4 sm:p-6">
+    <app-workshop-information-form class="mb-6 block" />
+
+    <section class="form-card-tw p-4 sm:p-6" aria-labelledby="workshop-logo-title">
+      <h2 id="workshop-logo-title" class="m-0 mb-4 font-[var(--display)] text-2xl font-semibold">Logotipo</h2>
       <div class="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div>
-          <h2 class="field-label">Vista previa</h2>
+          <h3 class="field-label">Logotipo actual</h3>
           <div
             class="relative grid min-h-40 place-items-center border border-[#d5dce3] bg-[#f4f6f8] p-4 text-center text-sm text-[#63717d] dark:border-[#38516d] dark:bg-[#22364d] dark:text-[#afbed0]"
             [attr.aria-busy]="loading()"
@@ -44,7 +43,7 @@
 
         <div class="min-w-0 space-y-4">
           <div>
-            <h2 class="field-label">Archivo del logotipo</h2>
+            <h3 class="field-label">Archivo del logotipo</h3>
             <p
               class="mb-2 text-sm text-[#63717d] dark:text-[#afbed0]"
               id="logo-file-help"

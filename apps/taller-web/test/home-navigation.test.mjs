@@ -146,7 +146,7 @@ test("Contabilidad muestra sólo consulta operativa y facturación por permisos"
   assert.deepEqual(visibleModules(userContext), expectedModules);
   assert.deepEqual(visibleModules(adminContext), [
     ...expectedModules.slice(0, -1),
-    "Logotipo del taller",
+    "Información del taller",
     "Seguridad",
   ]);
   assert.deepEqual(visibleActions(userContext), []);
@@ -535,20 +535,20 @@ test("Historial ofrece al administrador solo las acciones y módulos contratados
     "Clientes",
     "Marcas y modelos",
     "Usuarios",
-    "Logotipo del taller",
+    "Información del taller",
     "Seguridad",
   ]);
   assert.deepEqual(visibleActions({ ...admin, subscriptionUsable: false }), []);
 });
 
-test("el logotipo de Historial aparece en Administración para los roles autorizados", () => {
-  const logo = TENANT_NAVIGATION.find((item) => item.link === "/company/logo");
-  assert.equal(logo?.homeGroup, "management");
+test("Información del taller aparece en Administración de Historial para los roles autorizados", () => {
+  const workshop = TENANT_NAVIGATION.find((item) => item.link === "/company/logo");
+  assert.equal(workshop?.homeGroup, "management");
   for (const role of ["company_admin", "admin", "user", "platform_admin"]) {
     const admin = role === "company_admin" || role === "admin";
     const access = { ...historyContext, role, features: [], permissions: [] };
-    assert.equal(isTenantAccessAllowed(logo, access), admin);
-    assert.equal(isTenantAccessAllowed(logo, { ...access, subscriptionUsable: false }), false);
+    assert.equal(isTenantAccessAllowed(workshop, access), admin);
+    assert.equal(isTenantAccessAllowed(workshop, { ...access, subscriptionUsable: false }), false);
   }
 });
 
