@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   inject,
+  input,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
@@ -14,6 +15,7 @@ import {
 } from "@angular/forms";
 import { finalize } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
+import { PdfPreviewComponent } from "../../shared/pdf/pdf-preview.component";
 import {
   WorkshopInformation,
   WorkshopInformationFields,
@@ -43,7 +45,7 @@ function optionalText(
 
 @Component({
   selector: "app-workshop-information-form",
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, PdfPreviewComponent],
   templateUrl: "./workshop-information-form.component.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -51,6 +53,7 @@ export class WorkshopInformationFormComponent {
   private readonly information = inject(WorkshopInformationService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly builder = inject(FormBuilder).nonNullable;
+  readonly selectedLogo = input<File | null>(null);
   readonly data = signal<WorkshopInformation | null>(null);
   readonly loading = signal(false);
   readonly saving = signal(false);
@@ -147,6 +150,20 @@ export class WorkshopInformationFormComponent {
             ),
           ),
       });
+  }
+
+  openPreview(preview: PdfPreviewComponent): void {
+    if (!this.data() || this.saving() || preview.opened()) return;
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      return;
+    }
+    const draft = this.form.getRawValue();
+    const logo = this.selectedLogo();
+    preview.open(
+      () => this.information.preview(draft, logo),
+      "vista-previa-taller.pdf",
+    );
   }
 
   fieldError(field: keyof WorkshopInformationFields): string {

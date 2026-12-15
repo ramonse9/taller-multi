@@ -25,4 +25,19 @@ export class WorkshopInformationService {
   update(changes: Partial<WorkshopInformationFields>) {
     return this.http.patch<WorkshopInformation>(this.url, changes);
   }
+
+  preview(
+    draft: Record<keyof WorkshopInformationFields, string>,
+    logo: File | null,
+  ) {
+    const body = new FormData();
+    for (const [field, value] of Object.entries(draft)) {
+      body.set(field, value.trim());
+    }
+    if (logo) body.set("logo", logo);
+    return this.http.post(`${this.url}/preview`, body, {
+      observe: "response",
+      responseType: "blob",
+    });
+  }
 }

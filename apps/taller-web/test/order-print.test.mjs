@@ -745,6 +745,76 @@ test("información del taller permite reintentar y conserva el borrador si falla
   assert.equal(page.data().contactPhone, savedWorkshop.contactPhone);
 });
 
+test("la vista previa usa el borrador y el logo seleccionado sin guardar ni restablecer el formulario", async (t) => {
+  const { injector, http, preview, dialog } = fixture(t);
+  const page = runInInjectionContext(injector, () => new WorkshopInformationFormComponent());
+  http.expectOne((r) => r.method === "GET").flush(savedWorkshop);
+  const logo = new File(["logo temporal"], "taller.png", { type: "image/png" });
+  page.selectedLogo = signal(logo);
+  page.form.patchValue({ displayName: " Servicio del Pacífico ", contactAddress: "  " });
+  page.form.markAsDirty();
+  const draft = page.form.getRawValue();
+
+  page.openPreview(preview);
+  page.openPreview(preview);
+  const request = http.expectOne((r) => r.url.endsWith("/company/information/preview"));
+  assert.equal(request.request.method, "POST");
+  assert.equal(request.request.responseType, "blob");
+  assert.equal(request.request.headers.get("Authorization"), "Bearer access-token");
+  const body = request.request.body;
+  assert.equal(body.get("displayName"), "Servicio del Pacífico");
+  assert.equal(body.get("contactAddress"), "");
+  assert.equal(body.get("contactPhone"), savedWorkshop.contactPhone);
+  assert.equal(body.get("contactEmail"), savedWorkshop.contactEmail);
+  assert.equal(body.get("logo"), logo);
+  assert.equal(preview.loading(), true);
+  assert.equal(dialog.open, true);
+  request.flush(blob(), { headers: { "Content-Type": "application/pdf" } });
+  await settle();
+  assert.equal(preview.loading(), false);
+  assert.equal(preview.filename(), "vista-previa-taller.pdf");
+  assert.ok(preview.url());
+  preview.close();
+  assert.equal(dialog.open, false);
+  assert.deepEqual(page.form.getRawValue(), draft);
+  assert.equal(page.form.dirty, true);
+  assert.equal(page.selectedLogo(), logo);
+  assert.deepEqual(page.data(), savedWorkshop);
+  http.expectNone((r) => r.method === "PATCH" || r.method === "PUT");
+});
+
+test("la vista previa valida el borrador, muestra el error y permite reintentar sin adjuntar logo", async (t) => {
+  const { injector, http, preview, dialog } = fixture(t);
+  const page = runInInjectionContext(injector, () => new WorkshopInformationFormComponent());
+  http.expectOne((r) => r.method === "GET").flush(savedWorkshop);
+  page.form.controls.contactPhone.setValue("incorrecto");
+  page.openPreview(preview);
+  assert.equal(dialog.open, false);
+  assert.match(page.fieldError("contactPhone"), /teléfono válido/);
+  http.expectNone(() => true);
+
+  page.form.controls.contactPhone.setValue(savedWorkshop.contactPhone);
+  page.openPreview(preview);
+  const request = () => http.expectOne((r) => r.url.endsWith("/company/information/preview"));
+  const first = request();
+  assert.equal(first.request.body.has("logo"), false);
+  first.flush(new Blob(['{"message":"No pudimos preparar la muestra"}']), {
+    status: 503,
+    statusText: "Service Unavailable",
+  });
+  await settle();
+  assert.equal(preview.error(), "No pudimos preparar la muestra");
+  assert.equal(preview.loading(), false);
+  preview.load();
+  const retry = request();
+  assert.equal(retry.request.body.has("logo"), false);
+  assert.equal(preview.loading(), true);
+  preview.close();
+  assert.equal(retry.cancelled, true);
+  assert.equal(page.form.controls.contactPhone.value, savedWorkshop.contactPhone);
+  http.expectNone((r) => r.method === "PATCH" || r.method === "PUT");
+});
+
 test("logo conserva la imagen vigente si falla el reemplazo y libera URLs al salir", (t) => {
   const f = fixture(t);
   const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
