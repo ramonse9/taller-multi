@@ -8,7 +8,13 @@ import { pdfText } from '../../test/helpers/pdf-text';
 describe('Vehicle history PDF', () => {
   const pdf = new PdfService({} as TenantSessionService, {} as CompanyLogoService);
   const fixture = (): VehicleHistoryPdfData => ({
-    workshop: { name: 'Taller', logo: Buffer.from('invalid') },
+    workshop: {
+      name: 'Taller',
+      contactAddress: null,
+      contactPhone: null,
+      contactEmail: null,
+      logo: Buffer.from('invalid'),
+    },
     vehicle: {
       id: 'v',
       brandName: 'Toyota',

@@ -3,6 +3,7 @@ import {
   OrderStatus,
   OrderVehicleResponseDto,
 } from '../tenant/orders/dto/order.dto';
+import { PdfWorkshop } from './pdf-workshop';
 
 export type OrderPdfMode = 'simple' | 'monetary';
 
@@ -18,7 +19,7 @@ export interface OrderPdfItem {
 }
 
 export interface OrderPdfData {
-  workshop: { name: string; logo: Buffer | null };
+  workshop: PdfWorkshop;
   order: {
     id: string;
     mode: OrderPdfMode;

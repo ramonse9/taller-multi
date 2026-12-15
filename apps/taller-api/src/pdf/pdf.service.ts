@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { TenantSessionService } from '../tenant/tenant-session.service';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
 import { PdfLayout } from './pdf-layout';
+import { PdfWorkshop, readPdfWorkshop } from './pdf-workshop';
 
 @Injectable()
 export class PdfService {
@@ -13,27 +14,19 @@ export class PdfService {
   ) {}
 
   async generate(user: AuthenticatedUser, render: (layout: PdfLayout) => void): Promise<Buffer> {
-    const name = await this.tenant.run(user, async (runner) => {
-      const [company] = await runner.manager.query<{ name: string }[]>(
-        'SELECT name FROM public.companies WHERE id = $1',
-        [user.companyId],
-      );
-      return company!.name;
-    });
-    let logo: Buffer | null = null;
+    const workshop = await this.tenant.run(user, (runner) =>
+      readPdfWorkshop(runner, user.companyId!),
+    );
     try {
-      logo = await this.logos.read(user);
+      workshop.logo = await this.logos.read(user);
     } catch {
       // Branding is optional. Tenant authorization above remains mandatory.
     }
-    return this.render({ name, logo }, render);
+    return this.render(workshop, render);
   }
 
   /** Render trusted data already loaded by an authorized tenant query. No I/O or storage. */
-  render(
-    workshop: { name: string; logo: Buffer | null },
-    render: (layout: PdfLayout) => void,
-  ): Promise<Buffer> {
+  render(workshop: PdfWorkshop, render: (layout: PdfLayout) => void): Promise<Buffer> {
     const doc = new PDFDocument({
       size: 'LETTER',
       margins: { top: 116, bottom: 74, left: 42, right: 42 },
@@ -46,7 +39,7 @@ export class PdfService {
       doc.on('error', reject);
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       try {
-        const layout = new PdfLayout(doc, workshop.name, workshop.logo, new Date());
+        const layout = new PdfLayout(doc, workshop, new Date());
         render(layout);
         layout.finish();
         doc.end();

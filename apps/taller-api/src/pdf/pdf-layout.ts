@@ -1,3 +1,5 @@
+import { PdfWorkshop } from './pdf-workshop';
+
 export class PdfLayout {
   private tableHeader?: () => void;
   private readonly left = 42;
@@ -6,8 +8,7 @@ export class PdfLayout {
 
   constructor(
     readonly document: PDFKit.PDFDocument,
-    private readonly companyName: string,
-    private readonly logo: Buffer | null,
+    private readonly workshop: PdfWorkshop,
     private readonly generatedAt: Date,
   ) {
     document.on('pageAdded', () => this.header());
@@ -17,9 +18,9 @@ export class PdfLayout {
   private header(): void {
     const doc = this.document;
     let hasLogo = false;
-    if (this.logo) {
+    if (this.workshop.logo) {
       try {
-        doc.image(this.logo, 474, 32, { fit: [96, 56], align: 'right', valign: 'center' });
+        doc.image(this.workshop.logo, 474, 32, { fit: [96, 56], align: 'right', valign: 'center' });
         hasLogo = true;
       } catch {
         // A damaged image must not prevent document generation.
@@ -27,11 +28,25 @@ export class PdfLayout {
     }
     doc.font('Helvetica-Bold').fontSize(14).fillColor('#17251e');
     const width = hasLogo ? 414 : this.width;
-    doc.text(this.companyName, this.left, 34, { width, height: 62 });
-    doc.moveTo(this.left, 100).lineTo(570, 100).strokeColor('#d5dce3').stroke();
+    const compact = (value: string | null) => value?.replace(/\s+/g, ' ').trim() ?? '';
+    doc.text(compact(this.workshop.name), this.left, 34, { width, lineGap: 2 });
+    const contacts = [
+      this.workshop.contactAddress,
+      this.workshop.contactPhone,
+      this.workshop.contactEmail,
+    ]
+      .map(compact)
+      .filter(Boolean);
+    doc.y += 3;
+    doc.font('Helvetica').fontSize(10).fillColor('#516573');
+    for (const contact of contacts) doc.text(contact, this.left, doc.y, { width, lineGap: 2 });
+
+    const divider = Math.max(100, doc.y + 12);
+    doc.moveTo(this.left, divider).lineTo(570, divider).strokeColor('#d5dce3').stroke();
     doc.font('Helvetica').fontSize(10).fillColor('#17251e');
     doc.x = this.left;
-    doc.y = 116;
+    doc.page.margins.top = divider + 16;
+    doc.y = doc.page.margins.top;
     this.tableHeader?.();
   }
 

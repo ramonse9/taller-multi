@@ -29,7 +29,13 @@ describe('OrderPdfService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     data = {
-      workshop: { name: 'Taller del Pacífico', logo: null },
+      workshop: {
+        name: 'Taller del Pacífico',
+        contactAddress: null,
+        contactPhone: null,
+        contactEmail: null,
+        logo: null,
+      },
       order: {
         id: 'order-a',
         mode: 'monetary',

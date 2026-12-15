@@ -5,6 +5,7 @@ import {
   OrderVehicleResponseDto,
 } from '../tenant/orders/dto/order.dto';
 import { OrderPdfMode } from './order-pdf-data';
+import { PdfWorkshop } from './pdf-workshop';
 
 export interface VehicleHistoryPdfOrder {
   id: string;
@@ -21,7 +22,7 @@ export interface VehicleHistoryPdfOrder {
 }
 
 export interface VehicleHistoryPdfData {
-  workshop: { name: string; logo: Buffer | null };
+  workshop: PdfWorkshop;
   vehicle: OrderVehicleResponseDto;
   /** Absent from the complete technical history. */
   customer?: OrderCustomerResponseDto;

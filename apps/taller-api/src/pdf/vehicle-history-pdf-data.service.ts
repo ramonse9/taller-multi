@@ -9,6 +9,7 @@ import {
   VehicleHistoryPdfData,
   VehicleHistoryPdfOrder,
 } from './vehicle-history-pdf-data';
+import { readPdfWorkshop } from './pdf-workshop';
 
 /** Both queries use the same complete set of visits, including records without a customer. */
 function visitsSql(schema: string, details = false, amounts = false): string {
@@ -52,15 +53,13 @@ export class VehicleHistoryPdfDataService {
         // Vehicle, customer association and all visits share one PostgreSQL statement snapshot.
         const [row] = await runner.manager.query<
           Array<{
-            workshopName: string;
             vehicle: VehicleHistoryPdfData['vehicle'];
             customer?: VehicleHistoryPdfData['customer'] | null;
             orders: VehicleHistoryPdfOrder[];
           }>
         >(
           `WITH visits AS (${visitsSql(schema, true, amounts)})
-        SELECT company.name AS "workshopName",
-          json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name,
+        SELECT json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name,
             'year', v.model_year, 'color', v.color, 'numeroSerie', v.serial_number,
             'licensePlate', v.license_plate) AS vehicle,
           ${
@@ -81,15 +80,14 @@ export class VehicleHistoryPdfDataService {
         FROM ${schema}.vehicles v
         JOIN public.vehicle_brands b ON b.id = v.brand_id
         JOIN public.vehicle_models m ON m.id = v.model_id
-        JOIN public.companies company ON company.id = $3
         WHERE v.id = $1`,
-          [vehicleId, clientId ?? null, user.companyId],
+          [vehicleId, clientId ?? null],
         );
         if (!row) throw new NotFoundException('Vehículo no encontrado');
         if (filtered && !row.customer)
           throw new NotFoundException('Cliente sin órdenes para este vehículo');
         return {
-          workshop: { name: row.workshopName, logo: null as Buffer | null },
+          workshop: await readPdfWorkshop(runner, user.companyId!),
           vehicle: row.vehicle,
           ...(filtered && row.customer ? { customer: row.customer } : {}),
           totalOrders: row.orders.length,

@@ -5,6 +5,7 @@ import { quoteIdentifier } from '../database/schema-name';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
 import { OrderPdfPolicyService } from './order-pdf-policy.service';
 import { OrderPdfData, OrderPdfMode } from './order-pdf-data';
+import { readPdfWorkshop } from './pdf-workshop';
 
 @Injectable()
 export class OrderPdfDataService {
@@ -45,12 +46,9 @@ export class OrderPdfDataService {
         SELECT string_agg(i.description, E'\\n' ORDER BY i.position, i.id)
         FROM ${schema}.order_items i WHERE i.order_id = o.id
       ), '')`;
-      const [row] = await runner.manager.query<
-        Array<OrderPdfData['order'] & { workshopName: string }>
-      >(
+      const [row] = await runner.manager.query<OrderPdfData['order'][]>(
         `SELECT o.id, o.folio::text, o.external_folio AS "externalFolio",
           o.mileage_km AS "mileageKm", o.opened_at AS "openedAt", o.status,
-          company.name AS "workshopName",
           CASE WHEN c.id IS NULL THEN NULL ELSE json_build_object(
             'id', c.id, 'type', c.customer_type, 'displayName', c.display_name, 'phone', c.phone
           ) END AS customer,
@@ -64,15 +62,13 @@ export class OrderPdfDataService {
         JOIN ${schema}.vehicles v ON v.id = o.vehicle_id
         JOIN public.vehicle_brands b ON b.id = v.brand_id
         JOIN public.vehicle_models m ON m.id = v.model_id
-        JOIN public.companies company ON company.id = $2
         WHERE o.id = $1`,
-        [id, user.companyId],
+        [id],
       );
       if (!row) throw new NotFoundException('Orden no encontrada');
-      const { workshopName, ...order } = row;
       return {
-        workshop: { name: workshopName, logo: null as Buffer | null },
-        order: { ...order, mode },
+        workshop: await readPdfWorkshop(runner, user.companyId!),
+        order: { ...row, mode },
       };
     });
     try {

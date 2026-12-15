@@ -12186,9 +12186,23 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect((await requestBinary(`/history-orders/${created.body.id}/pdf`, token)).status).toBe(404);
     const readOnlyToken = await createViewer(tenant.company.id, ['orders.view'], 'lector_pdf');
     const deniedToken = await createViewer(tenant.company.id, ['vehicles.view'], 'sin_orden_pdf');
-    expect((await requestBinary(pdfPath, readOnlyToken)).status).toBe(200);
+    expect(pdfText(printable.body)).toMatch(/^PDF datos\nOrden de servicio/);
+    const orderContacts = {
+      displayName: 'Taller Visible de Órdenes',
+      contactAddress: 'Avenida Ejemplo 30, Mazatlán',
+      contactPhone: '+52 (669) 555-0110',
+      contactEmail: 'ordenes@example.com',
+    };
+    expect((await request('PATCH', '/company/information', { token, body: orderContacts })).status).toBe(200);
+    const brandedOrder = await requestBinary(pdfPath, readOnlyToken);
+    expect(brandedOrder.status).toBe(200);
+    const brandedText = pdfText(brandedOrder.body);
+    for (const value of Object.values(orderContacts)) expect(brandedText).toContain(value);
+    expect(brandedText).not.toContain('PDF datos');
     expect((await requestBinary(pdfPath, deniedToken)).status).toBe(403);
-    expect(data.workshop).toEqual({ name: 'PDF datos', logo: null });
+    expect(data.workshop).toEqual({
+      name: 'PDF datos', contactAddress: null, contactPhone: null, contactEmail: null, logo: null,
+    });
     expect(data.order).toMatchObject({
       mode: 'monetary',
       externalFolio: 'EXT-PDF',
@@ -12317,6 +12331,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     expect(foreignCustomer.status).toBe(201);
     const token = tenant.accessToken;
+    const historyContacts = {
+      displayName: 'Taller Visible de Historial',
+      contactAddress: 'Calle Taller 20\nMazatlán, Sinaloa',
+      contactPhone: '+52 669 555 0111',
+      contactEmail: 'historial@example.com',
+    };
+    expect((await request('PATCH', '/company/information', { token, body: historyContacts })).status).toBe(200);
     const actor = (await request<AuthenticatedUser>('GET', '/auth/me', { token })).body;
     const history = app.get(VehicleHistoryPdfDataService);
     const schema = quoteIdentifier(tenant.company.schemaName);
@@ -12447,10 +12468,17 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(fullPdf.cacheControl).toBe('private, no-store');
     expect(pdfText(fullPdf.body)).toContain('Cantidad de órdenes: 64');
     expect(pdfText(fullPdf.body)).not.toMatch(/Cliente A|6691234567|Importe MXN|Acumulado|NOTA PRIVADA/);
-    expect(fullPdf.body.toString('latin1').match(/\/Type \/Page\b/g)!.length).toBeGreaterThan(1);
+    const historyPages = fullPdf.body.toString('latin1').match(/\/Type \/Page\b/g)!.length;
+    expect(historyPages).toBeGreaterThan(1);
+    const fullText = pdfText(fullPdf.body);
+    expect(fullText.match(/Taller Visible de Historial/g)).toHaveLength(historyPages);
+    expect(fullText).toContain('Calle Taller 20 Mazatlán, Sinaloa');
+    expect(fullText).toContain(historyContacts.contactPhone);
+    expect(fullText).toContain(historyContacts.contactEmail);
     const customerPdf = await requestBinary(`${pdfPath}?clientId=${customerA}`, token);
     expect(customerPdf.status).toBe(200);
     expect(pdfText(customerPdf.body)).toContain('Cliente A');
+    expect(pdfText(customerPdf.body)).toContain(historyContacts.contactEmail);
     expect(pdfText(customerPdf.body)).toContain('$300.00');
     expect(pdfText(customerPdf.body)).toContain('Acumulado de importes conocidos');
     expect((await requestBinary(`${pdfPath}?clientId=${owner}`, token)).status).toBe(404);
@@ -12610,7 +12638,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     const readLogo = jest
       .spyOn(app.get(CompanyLogoService), 'read')
       .mockRejectedValueOnce(new Error('offline'));
-    expect((await history.getHistory(actor, vehicleId)).workshop.logo).toBeNull();
+    const offlinePdf = await requestBinary(pdfPath, token);
+    expect(offlinePdf.status).toBe(200);
+    expect(pdfText(offlinePdf.body)).toContain(historyContacts.displayName);
+    expect(pdfText(offlinePdf.body)).toContain(historyContacts.contactEmail);
     readLogo.mockRestore();
     await control.query(
       "UPDATE public.company_subscriptions SET status = 'suspended' WHERE company_id = $1",
