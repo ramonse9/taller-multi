@@ -69,9 +69,9 @@ export class OrderReminderNotificationsComponent implements OnInit {
     const feed = this.feed();
     return feed
       ? [
-          { label: "Vencidos", items: feed.overdue },
-          { label: "Hoy", items: feed.today },
-          { label: "Próximos", items: feed.upcoming },
+          { timing: "overdue", label: "Vencidos", items: feed.overdue },
+          { timing: "today", label: "Hoy", items: feed.today },
+          { timing: "upcoming", label: "Próximos", items: feed.upcoming },
         ].filter((group) => group.items.length > 0)
       : [];
   });

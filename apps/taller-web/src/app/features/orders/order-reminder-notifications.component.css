@@ -86,11 +86,38 @@ svg {
   align-items: center;
   gap: 0.5rem;
 }
-.notification-group h3 {
-  margin: 0 0 0.4rem;
-  color: var(--muted);
+.notification-badge {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
   font-size: 0.82rem;
-  font-weight: 750;
+  font-weight: 800;
+  line-height: 1.25;
+}
+.notification-badge[data-timing="overdue"] {
+  background: #fce8e7;
+  color: #8c2523;
+}
+.notification-badge[data-timing="today"] {
+  background: #fff0cc;
+  color: #754703;
+}
+.notification-badge[data-timing="upcoming"] {
+  background: #e4f0ff;
+  color: #1e5289;
+}
+:host-context(.dark) .notification-badge[data-timing="overdue"] {
+  background: #48282d;
+  color: #ffb5ad;
+}
+:host-context(.dark) .notification-badge[data-timing="today"] {
+  background: #46361c;
+  color: #ffd483;
+}
+:host-context(.dark) .notification-badge[data-timing="upcoming"] {
+  background: #203b57;
+  color: #b3d8ff;
 }
 .notification-group ul {
   list-style: none;
