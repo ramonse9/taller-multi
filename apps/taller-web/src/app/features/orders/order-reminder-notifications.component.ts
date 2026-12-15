@@ -70,7 +70,7 @@ export class OrderReminderNotificationsComponent implements OnInit {
     return feed
       ? [
           { timing: "overdue", label: "Vencidos", items: feed.overdue },
-          { timing: "today", label: "Hoy", items: feed.today },
+          { timing: "pending", label: "Pendientes", items: [...feed.today, ...feed.pending] },
           { timing: "upcoming", label: "Próximos", items: feed.upcoming },
         ].filter((group) => group.items.length > 0)
       : [];
@@ -121,7 +121,7 @@ export class OrderReminderNotificationsComponent implements OnInit {
         next: (feed) => {
           if (context !== this.contextKey()) return;
           this.result.set({ context, feed });
-          if (companyId) this.orders.setReminderDay(companyId, feed.localDate);
+          if (companyId) this.orders.setReminderCalendar(companyId, feed);
         },
         error: (error: unknown) => {
           if (

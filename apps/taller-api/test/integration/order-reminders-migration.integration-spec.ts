@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
 import {
   orderReminderTiming,
-  workshopReminderDate,
+  workshopReminderCalendar,
 } from '../../src/tenant/order-reminders/order-reminder-calendar';
 import { OrderReminderStatus } from '../../src/tenant/order-reminders/order-reminder.model';
 
@@ -93,20 +93,27 @@ it('migrates existing workshops and keeps reminder ownership and local dates cor
     }
 
     const now = new Date('2026-12-14T06:30:00Z');
-    const todayAlpha = await workshopReminderDate(runner, alpha, now);
-    const todayBeta = await workshopReminderDate(runner, beta, now);
-    expect(todayAlpha).toBe('2026-12-13');
-    expect(todayBeta).toBe('2026-12-14');
+    const calendarAlpha = await workshopReminderCalendar(runner, alpha, now);
+    const calendarBeta = await workshopReminderCalendar(runner, beta, now);
+    expect(calendarAlpha).toEqual({ localDate: '2026-12-13', upcomingFrom: '2026-12-20' });
+    expect(calendarBeta).toEqual({ localDate: '2026-12-14', upcomingFrom: '2026-12-21' });
+    expect(await workshopReminderCalendar(runner, alpha, new Date('2028-02-25T12:00:00Z')))
+      .toEqual({ localDate: '2028-02-25', upcomingFrom: '2028-03-03' });
     const reminder = { dueOn: followUp!.due_on, status: followUp!.status };
-    expect(orderReminderTiming(reminder, todayAlpha)).toBe('today');
-    expect(orderReminderTiming(reminder, todayBeta)).toBe('overdue');
-    expect(orderReminderTiming({ ...reminder, dueOn: '2026-12-15' }, todayAlpha)).toBe('upcoming');
+    expect(orderReminderTiming(reminder, calendarAlpha)).toBe('today');
+    expect(orderReminderTiming(reminder, calendarBeta)).toBe('overdue');
+    expect(orderReminderTiming({ ...reminder, dueOn: '2026-12-19' }, calendarAlpha))
+      .toBe('pending');
+    expect(orderReminderTiming({ ...reminder, dueOn: '2026-12-20' }, calendarAlpha))
+      .toBe('upcoming');
+    expect(orderReminderTiming({ ...reminder, dueOn: '2026-12-20' }, calendarBeta))
+      .toBe('pending');
     for (const status of [OrderReminderStatus.Attended, OrderReminderStatus.Cancelled]) {
       await runner.query('UPDATE reminders_alpha.order_reminders SET status = $1 WHERE id = $2', [
         status,
         followUp!.id,
       ]);
-      expect(orderReminderTiming({ ...reminder, status }, todayBeta)).toBeNull();
+      expect(orderReminderTiming({ ...reminder, status }, calendarBeta)).toBeNull();
     }
 
     await runner.query('DELETE FROM reminders_alpha.order_reminders');

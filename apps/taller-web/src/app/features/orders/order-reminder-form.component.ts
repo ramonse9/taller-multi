@@ -95,7 +95,7 @@ export class OrderReminderFormComponent {
   ] as const;
   readonly selectedPreset = computed(() => {
     const date = this.form().dueOnValue();
-    const today = this.orders.reminderDayFor(this.auth.user()?.companyId);
+    const today = this.orders.reminderCalendarFor(this.auth.user()?.companyId)?.localDate;
     if (!date || !today) return undefined;
     return this.presets.find(
       ({ value }) => reminderPresetDate(today, value) === date,
@@ -127,16 +127,17 @@ export class OrderReminderFormComponent {
     const form = this.form();
     form.loadingDate.set(preset !== undefined);
     this.dateRequest = this.orders
-      .workshopReminderDate()
+      .workshopReminderCalendar()
       .pipe(
         finalize(() => form.loadingDate.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: (localDate) => {
+        next: (calendar) => {
           if (companyId !== this.auth.user()?.companyId) return;
+          const { localDate } = calendar;
           if (validReminderDate(localDate)) {
-            this.orders.setReminderDay(companyId, localDate);
+            this.orders.setReminderCalendar(companyId, calendar);
           }
           if (!preset) return;
           const date = reminderPresetDate(localDate, preset);

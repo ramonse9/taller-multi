@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { OrderReminderCalendar } from '../order-reminder-calendar';
 import { OrderReminderMode } from '../order-reminder.model';
 
 export class ReminderNotificationOrderDto {
@@ -31,14 +32,19 @@ export class ReminderNotificationDto {
   @ApiProperty({ type: ReminderNotificationVehicleDto }) vehicle!: ReminderNotificationVehicleDto;
 }
 
-export class OrderReminderNotificationsDto {
+export class OrderReminderNotificationsDto implements OrderReminderCalendar {
   @ApiProperty({ type: String, format: 'date', description: 'Fecha local del taller' })
   localDate!: string;
+
+  @ApiProperty({ type: String, format: 'date', description: 'Primer día para recordatorios próximos' })
+  upcomingFrom!: string;
 
   @ApiProperty({ description: 'Total de recordatorios pendientes de hoy y vencidos' })
   dueCount!: number;
 
   @ApiProperty({ type: [ReminderNotificationDto] }) today!: ReminderNotificationDto[];
   @ApiProperty({ type: [ReminderNotificationDto] }) overdue!: ReminderNotificationDto[];
+  @ApiProperty({ type: [ReminderNotificationDto], description: 'Del día siguiente al sexto día' })
+  pending!: ReminderNotificationDto[];
   @ApiProperty({ type: [ReminderNotificationDto] }) upcoming!: ReminderNotificationDto[];
 }

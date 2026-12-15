@@ -52,8 +52,9 @@
           <section class="notification-group">
             <h3
               class="notification-badge"
-              [class.order-status-in-progress]="group.timing === 'today'"
-              [attr.data-timing]="group.timing"
+              [class.order-status-in-progress]="group.timing === 'upcoming'"
+              [class.reminder-overdue]="group.timing === 'overdue'"
+              [class.reminder-pending]="group.timing === 'pending'"
             >
               {{ group.label }}
             </h3>

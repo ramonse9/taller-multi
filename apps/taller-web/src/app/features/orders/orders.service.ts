@@ -7,6 +7,7 @@ import {
   Order,
   OrderInput,
   OrderReminder,
+  OrderReminderCalendar,
   OrderReminderInput,
   OrderReminderMode,
   OrderReminderNotifications,
@@ -29,9 +30,9 @@ export class OrdersService {
   private readonly remindersUrl = `${environment.apiUrl}/order-reminders`;
   private readonly reminderChanges = new Subject<void>();
   readonly remindersChanged = this.reminderChanges.asObservable();
-  private readonly reminderDay = signal<{
+  private readonly reminderCalendar = signal<{
     companyId: string;
-    date: string;
+    calendar: OrderReminderCalendar;
   } | null>(null);
   private readonly historyUrl = environment.apiUrl + "/history-orders";
 
@@ -118,18 +119,23 @@ export class OrdersService {
     );
   }
 
-  setReminderDay(companyId: string, date: string): void {
-    this.reminderDay.set({ companyId, date });
+  setReminderCalendar(
+    companyId: string,
+    { localDate, upcomingFrom }: OrderReminderCalendar,
+  ): void {
+    this.reminderCalendar.set({ companyId, calendar: { localDate, upcomingFrom } });
   }
 
-  reminderDayFor(companyId: string | null | undefined): string | undefined {
-    const day = this.reminderDay();
-    return day?.companyId === companyId ? day?.date : undefined;
+  reminderCalendarFor(
+    companyId: string | null | undefined,
+  ): OrderReminderCalendar | undefined {
+    const context = this.reminderCalendar();
+    return context?.companyId === companyId ? context?.calendar : undefined;
   }
 
-  workshopReminderDate(): Observable<string> {
+  workshopReminderCalendar(): Observable<OrderReminderCalendar> {
     return this.orderReminderNotifications().pipe(
-      map(({ localDate }) => localDate),
+      map(({ localDate, upcomingFrom }) => ({ localDate, upcomingFrom })),
     );
   }
 

@@ -221,6 +221,7 @@ test("los atajos usan el día del taller y una edición manual cancela la respue
   component.selectPreset("oneMonth");
   f.request("GET", "order-reminders/notifications").flush({
     localDate: "2028-01-31",
+    upcomingFrom: "2028-02-07",
   });
   assert.equal(form.controls.dueOn.value, "2028-02-29");
   assert.equal(component.selectedPreset(), "oneMonth");
@@ -257,6 +258,7 @@ test("la fecha manual resalta el atajo equivalente y deselecciona al cambiarla o
   component.onManualDateChange();
   f.request("GET", "order-reminders/notifications").flush({
     localDate: "2028-01-31",
+    upcomingFrom: "2028-02-07",
   });
   assert.equal(component.selectedPreset(), "threeMonths");
 
@@ -264,7 +266,7 @@ test("la fecha manual resalta el atajo equivalente y deselecciona al cambiarla o
   component.onManualDateChange();
   const request = f.request("GET", "order-reminders/notifications");
   assert.equal(component.selectedPreset(), "sixMonths");
-  request.flush({ localDate: "2028-02-01" });
+  request.flush({ localDate: "2028-02-01", upcomingFrom: "2028-02-08" });
   assert.equal(component.selectedPreset(), undefined);
   assert.equal(form.controls.dueOn.value, "2028-07-31");
 
@@ -353,7 +355,7 @@ const pendingReminder = {
   updatedAt: "2028-02-01T18:00:00Z",
 };
 
-test("el detalle muestra vencidos y resueltos, formatea la fecha civil y respeta el acceso de solo consulta", async (t) => {
+test("el detalle distingue pendientes, vencidos, próximos y resueltos y respeta el acceso de solo consulta", async (t) => {
   const f = await reminderPanelFixture(t, ["orders.view"]);
   const today = pendingReminder;
   const overdue = { ...today, id: "reminder-2", timing: "overdue" };
@@ -363,10 +365,17 @@ test("el detalle muestra vencidos y resueltos, formatea la fecha civil y respeta
     status: "attended",
     timing: null,
   };
-  f.request("GET", f.path).flush([today, overdue, resolved]);
+  const upcoming = {
+    ...today,
+    id: "reminder-4",
+    dueOn: "2028-03-07",
+    timing: "upcoming",
+  };
+  const pending = { ...today, id: "reminder-5", dueOn: "2028-03-06", timing: "pending" };
+  f.request("GET", f.path).flush([today, overdue, pending, upcoming, resolved]);
   assert.deepEqual(
     f.panel.reminders().map((r) => f.panel.statusLabel(r)),
-    ["Pendiente · Hoy", "Vencido", "Atendido"],
+    ["Pendiente", "Vencido", "Pendiente", "Próximo", "Atendido"],
   );
   assert.match(f.panel.formatDate(today.dueOn), /^29\b/);
   assert.equal(f.panel.canManage(), false);
@@ -409,7 +418,7 @@ test("el detalle técnico permite agregar, reprogramar y resolver sin editar la 
     ...first,
     message: "Revisar frenos",
     dueOn: "2028-03-03",
-    timing: "upcoming",
+    timing: "pending",
   };
   request("PATCH", `${path}/${first.id}`, {
     message: updated.message,
@@ -480,9 +489,11 @@ async function reminderBellFixture(t, permissions = ["orders.view"]) {
 
 const emptyReminderFeed = {
   localDate: "2028-02-29",
+  upcomingFrom: "2028-03-07",
   dueCount: 0,
   today: [],
   overdue: [],
+  pending: [],
   upcoming: [],
 };
 
@@ -491,18 +502,22 @@ test("la fecha nueva de la campana actualiza el detalle que sigue abierto", asyn
     "../src/app/features/orders/order-reminder-notifications.component.ts"
   );
   const f = await reminderPanelFixture(t, ["orders.view"]);
-  f.request("GET", f.path).flush([pendingReminder]);
+  const nextWeek = { ...pendingReminder, id: "next-week", dueOn: "2028-03-07", timing: "upcoming" };
+  f.request("GET", f.path).flush([pendingReminder, nextWeek]);
   const bell = f.component(OrderReminderNotificationsComponent);
   bell.ngOnInit();
   f.request("GET", "order-reminders/notifications").flush(emptyReminderFeed);
-  assert.equal(f.panel.statusLabel(pendingReminder), "Pendiente · Hoy");
+  assert.equal(f.panel.statusLabel(pendingReminder), "Pendiente");
+  assert.equal(f.panel.statusLabel(nextWeek), "Próximo");
   bell.refreshOnReturn();
   f.request("GET", "order-reminders/notifications").flush({
     ...emptyReminderFeed,
     localDate: "2028-03-01",
+    upcomingFrom: "2028-03-08",
   });
   assert.equal(f.panel.statusLabel(pendingReminder), "Vencido");
-  assert.equal(f.orders.reminderDayFor("otro-taller"), undefined);
+  assert.equal(f.panel.statusLabel(nextWeek), "Pendiente");
+  assert.equal(f.orders.reminderCalendarFor("otro-taller"), undefined);
   f.http.expectNone((r) => r.method !== "GET");
 });
 
@@ -527,19 +542,21 @@ test("la campana usa el contador del servidor y abre el detalle correcto sin res
   const f = await reminderBellFixture(t);
   const today = notification("today", "simple", "2028-02-29");
   const overdue = notification("overdue", "monetary", "2028-02-28");
-  const upcoming = notification("upcoming", "monetary", "2028-03-01");
+  const pending = notification("pending", "simple", "2028-03-06");
+  const upcoming = notification("upcoming", "monetary", "2028-03-07");
   const feed = {
     ...emptyReminderFeed,
     dueCount: 2,
     today: [today],
     overdue: [overdue],
+    pending: [pending],
     upcoming: [upcoming],
   };
   f.feed().flush(feed);
   assert.equal(f.bell.dueCount(), 2);
   assert.deepEqual(
-    f.bell.groups().map(({ label }) => label),
-    ["Vencidos", "Hoy", "Próximos"],
+    f.bell.groups().map(({ label, items }) => [label, items.map(({ id }) => id)]),
+    [["Vencidos", ["overdue"]], ["Pendientes", ["today", "pending"]], ["Próximos", ["upcoming"]]],
   );
   assert.deepEqual(f.bell.orderLink(today.order), ["/history", "order-today"]);
   assert.deepEqual(f.bell.orderLink(overdue.order), [

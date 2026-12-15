@@ -176,13 +176,14 @@ export interface OrderReminderInput {
 
 export type OrderReminderMode = "simple" | "monetary";
 export type OrderReminderResolution = "attended" | "cancelled";
+export type OrderReminderTiming = "today" | "overdue" | "pending" | "upcoming";
 
 export interface OrderReminder extends OrderReminderInput {
   id: string;
   orderId: string;
   orderMode: OrderReminderMode;
   status: "pending" | OrderReminderResolution;
-  timing: "today" | "overdue" | "upcoming" | null;
+  timing: OrderReminderTiming | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -196,11 +197,16 @@ export interface OrderReminderNotification {
   vehicle: { id: string; brandName: string; modelName: string; year: number; licensePlate: string | null };
 }
 
-export interface OrderReminderNotifications {
+export interface OrderReminderCalendar {
   localDate: string;
+  upcomingFrom: string;
+}
+
+export interface OrderReminderNotifications extends OrderReminderCalendar {
   dueCount: number;
   today: OrderReminderNotification[];
   overdue: OrderReminderNotification[];
+  pending: OrderReminderNotification[];
   upcoming: OrderReminderNotification[];
 }
 

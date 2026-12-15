@@ -86,19 +86,19 @@
             class="grid gap-2 border-t border-[#d5dce3] pt-4 dark:border-[#38516d]"
           >
             <div class="flex flex-wrap items-baseline gap-2 text-sm">
+              @let timing = timingFor(reminder);
               <time class="font-semibold" [attr.datetime]="reminder.dueOn">{{
                 formatDate(reminder.dueOn)
               }}</time>
               <span
                 class="order-status"
-                [class.order-status-in-progress]="
-                  reminder.status === 'pending' &&
-                  timingFor(reminder) !== 'overdue'
-                "
+                [class.order-status-in-progress]="timing === 'upcoming'"
                 [class.order-status-completed]="reminder.status === 'attended'"
-                [class.order-status-cancelled]="
-                  reminder.status === 'cancelled' ||
-                  timingFor(reminder) === 'overdue'
+                [class.reminder-cancelled]="reminder.status === 'cancelled'"
+                [class.reminder-overdue]="timing === 'overdue'"
+                [class.reminder-pending]="
+                  reminder.status === 'pending' &&
+                  timing !== 'upcoming' && timing !== 'overdue'
                 "
               >
                 {{ statusLabel(reminder) }}

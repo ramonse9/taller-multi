@@ -19,9 +19,10 @@ import {
   ReminderNotificationDto,
 } from './dto/order-reminder-notifications.dto';
 import {
+  OrderReminderCalendar,
   orderReminderTiming,
   pendingReminderTiming,
-  workshopReminderDate,
+  workshopReminderCalendar,
 } from './order-reminder-calendar';
 import { OrderReminder, OrderReminderMode, OrderReminderStatus } from './order-reminder.model';
 
@@ -42,7 +43,7 @@ export class OrderRemindersService {
   notifications(user: AuthenticatedUser): Promise<OrderReminderNotificationsDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
-      const localDate = await workshopReminderDate(runner, user.companyId!);
+      const calendar = await workshopReminderCalendar(runner, user.companyId!);
       const reminders = await runner.manager.query<ReminderNotificationDto[]>(
         `SELECT r.id, r.message, to_char(r.due_on, 'YYYY-MM-DD') AS "dueOn",
            json_build_object(
@@ -66,14 +67,15 @@ export class OrderRemindersService {
         [OrderReminderStatus.Pending, OrderReminderMode.Monetary, OrderReminderMode.Simple],
       );
       const notifications: OrderReminderNotificationsDto = {
-        localDate,
+        ...calendar,
         dueCount: 0,
         today: [],
         overdue: [],
+        pending: [],
         upcoming: [],
       };
       for (const reminder of reminders) {
-        notifications[pendingReminderTiming(reminder.dueOn, localDate)].push(reminder);
+        notifications[pendingReminderTiming(reminder.dueOn, calendar)].push(reminder);
       }
       notifications.dueCount = notifications.today.length + notifications.overdue.length;
       return notifications;
@@ -88,8 +90,8 @@ export class OrderRemindersService {
         [orderId],
       );
       if (!rows.length) return [];
-      const today = await workshopReminderDate(runner, user.companyId!);
-      return rows.map((row) => this.toResponse(row, mode, orderId, today));
+      const calendar = await workshopReminderCalendar(runner, user.companyId!);
+      return rows.map((row) => this.toResponse(row, mode, orderId, calendar));
     });
   }
 
@@ -105,7 +107,7 @@ export class OrderRemindersService {
         row,
         mode,
         orderId,
-        await workshopReminderDate(runner, user.companyId!),
+        await workshopReminderCalendar(runner, user.companyId!),
       );
     });
   }
@@ -188,7 +190,7 @@ export class OrderRemindersService {
         row,
         mode,
         orderId,
-        await workshopReminderDate(runner, user.companyId!),
+        await workshopReminderCalendar(runner, user.companyId!),
       );
     });
   }
@@ -215,8 +217,8 @@ export class OrderRemindersService {
     row: ReminderRow,
     orderMode: OrderReminderMode,
     orderId: string,
-    today: string,
+    calendar: OrderReminderCalendar,
   ): OrderReminderResponseDto {
-    return { ...row, orderMode, orderId, timing: orderReminderTiming(row, today) };
+    return { ...row, orderMode, orderId, timing: orderReminderTiming(row, calendar) };
   }
 }

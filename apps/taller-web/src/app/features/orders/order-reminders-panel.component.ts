@@ -154,17 +154,18 @@ export class OrderRemindersPanelComponent implements OnChanges {
     if (reminder.status === "attended") return "Atendido";
     if (reminder.status === "cancelled") return "Cancelado";
     const timing = this.timingFor(reminder);
-    if (timing === "today") return "Pendiente · Hoy";
     if (timing === "overdue") return "Vencido";
+    if (timing === "upcoming") return "Próximo";
     return "Pendiente";
   }
 
   timingFor(reminder: OrderReminder): OrderReminder["timing"] {
     if (reminder.status !== "pending") return null;
-    const today = this.orders.reminderDayFor(this.auth.user()?.companyId);
-    if (!today) return reminder.timing;
-    if (reminder.dueOn === today) return "today";
-    return reminder.dueOn < today ? "overdue" : "upcoming";
+    const calendar = this.orders.reminderCalendarFor(this.auth.user()?.companyId);
+    if (!calendar) return reminder.timing;
+    if (reminder.dueOn === calendar.localDate) return "today";
+    if (reminder.dueOn < calendar.localDate) return "overdue";
+    return reminder.dueOn < calendar.upcomingFrom ? "pending" : "upcoming";
   }
 
   private apply(request: Observable<OrderReminder>, message: string): void {

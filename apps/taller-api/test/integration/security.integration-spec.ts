@@ -4039,10 +4039,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     const betaToken = beta.tenant.accessToken;
     const empty = await request<OrderReminderNotificationsDto>('GET', feed, { token: beta.viewer });
     expect(empty.status).toBe(200);
-    expect(empty.body).toMatchObject({ dueCount: 0, today: [], overdue: [], upcoming: [] });
-    const [clock] = await control.query<Array<{ local_date: string; tomorrow: string }>>(
+    expect(empty.body).toMatchObject({ dueCount: 0, today: [], overdue: [], pending: [], upcoming: [] });
+    const [clock] = await control.query<Array<{ local_date: string; day_six: string; day_seven: string }>>(
       `SELECT to_char(local_date, 'YYYY-MM-DD') AS local_date,
-              to_char(local_date + 1, 'YYYY-MM-DD') AS tomorrow
+              to_char(local_date + 6, 'YYYY-MM-DD') AS day_six,
+              to_char(local_date + 7, 'YYYY-MM-DD') AS day_seven
        FROM (SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Mazatlan')::date AS local_date) clock`,
     );
     expect(empty.body.localDate).toBe(clock!.local_date);
@@ -4058,18 +4059,21 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     expect(simple.status).toBe(201);
     const createNotice = async (path: string, token: string, message: string, dueOn: string) => {
-      const result = await request<{ id: string }>('POST', path, {
+      const result = await request<{ id: string; timing: string }>('POST', path, {
         token,
         body: { message, dueOn },
       });
       expect(result.status).toBe(201);
-      return result.body.id;
+      return result.body;
     };
-    const todayId = await createNotice(beta.path, betaToken, 'Revisar hoy', clock!.local_date);
+    const { id: todayId } = await createNotice(beta.path, betaToken, 'Revisar hoy', clock!.local_date);
     const simplePath = `/order-reminders/simple/${simple.body.id}`;
-    const overdueId = await createNotice(simplePath, betaToken, 'Revisión vencida', '2000-01-01');
-    const upcomingId = await createNotice(simplePath, betaToken, 'Revisar mañana', clock!.tomorrow);
-    const foreignId = await createNotice(
+    const { id: overdueId } = await createNotice(simplePath, betaToken, 'Revisión vencida', '2000-01-01');
+    const pending = await createNotice(simplePath, betaToken, 'Revisar en seis días', clock!.day_six);
+    const upcoming = await createNotice(beta.path, betaToken, 'Revisar en una semana', clock!.day_seven);
+    expect(pending.timing).toBe('pending');
+    expect(upcoming.timing).toBe('upcoming');
+    const { id: foreignId } = await createNotice(
       alpha.path,
       alpha.tenant.accessToken,
       'Otro taller',
@@ -4081,6 +4085,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(notices.status).toBe(200);
     expect(notices.body).toEqual({
       localDate: clock!.local_date,
+      upcomingFrom: clock!.day_seven,
       dueCount: 2,
       today: [
         expect.objectContaining({
@@ -4116,11 +4121,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           },
         }),
       ],
-      upcoming: [expect.objectContaining({ id: upcomingId, dueOn: clock!.tomorrow })],
+      pending: [expect.objectContaining({ id: pending.id, dueOn: clock!.day_six })],
+      upcoming: [expect.objectContaining({ id: upcoming.id, dueOn: clock!.day_seven })],
     });
     expect(
       (await request<OrderReminderNotificationsDto>('GET', feed, { token: alpha.viewer })).body,
-    ).toMatchObject({ dueCount: 1, today: [], overdue: [{ id: foreignId }], upcoming: [] });
+    ).toMatchObject({ dueCount: 1, today: [], overdue: [{ id: foreignId }], pending: [], upcoming: [] });
     expect((await request('GET', feed, { token: platformToken })).status).toBe(403);
     expect((await request('GET', feed)).status).toBe(401);
     expect(
@@ -4137,7 +4143,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       dueCount: 1,
       today: [{ id: todayId }],
       overdue: [],
-      upcoming: [{ id: upcomingId }],
+      pending: [{ id: pending.id }],
+      upcoming: [{ id: upcoming.id }],
     });
     expect(
       (

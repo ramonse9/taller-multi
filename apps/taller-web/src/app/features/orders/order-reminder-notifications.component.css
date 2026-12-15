@@ -95,22 +95,6 @@ svg {
   font-weight: 800;
   line-height: 1.25;
 }
-.notification-badge[data-timing="overdue"] {
-  background: #fce8e7;
-  color: #8c2523;
-}
-.notification-badge[data-timing="upcoming"] {
-  background: #e4f0ff;
-  color: #1e5289;
-}
-:host-context(.dark) .notification-badge[data-timing="overdue"] {
-  background: #48282d;
-  color: #ffb5ad;
-}
-:host-context(.dark) .notification-badge[data-timing="upcoming"] {
-  background: #203b57;
-  color: #b3d8ff;
-}
 .notification-group ul {
   list-style: none;
   margin: 0;

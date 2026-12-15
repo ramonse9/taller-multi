@@ -1,7 +1,7 @@
 import { ApiProperty, PartialType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsDateString, IsIn, IsString, Length, Matches, NotContains } from 'class-validator';
-import { OrderReminderTiming } from '../order-reminder-calendar';
+import { ORDER_REMINDER_TIMINGS, OrderReminderTiming } from '../order-reminder-calendar';
 import { OrderReminder, OrderReminderMode, OrderReminderStatus } from '../order-reminder.model';
 
 export class CreateOrderReminderDto {
@@ -37,7 +37,7 @@ export class OrderReminderResponseDto implements OrderReminder {
   @ApiProperty() message!: string;
   @ApiProperty({ type: String, format: 'date' }) dueOn!: string;
   @ApiProperty({ enum: OrderReminderStatus }) status!: OrderReminderStatus;
-  @ApiProperty({ enum: ['today', 'overdue', 'upcoming'], nullable: true })
+  @ApiProperty({ enum: ORDER_REMINDER_TIMINGS, nullable: true })
   timing!: OrderReminderTiming | null;
   @ApiProperty({ type: Date }) createdAt!: Date;
   @ApiProperty({ type: Date }) updatedAt!: Date;

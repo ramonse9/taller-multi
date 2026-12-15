@@ -856,6 +856,42 @@ textarea {
   }
 }
 
+@utility reminder-overdue {
+  border-color: #dda095;
+  background: #fce8e7;
+  color: #8c2523;
+
+  .dark & {
+    border-color: #8a493e;
+    background: #48282d;
+    color: #ffb5ad;
+  }
+}
+
+@utility reminder-pending {
+  border-color: #e2bc69;
+  background: #fff0cc;
+  color: #754703;
+
+  .dark & {
+    border-color: #846631;
+    background: #46361c;
+    color: #ffd483;
+  }
+}
+
+@utility reminder-cancelled {
+  border-color: #c5cbd1;
+  background: #edf0f3;
+  color: #495665;
+
+  .dark & {
+    border-color: #596576;
+    background: #2b3644;
+    color: #c4cdd8;
+  }
+}
+
 @utility order-payment-pending {
   background-color: #ffe3ab;
   color: #805719;
