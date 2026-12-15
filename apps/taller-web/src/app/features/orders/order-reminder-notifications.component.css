@@ -99,10 +99,6 @@ svg {
   background: #fce8e7;
   color: #8c2523;
 }
-.notification-badge[data-timing="today"] {
-  background: #fff0cc;
-  color: #754703;
-}
 .notification-badge[data-timing="upcoming"] {
   background: #e4f0ff;
   color: #1e5289;
@@ -110,10 +106,6 @@ svg {
 :host-context(.dark) .notification-badge[data-timing="overdue"] {
   background: #48282d;
   color: #ffb5ad;
-}
-:host-context(.dark) .notification-badge[data-timing="today"] {
-  background: #46361c;
-  color: #ffd483;
 }
 :host-context(.dark) .notification-badge[data-timing="upcoming"] {
   background: #203b57;

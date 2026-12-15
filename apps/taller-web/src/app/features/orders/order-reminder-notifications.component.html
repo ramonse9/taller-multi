@@ -50,7 +50,11 @@
         }
         @for (group of groups(); track group.timing) {
           <section class="notification-group">
-            <h3 class="notification-badge" [attr.data-timing]="group.timing">
+            <h3
+              class="notification-badge"
+              [class.order-status-in-progress]="group.timing === 'today'"
+              [attr.data-timing]="group.timing"
+            >
               {{ group.label }}
             </h3>
             <ul>
