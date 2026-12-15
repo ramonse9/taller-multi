@@ -216,10 +216,10 @@
         aria-labelledby="fiscal-data-title"
       >
         <header
-          class="border-b border-[#c7d4df] bg-[#dfe9f1] px-4 py-4 sm:px-6 dark:border-[#38516d] dark:bg-[#22364d]"
+          class="bg-[#dfe9f1] px-4 py-4 sm:px-6 dark:bg-[#22364d]"
         >
           <div
-            class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+            class="flex flex-wrap items-center justify-between gap-3"
           >
             <h3
               class="m-0 font-[var(--display)] text-xl font-semibold"
@@ -230,291 +230,325 @@
                 >· Opcionales</span
               >
             </h3>
-            <span
-              class="font-[var(--mono)] text-[0.58rem] font-bold tracking-[0.1em] text-[#537086] dark:text-[#b9cade]"
-              >CFDI 4.0</span
-            >
-          </div>
-          <p
-            class="mb-0 mt-2 max-w-2xl text-xs leading-5 text-[#526675] dark:text-[#afbed0]"
-          >
-            Puedes registrar al cliente sin estos datos. Serán necesarios cuando
-            quieras facturar una orden.
-          </p>
-          <div
-            class="mt-4 border px-3 py-3 text-xs"
-            [class]="
-              !client || fiscalDataChanged()
-                ? 'border-[#d8b76b] bg-[#fff1c9] text-[#765415] dark:border-[#7c6937] dark:bg-[#4b4027] dark:text-[#ffe9a8]'
-                : client.fiscalReadiness.isReadyToInvoice
-                  ? 'border-[#8fc5a7] bg-[#dff0e6] text-[#245b3b] dark:border-[#47715f] dark:bg-[#294e42] dark:text-[#c9f0df]'
-                  : 'border-[#d8b76b] bg-[#fff1c9] text-[#765415] dark:border-[#7c6937] dark:bg-[#4b4027] dark:text-[#ffe9a8]'
-            "
-            role="status"
-          >
-            @if (!client) {
-              <strong class="block">Preparación fiscal pendiente</strong>
-              <span
-                >La API calculará el estatus cuando guardes al cliente.</span
+            @if (client && !fiscalOnly) {
+              <button
+                class="secondary-tw inline-flex min-h-11 items-center gap-2 text-sm"
+                type="button"
+                aria-controls="client-fiscal-content"
+                [attr.aria-expanded]="fiscalDataOpen()"
+                (click)="toggleFiscalData()"
               >
-            } @else if (fiscalDataChanged()) {
-              <strong class="block">Cambios fiscales sin validar</strong>
-              <span
-                >La API volverá a calcular el estatus cuando guardes los
-                cambios.</span
-              >
-            } @else if (client.fiscalReadiness.isReadyToInvoice) {
-              <strong class="block">Listo para facturar</strong>
-              <span
-                >El Uso CFDI es una preferencia y podrá cambiarse en cada
-                factura futura.</span
-              >
-            } @else {
-              <strong class="block">
                 {{
-                  client.fiscalReadiness.isFiscalProfileComplete
-                    ? "Perfil completo · falta la preferencia de Uso CFDI"
-                    : "Perfil fiscal incompleto"
+                  fiscalDataOpen()
+                    ? "Ocultar datos fiscales"
+                    : "Mostrar datos fiscales"
                 }}
-              </strong>
-              @for (
-                item of client.fiscalReadiness.missingFields;
-                track item.code
-              ) {
-                <span class="mt-1 block">• {{ item.message }}</span>
-              }
-              @for (
-                item of client.fiscalReadiness.validationIssues;
-                track item.code
-              ) {
-                <span class="mt-1 block">• {{ item.message }}</span>
-              }
+                <svg
+                  class="size-4 shrink-0"
+                  [class.rotate-180]="fiscalDataOpen()"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+            } @else {
+              <span
+                class="font-[var(--mono)] text-[0.58rem] font-bold tracking-[0.1em] text-[#537086] dark:text-[#b9cade]"
+                >CFDI 4.0</span
+              >
             }
           </div>
         </header>
 
-        <div class="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 sm:p-6">
-          @if (catalogNotice()) {
+        <div id="client-fiscal-content" [hidden]="!fiscalDataOpen()">
+          <div
+            class="border-b border-[#c7d4df] bg-[#dfe9f1] px-4 pb-4 sm:px-6 dark:border-[#38516d] dark:bg-[#22364d]"
+          >
+            <p
+              class="m-0 max-w-2xl text-xs leading-5 text-[#526675] dark:text-[#afbed0]"
+            >
+              Puedes registrar al cliente sin estos datos. Serán necesarios cuando
+              quieras facturar una orden.
+            </p>
             <div
-              class="col-span-full border border-[#9fc6b0] bg-[#dff0e6] px-4 py-3 text-sm text-[#245b3b] dark:border-[#47715f] dark:bg-[#294e42] dark:text-[#c9f0df]"
+              class="mt-4 border px-3 py-3 text-xs"
+              [class]="
+                !client || fiscalDataChanged()
+                  ? 'border-[#d8b76b] bg-[#fff1c9] text-[#765415] dark:border-[#7c6937] dark:bg-[#4b4027] dark:text-[#ffe9a8]'
+                  : client.fiscalReadiness.isReadyToInvoice
+                    ? 'border-[#8fc5a7] bg-[#dff0e6] text-[#245b3b] dark:border-[#47715f] dark:bg-[#294e42] dark:text-[#c9f0df]'
+                    : 'border-[#d8b76b] bg-[#fff1c9] text-[#765415] dark:border-[#7c6937] dark:bg-[#4b4027] dark:text-[#ffe9a8]'
+              "
               role="status"
-              aria-live="polite"
             >
-              {{ catalogNotice() }}
-            </div>
-          }
-
-          <div>
-            <label class="field-label" for="client-tax-id">RFC</label>
-            <input
-              class="field-control font-[var(--mono)] uppercase"
-              id="client-tax-id"
-              formControlName="taxId"
-              maxlength="13"
-              autocapitalize="characters"
-              autocomplete="off"
-              [placeholder]="
-                form.controls.type.value === 'company'
-                  ? 'ABC010101AB1'
-                  : 'LOPA900101AB1'
-              "
-              (input)="formatRfc()"
-            />
-            @if (
-              form.controls.taxId.touched &&
-              form.controls.taxId.errors?.["companyRfcForPerson"]
-            ) {
-              <small class="field-error"
-                >Este RFC corresponde a una persona moral.</small
-              >
-            } @else if (
-              form.controls.taxId.touched &&
-              form.controls.taxId.errors?.["personRfcForCompany"]
-            ) {
-              <small class="field-error"
-                >Este RFC corresponde a una persona física.</small
-              >
-            } @else if (
-              form.controls.taxId.touched && form.controls.taxId.invalid
-            ) {
-              <small class="field-error"
-                >El RFC no tiene una estructura válida.</small
-              >
-            } @else {
-              <span class="field-hint"
-                >También se admiten los RFC genéricos autorizados.</span
-              >
-            }
-          </div>
-
-          <div>
-            <div
-              class="mb-[0.42rem] flex flex-wrap items-center justify-between gap-2"
-            >
-              <label class="field-label mb-0!" for="client-fiscal-name">
-                {{
-                  form.controls.type.value === "company"
-                    ? "Razón social fiscal"
-                    : "Nombre fiscal"
-                }}
-              </label>
-              <button
-                class="bg-transparent p-0 text-[0.67rem] font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
-                type="button"
-                (click)="copyClientName()"
-              >
-                Copiar nombre del cliente
-              </button>
-            </div>
-            <input
-              class="field-control"
-              id="client-fiscal-name"
-              formControlName="fiscalName"
-              maxlength="180"
-              autocomplete="off"
-              [placeholder]="
-                form.controls.type.value === 'company'
-                  ? 'Razón social de la constancia'
-                  : 'Nombre de la constancia'
-              "
-            />
-            @if (
-              form.controls.fiscalName.touched &&
-              form.controls.fiscalName.invalid
-            ) {
-              <small class="field-error"
-                >Escribe de 2 a 180 caracteres o deja el campo vacío.</small
-              >
-            } @else {
-              <span class="field-hint"
-                >Debe coincidir exactamente con la constancia fiscal.</span
-              >
-            }
-          </div>
-
-          <div>
-            <label class="field-label" for="client-fiscal-postal-code"
-              >Código postal fiscal</label
-            >
-            <input
-              class="field-control font-[var(--mono)]"
-              id="client-fiscal-postal-code"
-              formControlName="fiscalPostalCode"
-              type="text"
-              inputmode="numeric"
-              maxlength="5"
-              autocomplete="postal-code"
-              placeholder="80000"
-              (input)="formatPostalCode()"
-            />
-            @if (
-              form.controls.fiscalPostalCode.touched &&
-              form.controls.fiscalPostalCode.invalid
-            ) {
-              <small class="field-error"
-                >Captura exactamente 5 dígitos o deja el campo vacío.</small
-              >
-            }
-          </div>
-
-          <div>
-            <label class="field-label" for="client-fiscal-regime"
-              >Régimen fiscal</label
-            >
-            <select
-              class="field-control"
-              id="client-fiscal-regime"
-              formControlName="fiscalRegimeCode"
-              [attr.aria-busy]="regimesLoading()"
-            >
-              <option value="">Selecciona un régimen</option>
-              @for (regime of regimes(); track regime.code) {
-                <option [value]="regime.code">
-                  {{ regime.code }} · {{ regime.name }}
-                </option>
-              }
-            </select>
-            @if (regimesLoading()) {
-              <span class="field-hint" role="status"
-                >Cargando regímenes fiscales…</span
-              >
-            } @else if (regimesError()) {
-              <div class="mt-2 flex flex-wrap items-center gap-2" role="alert">
-                <span class="text-xs text-[#a63725] dark:text-[#ff9e8c]">{{
-                  regimesError()
-                }}</span>
-                <button
-                  class="bg-transparent p-0 text-xs text-inherit underline"
-                  type="button"
-                  (click)="retryFiscalRegimes()"
+              @if (!client) {
+                <strong class="block">Preparación fiscal pendiente</strong>
+                <span
+                  >La API calculará el estatus cuando guardes al cliente.</span
                 >
-                  Reintentar
+              } @else if (fiscalDataChanged()) {
+                <strong class="block">Cambios fiscales sin validar</strong>
+                <span
+                  >La API volverá a calcular el estatus cuando guardes los
+                  cambios.</span
+                >
+              } @else if (client.fiscalReadiness.isReadyToInvoice) {
+                <strong class="block">Listo para facturar</strong>
+                <span
+                  >El Uso CFDI es una preferencia y podrá cambiarse en cada
+                  factura futura.</span
+                >
+              } @else {
+                <strong class="block">
+                  {{
+                    client.fiscalReadiness.isFiscalProfileComplete
+                      ? "Perfil completo · falta la preferencia de Uso CFDI"
+                      : "Perfil fiscal incompleto"
+                  }}
+                </strong>
+                @for (
+                  item of client.fiscalReadiness.missingFields;
+                  track item.code
+                ) {
+                  <span class="mt-1 block">• {{ item.message }}</span>
+                }
+                @for (
+                  item of client.fiscalReadiness.validationIssues;
+                  track item.code
+                ) {
+                  <span class="mt-1 block">• {{ item.message }}</span>
+                }
+              }
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-5 p-4 sm:grid-cols-2 sm:p-6">
+            @if (catalogNotice()) {
+              <div
+                class="col-span-full border border-[#9fc6b0] bg-[#dff0e6] px-4 py-3 text-sm text-[#245b3b] dark:border-[#47715f] dark:bg-[#294e42] dark:text-[#c9f0df]"
+                role="status"
+                aria-live="polite"
+              >
+                {{ catalogNotice() }}
+              </div>
+            }
+
+            <div>
+              <label class="field-label" for="client-tax-id">RFC</label>
+              <input
+                class="field-control font-[var(--mono)] uppercase"
+                id="client-tax-id"
+                formControlName="taxId"
+                maxlength="13"
+                autocapitalize="characters"
+                autocomplete="off"
+                [placeholder]="
+                  form.controls.type.value === 'company'
+                    ? 'ABC010101AB1'
+                    : 'LOPA900101AB1'
+                "
+                (input)="formatRfc()"
+              />
+              @if (
+                form.controls.taxId.touched &&
+                form.controls.taxId.errors?.["companyRfcForPerson"]
+              ) {
+                <small class="field-error"
+                  >Este RFC corresponde a una persona moral.</small
+                >
+              } @else if (
+                form.controls.taxId.touched &&
+                form.controls.taxId.errors?.["personRfcForCompany"]
+              ) {
+                <small class="field-error"
+                  >Este RFC corresponde a una persona física.</small
+                >
+              } @else if (
+                form.controls.taxId.touched && form.controls.taxId.invalid
+              ) {
+                <small class="field-error"
+                  >El RFC no tiene una estructura válida.</small
+                >
+              } @else {
+                <span class="field-hint"
+                  >También se admiten los RFC genéricos autorizados.</span
+                >
+              }
+            </div>
+
+            <div>
+              <div
+                class="mb-[0.42rem] flex flex-wrap items-center justify-between gap-2"
+              >
+                <label class="field-label mb-0!" for="client-fiscal-name">
+                  {{
+                    form.controls.type.value === "company"
+                      ? "Razón social fiscal"
+                      : "Nombre fiscal"
+                  }}
+                </label>
+                <button
+                  class="bg-transparent p-0 text-[0.67rem] font-bold text-[#b94718] underline underline-offset-4 dark:text-[#ff9a6f]"
+                  type="button"
+                  (click)="copyClientName()"
+                >
+                  Copiar nombre del cliente
                 </button>
               </div>
-            } @else if (regimes().length === 0) {
-              <span class="field-hint" role="status">
-                No hay regímenes disponibles para este tipo de cliente.
-              </span>
-            } @else if (form.controls.type.value === "company") {
-              <span class="field-hint">
-                601 aparece primero como referencia, pero debes elegir el
-                régimen correcto.
-              </span>
-            }
-          </div>
-
-          <div class="sm:col-span-2">
-            <label class="field-label" for="client-cfdi-use"
-              >Uso de CFDI preferido</label
-            >
-            <select
-              class="field-control"
-              id="client-cfdi-use"
-              formControlName="preferredCfdiUseCode"
-              [attr.aria-busy]="usesLoading()"
-            >
-              <option value="">
-                {{
-                  form.controls.fiscalRegimeCode.value
-                    ? "Selecciona un uso de CFDI"
-                    : "Selecciona primero un régimen fiscal"
-                }}
-              </option>
-              @for (use of cfdiUses(); track use.code) {
-                <option [value]="use.code">
-                  {{ use.code }} · {{ use.description }}
-                </option>
-              }
-            </select>
-            @if (usesLoading()) {
-              <span class="field-hint" role="status"
-                >Cargando usos compatibles…</span
-              >
-            } @else if (usesError()) {
-              <div class="mt-2 flex flex-wrap items-center gap-2" role="alert">
-                <span class="text-xs text-[#a63725] dark:text-[#ff9e8c]">{{
-                  usesError()
-                }}</span>
-                <button
-                  class="bg-transparent p-0 text-xs text-inherit underline"
-                  type="button"
-                  (click)="retryCfdiUses()"
+              <input
+                class="field-control"
+                id="client-fiscal-name"
+                formControlName="fiscalName"
+                maxlength="180"
+                autocomplete="off"
+                [placeholder]="
+                  form.controls.type.value === 'company'
+                    ? 'Razón social de la constancia'
+                    : 'Nombre de la constancia'
+                "
+              />
+              @if (
+                form.controls.fiscalName.touched &&
+                form.controls.fiscalName.invalid
+              ) {
+                <small class="field-error"
+                  >Escribe de 2 a 180 caracteres o deja el campo vacío.</small
                 >
-                  Reintentar
-                </button>
-              </div>
-            } @else if (
-              form.controls.fiscalRegimeCode.value && cfdiUses().length === 0
-            ) {
-              <span class="field-hint" role="status">
-                No hay usos de CFDI vigentes compatibles con este régimen.
-              </span>
-            } @else {
-              <span class="field-hint">
-                Será la preferencia inicial; podrá cambiarse para cada factura
-                futura.
-              </span>
-            }
+              } @else {
+                <span class="field-hint"
+                  >Debe coincidir exactamente con la constancia fiscal.</span
+                >
+              }
+            </div>
+
+            <div>
+              <label class="field-label" for="client-fiscal-postal-code"
+                >Código postal fiscal</label
+              >
+              <input
+                class="field-control font-[var(--mono)]"
+                id="client-fiscal-postal-code"
+                formControlName="fiscalPostalCode"
+                type="text"
+                inputmode="numeric"
+                maxlength="5"
+                autocomplete="postal-code"
+                placeholder="80000"
+                (input)="formatPostalCode()"
+              />
+              @if (
+                form.controls.fiscalPostalCode.touched &&
+                form.controls.fiscalPostalCode.invalid
+              ) {
+                <small class="field-error"
+                  >Captura exactamente 5 dígitos o deja el campo vacío.</small
+                >
+              }
+            </div>
+
+            <div>
+              <label class="field-label" for="client-fiscal-regime"
+                >Régimen fiscal</label
+              >
+              <select
+                class="field-control"
+                id="client-fiscal-regime"
+                formControlName="fiscalRegimeCode"
+                [attr.aria-busy]="regimesLoading()"
+              >
+                <option value="">Selecciona un régimen</option>
+                @for (regime of regimes(); track regime.code) {
+                  <option [value]="regime.code">
+                    {{ regime.code }} · {{ regime.name }}
+                  </option>
+                }
+              </select>
+              @if (regimesLoading()) {
+                <span class="field-hint" role="status"
+                  >Cargando regímenes fiscales…</span
+                >
+              } @else if (regimesError()) {
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="alert">
+                  <span class="text-xs text-[#a63725] dark:text-[#ff9e8c]">{{
+                    regimesError()
+                  }}</span>
+                  <button
+                    class="bg-transparent p-0 text-xs text-inherit underline"
+                    type="button"
+                    (click)="retryFiscalRegimes()"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              } @else if (regimes().length === 0) {
+                <span class="field-hint" role="status">
+                  No hay regímenes disponibles para este tipo de cliente.
+                </span>
+              } @else if (form.controls.type.value === "company") {
+                <span class="field-hint">
+                  601 aparece primero como referencia, pero debes elegir el
+                  régimen correcto.
+                </span>
+              }
+            </div>
+
+            <div class="sm:col-span-2">
+              <label class="field-label" for="client-cfdi-use"
+                >Uso de CFDI preferido</label
+              >
+              <select
+                class="field-control"
+                id="client-cfdi-use"
+                formControlName="preferredCfdiUseCode"
+                [attr.aria-busy]="usesLoading()"
+              >
+                <option value="">
+                  {{
+                    form.controls.fiscalRegimeCode.value
+                      ? "Selecciona un uso de CFDI"
+                      : "Selecciona primero un régimen fiscal"
+                  }}
+                </option>
+                @for (use of cfdiUses(); track use.code) {
+                  <option [value]="use.code">
+                    {{ use.code }} · {{ use.description }}
+                  </option>
+                }
+              </select>
+              @if (usesLoading()) {
+                <span class="field-hint" role="status"
+                  >Cargando usos compatibles…</span
+                >
+              } @else if (usesError()) {
+                <div class="mt-2 flex flex-wrap items-center gap-2" role="alert">
+                  <span class="text-xs text-[#a63725] dark:text-[#ff9e8c]">{{
+                    usesError()
+                  }}</span>
+                  <button
+                    class="bg-transparent p-0 text-xs text-inherit underline"
+                    type="button"
+                    (click)="retryCfdiUses()"
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              } @else if (
+                form.controls.fiscalRegimeCode.value && cfdiUses().length === 0
+              ) {
+                <span class="field-hint" role="status">
+                  No hay usos de CFDI vigentes compatibles con este régimen.
+                </span>
+              } @else {
+                <span class="field-hint">
+                  Será la preferencia inicial; podrá cambiarse para cada factura
+                  futura.
+                </span>
+              }
+            </div>
           </div>
         </div>
       </section>

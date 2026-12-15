@@ -42,6 +42,8 @@ registerHooks({
 });
 const { ClientsPage } =
   await import("../src/app/features/clients/clients.page.ts");
+const { ClientEditorComponent } =
+  await import("../src/app/features/clients/client-editor.component.ts");
 const { ClientsService } =
   await import("../src/app/features/clients/clients.service.ts");
 const { AuthService } = await import("../src/app/core/auth/auth.service.ts");
@@ -82,6 +84,64 @@ function fixture(t) {
   });
   return { page, http, injector };
 }
+
+const savedClient = {
+  id: "cliente",
+  type: "person",
+  displayName: "Ana López",
+  taxId: "XAXX010101000",
+  fiscalName: "ANA LOPEZ",
+  fiscalPostalCode: "80000",
+};
+
+function clientEditor(t, inputs) {
+  const { http, injector } = fixture(t);
+  const editor = runInInjectionContext(injector, () => new ClientEditorComponent());
+  Object.assign(editor, inputs);
+  editor.ngOnInit();
+  http.expectOne((r) => r.url.endsWith("/clients/fiscal-regimes")).flush([]);
+  return { editor, http };
+}
+
+test("la edición general oculta los datos fiscales y conserva los cambios al plegarlos", (t) => {
+  const { editor, http } = clientEditor(t, { client: savedClient });
+  const { displayName, fiscalName } = editor.form.controls;
+  assert.equal(editor.fiscalDataOpen(), false);
+  assert.equal(displayName.value, savedClient.displayName);
+  editor.toggleFiscalData();
+  assert.equal(editor.fiscalDataOpen(), true);
+  assert.equal(fiscalName.value, savedClient.fiscalName);
+  fiscalName.setValue("ANA LOPEZ GARCIA");
+  editor.toggleFiscalData();
+  assert.equal(editor.fiscalDataOpen(), false);
+
+  editor.save();
+  const request = http.expectOne((r) => r.method === "PATCH" && r.url.endsWith("/clients/cliente"));
+  assert.equal(request.request.body.fiscalName, "ANA LOPEZ GARCIA");
+  assert.equal(request.request.body.taxId, savedClient.taxId);
+  request.flush(savedClient);
+});
+
+test("un error fiscal abre la sección al intentar guardar con los campos ocultos", (t) => {
+  const { editor, http } = clientEditor(t, { client: savedClient });
+  editor.form.controls.fiscalPostalCode.setValue("8000");
+  editor.save();
+  assert.equal(editor.fiscalDataOpen(), true);
+  assert.equal(editor.form.controls.fiscalPostalCode.touched, true);
+  http.expectNone((r) => r.method === "PATCH");
+});
+
+test("el alta y los accesos directos a datos fiscales mantienen el formulario desplegado", (t) => {
+  for (const inputs of [
+    { client: null },
+    { client: savedClient, fiscalOnly: true },
+    { client: savedClient, showFiscalDataInitially: true },
+  ]) {
+    const { editor } = clientEditor(t, inputs);
+    assert.equal(editor.fiscalDataOpen(), true);
+  }
+});
+
 for (const term of [
   "+52 (667) 123-45-67",
   "667 123 45 67",

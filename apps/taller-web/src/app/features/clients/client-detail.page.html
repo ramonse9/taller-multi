@@ -128,7 +128,7 @@
         <button
           class="secondary-tw shrink-0"
           type="button"
-          (click)="openClientEditor(!auth.hasPermission('clients.edit'))"
+          (click)="openClientEditor(true)"
         >
           {{ currentClient.fiscalReadiness.isReadyToInvoice ? 'Revisar datos fiscales' : 'Completar datos fiscales' }}
         </button>
@@ -253,6 +253,7 @@
 <app-client-editor
   [client]="currentClient"
   [fiscalOnly]="clientEditorFiscalOnly()"
+  [showFiscalDataInitially]="clientEditorShowFiscalData()"
   (closed)="closeClientEditor()"
   (saved)="clientSaved($event)"
 />

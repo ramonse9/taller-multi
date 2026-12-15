@@ -52,6 +52,7 @@ export class ClientDetailPage implements OnInit {
   readonly notice = signal("");
   readonly clientEditorOpen = signal(false);
   readonly clientEditorFiscalOnly = signal(false);
+  readonly clientEditorShowFiscalData = signal(false);
   readonly editorOpen = signal(false);
   readonly editing = signal<Vehicle | null>(null);
   readonly history = signal<VehicleHistory | null>(null);
@@ -83,12 +84,12 @@ export class ClientDetailPage implements OnInit {
     this.loadPage();
   }
 
-  openClientEditor(fiscalOnly = false): void {
-    const permitted = fiscalOnly
-      ? this.canEditFiscal()
-      : this.auth.hasPermission("clients.edit");
-    if (!permitted) return;
+  openClientEditor(showFiscalData = false): void {
+    const canEditClient = this.auth.hasPermission("clients.edit");
+    const fiscalOnly = !canEditClient && showFiscalData && this.canEditFiscal();
+    if (!canEditClient && !fiscalOnly) return;
     this.clientEditorFiscalOnly.set(fiscalOnly);
+    this.clientEditorShowFiscalData.set(showFiscalData);
     this.clientEditorOpen.set(true);
   }
 

@@ -55,6 +55,7 @@ export class ClientEditorComponent implements OnInit {
 
   @Input({ required: true }) client: Client | null = null;
   @Input() fiscalOnly = false;
+  @Input() showFiscalDataInitially = false;
   @Output() readonly closed = new EventEmitter<void>();
   @Output() readonly saved = new EventEmitter<Client>();
 
@@ -68,6 +69,7 @@ export class ClientEditorComponent implements OnInit {
   readonly regimesError = signal("");
   readonly usesError = signal("");
   readonly fiscalDataChanged = signal(false);
+  readonly fiscalDataOpen = signal(false);
 
   private regimeRequestId = 0;
   private useRequestId = 0;
@@ -124,6 +126,9 @@ export class ClientEditorComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.fiscalDataOpen.set(
+      !this.client || this.fiscalOnly || this.showFiscalDataInitially,
+    );
     const phone = this.splitPhone(this.client?.phone ?? null);
     this.form.reset(
       {
@@ -190,9 +195,18 @@ export class ClientEditorComponent implements OnInit {
     if (!this.saving()) this.closed.emit();
   }
 
+  toggleFiscalData(): void {
+    this.fiscalDataOpen.update((open) => !open);
+  }
+
   save(): void {
-    if (this.form.invalid || this.saving()) {
+    if (this.saving()) return;
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
+      const { taxId, fiscalName, fiscalPostalCode } = this.form.controls;
+      if (taxId.invalid || fiscalName.invalid || fiscalPostalCode.invalid) {
+        this.fiscalDataOpen.set(true);
+      }
       return;
     }
     const raw = this.form.getRawValue();
