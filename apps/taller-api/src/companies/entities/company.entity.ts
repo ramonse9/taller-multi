@@ -7,6 +7,13 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+export const WORKSHOP_INFORMATION_LIMITS = {
+  displayName: 150,
+  contactAddress: 300,
+  contactPhone: 40,
+  contactEmail: 254,
+} as const;
+
 @Entity({ schema: 'public', name: 'companies' })
 export class Company {
   @PrimaryGeneratedColumn('uuid')
@@ -15,16 +22,36 @@ export class Company {
   @Column({ type: 'varchar', length: 150, unique: true })
   name!: string;
 
-  @Column({ name: 'display_name', type: 'varchar', length: 150, nullable: true })
+  @Column({
+    name: 'display_name',
+    type: 'varchar',
+    length: WORKSHOP_INFORMATION_LIMITS.displayName,
+    nullable: true,
+  })
   displayName!: string | null;
 
-  @Column({ name: 'contact_address', type: 'varchar', length: 300, nullable: true })
+  @Column({
+    name: 'contact_address',
+    type: 'varchar',
+    length: WORKSHOP_INFORMATION_LIMITS.contactAddress,
+    nullable: true,
+  })
   contactAddress!: string | null;
 
-  @Column({ name: 'contact_phone', type: 'varchar', length: 40, nullable: true })
+  @Column({
+    name: 'contact_phone',
+    type: 'varchar',
+    length: WORKSHOP_INFORMATION_LIMITS.contactPhone,
+    nullable: true,
+  })
   contactPhone!: string | null;
 
-  @Column({ name: 'contact_email', type: 'varchar', length: 254, nullable: true })
+  @Column({
+    name: 'contact_email',
+    type: 'varchar',
+    length: WORKSHOP_INFORMATION_LIMITS.contactEmail,
+    nullable: true,
+  })
   contactEmail!: string | null;
 
   @Column({ name: 'logo_public_id', type: 'text', nullable: true, unique: true })

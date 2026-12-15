@@ -11928,6 +11928,121 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     ).toBe('10.000');
   });
 
+  it('consulta y edita la información del taller en Historial con aislamiento y cambios parciales', async () => {
+    const tenant = await provisionAndLogin('Perfil Historial', 'perfil_historial@test.local', 'history');
+    const other = await provisionAndLogin('Perfil Esencial', 'perfil_esencial@test.local', 'essential');
+    const path = '/company/information';
+    const token = tenant.accessToken;
+    const initial = {
+      displayName: null,
+      workshopDisplayName: tenant.company.name,
+      contactAddress: null,
+      contactPhone: null,
+      contactEmail: null,
+    };
+    const response = await request('GET', path, { token });
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual(initial);
+
+    const submitted = {
+      displayName: ' Servicio del Pacífico ',
+      contactAddress: ' Calle Ejemplo 30\nMazatlán, Sinaloa ',
+      contactPhone: ' +52 (669) 555-0100 ',
+      contactEmail: ' taller@example.com ',
+    };
+    const updated = {
+      displayName: 'Servicio del Pacífico',
+      workshopDisplayName: 'Servicio del Pacífico',
+      contactAddress: 'Calle Ejemplo 30\nMazatlán, Sinaloa',
+      contactPhone: '+52 (669) 555-0100',
+      contactEmail: 'taller@example.com',
+    };
+    const saved = await request('PATCH', path, { token, body: submitted });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual(updated);
+    expect((await request('PATCH', path, { token, body: {} })).body).toEqual(updated);
+
+    const targeted = `${path}?companyId=${tenant.company.id}`;
+    expect((await request('GET', targeted, { token: other.accessToken })).body).toEqual({
+      ...initial,
+      workshopDisplayName: other.company.name,
+    });
+    expect((await request('PATCH', targeted, {
+      token: other.accessToken,
+      body: { contactPhone: '669 555 0101' },
+    })).body).toMatchObject({ workshopDisplayName: other.company.name, contactPhone: '669 555 0101' });
+
+    for (const body of [
+      { displayName: 'a'.repeat(151) },
+      { displayName: 123 },
+      { contactAddress: 'a'.repeat(301) },
+      { contactAddress: 'Calle\u0000 Ejemplo' },
+      { contactPhone: '---' },
+      { contactPhone: '123456' },
+      { contactPhone: '1234567890123456' },
+      { contactPhone: '9'.padEnd(40, '-').concat('5550100') },
+      { contactEmail: 'no-es-un-correo' },
+      { contactEmail: `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(60)}.com` },
+      { companyId: other.company.id },
+      { name: 'Otro nombre de registro' },
+      { loginCode: 'otro_codigo' },
+      { logoPublicId: 'otro-logo' },
+    ]) {
+      expect((await request('PATCH', path, { token, body })).status).toBe(400);
+    }
+    expect((await request('GET', path, { token })).body).toEqual(updated);
+
+    const cleared = await request('PATCH', path, {
+      token,
+      body: { displayName: '  ', contactAddress: null, contactEmail: '' },
+    });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body).toEqual({ ...initial, contactPhone: updated.contactPhone });
+    expect((await request('GET', path, { token })).body).toEqual(cleared.body);
+  });
+
+  it('restringe la información del taller a administradores con suscripción activa', async () => {
+    const tenant = await provisionAndLogin('Acceso Perfil', 'acceso_perfil@test.local', 'essential');
+    const viewer = await createViewer(tenant.company.id, ['clients.edit'], 'visor_perfil');
+    const admin = await request<{ user: UserResponse }>('POST', `/companies/${tenant.company.id}/users`, {
+      token: platformToken,
+      body: {
+        fullName: 'Administrador del taller',
+        username: 'admin_perfil',
+        phone: '+526671119902',
+        password: USER_PASSWORD,
+        role: 'admin',
+        permissionCodes: ['clients.view'],
+      },
+    });
+    expect(admin.status).toBe(201);
+    const temporary = await login(admin.body.user.loginName, USER_PASSWORD);
+    expect((await request('PATCH', '/users/me/password', {
+      token: temporary.body.accessToken,
+      body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+    })).status).toBe(204);
+    const { body: { accessToken: token } } = await login(admin.body.user.loginName, PERMANENT_PASSWORD);
+    const path = '/company/information';
+    const body = { displayName: 'Perfil autorizado' };
+
+    for (const unauthorized of [viewer, platformToken]) {
+      expect((await request('GET', path, { token: unauthorized })).status).toBe(403);
+      expect((await request('PATCH', path, { token: unauthorized, body })).status).toBe(403);
+    }
+    expect((await request('GET', path)).status).toBe(401);
+    expect((await request('PATCH', path, { body })).status).toBe(401);
+    expect((await request('GET', path, { token })).status).toBe(200);
+    expect((await request('PATCH', path, { token, body })).status).toBe(200);
+
+    const suspended = await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+      token: platformToken,
+      body: { planCode: 'essential', status: 'suspended' },
+    });
+    expect(suspended.status).toBe(200);
+    expect((await request('GET', path, { token })).status).toBe(401);
+    expect((await request('PATCH', path, { token, body })).status).toBe(401);
+  });
+
   it('administra logotipos en Historial con aislamiento, reemplazo atómico y reintentos', async () => {
     const first = await provisionAndLogin('Logo Historial', 'logo1@test.local', 'history');
     const other = await provisionAndLogin('Logo Esencial', 'logo2@test.local', 'essential');

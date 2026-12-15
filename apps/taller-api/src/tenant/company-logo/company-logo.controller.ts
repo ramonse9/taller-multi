@@ -7,7 +7,6 @@ import {
   Put,
   StreamableFile,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -21,19 +20,15 @@ import {
   ApiProduces,
   ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard, Roles, RolesGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
-import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
-import { RequiresSubscription, SubscriptionGuard } from '../../subscriptions/subscription.guard';
+import { WorkshopAdministration } from '../workshop-administration.decorator';
 import { CompanyLogoService } from './company-logo.service';
 import { MAX_LOGO_BYTES } from './logo-image';
 
 @ApiTags('company-logo')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard, SubscriptionGuard)
-@Roles(PlatformRole.CompanyAdmin, PlatformRole.Admin)
-@RequiresSubscription()
+@WorkshopAdministration()
 @Controller('company/logo')
 export class CompanyLogoController {
   constructor(private readonly logos: CompanyLogoService) {}

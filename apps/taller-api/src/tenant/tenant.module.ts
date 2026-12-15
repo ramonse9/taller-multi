@@ -39,6 +39,8 @@ import { CompanyLogoController } from './company-logo/company-logo.controller';
 import { CompanyLogoService } from './company-logo/company-logo.service';
 import { CloudinaryLogoService } from './company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from './company-logo/logo-cleanup.service';
+import { WorkshopInformationController } from './workshop-information/workshop-information.controller';
+import { WorkshopInformationService } from './workshop-information/workshop-information.service';
 import { OrderRemindersController } from './order-reminders/order-reminders.controller';
 import { OrderRemindersService } from './order-reminders/order-reminders.service';
 
@@ -47,6 +49,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
   imports: [AuthModule],
   controllers: [
     CompanyLogoController,
+    WorkshopInformationController,
     ClientsController,
     VehiclesController,
     VehicleHistoryController,
@@ -68,6 +71,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
   providers: [
     CloudinaryLogoService,
     CompanyLogoService,
+    WorkshopInformationService,
     LogoCleanupService,
     TenantSessionService,
     ClientsService,
