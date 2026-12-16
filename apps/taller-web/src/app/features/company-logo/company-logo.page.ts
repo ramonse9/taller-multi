@@ -117,10 +117,12 @@ export class CompanyLogoPage {
         },
         error: (error: unknown) =>
           this.error.set(
-            apiErrorMessage(
-              error,
-              "No pudimos guardar el logotipo. Intenta nuevamente.",
-            ),
+            error instanceof HttpErrorResponse && error.status === 503
+              ? "El almacenamiento de logotipos no está disponible. Pide a quien administra el servidor que revise la configuración de Cloudinary."
+              : apiErrorMessage(
+                  error,
+                  "No pudimos guardar el logotipo. Intenta nuevamente.",
+                ),
           ),
       });
   }

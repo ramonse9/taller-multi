@@ -879,6 +879,25 @@ test("logo valida tamaño y formato, admite ausencia y cancela consultas pendien
   assert.equal(pending.cancelled, true);
 });
 
+test("el guardado del logo explica que el almacenamiento no está disponible cuando recibe un 503", (t) => {
+  const f = fixture(t);
+  const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
+  f.http.expectOne((r) => r.method === "GET").flush(new Blob(), {
+    status: 404,
+    statusText: "Not Found",
+  });
+  const file = new File(["logo"], "taller.png", { type: "image/png" });
+  page.selectFile({ files: { item: () => file }, value: "" });
+  page.save();
+  f.http.expectOne((r) => r.method === "PUT").flush(
+    { message: "Ocurrió un error interno" },
+    { status: 503, statusText: "Service Unavailable" },
+  );
+  assert.match(page.error(), /configuración de Cloudinary/);
+  assert.equal(page.file(), file);
+  assert.equal(page.busy(), false);
+});
+
 test("logo se reemplaza y elimina manteniendo una sola URL vigente", (t) => {
   const f = fixture(t);
   const page = runInInjectionContext(f.injector, () => new CompanyLogoPage());
