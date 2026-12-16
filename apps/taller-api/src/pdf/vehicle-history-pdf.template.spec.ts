@@ -13,6 +13,7 @@ describe('Vehicle history PDF', () => {
       contactAddress: null,
       contactPhone: null,
       contactEmail: null,
+      logoSize: 'medium',
       logo: Buffer.from('invalid'),
     },
     vehicle: {

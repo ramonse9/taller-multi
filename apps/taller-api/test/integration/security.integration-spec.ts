@@ -12,6 +12,7 @@ import { CompanyLogo1700000054000 } from '../../src/database/migrations/public/1
 import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/public/1700000055000-company-logo-cleanup';
 import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
 import { WorkshopInformation1700000057000 } from '../../src/database/migrations/public/1700000057000-workshop-information';
+import { WorkshopLogoSize1700000058000 } from '../../src/database/migrations/public/1700000058000-workshop-logo-size';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -897,6 +898,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         CompanyLogoCleanup1700000055000,
         OrderReminders1700000056000,
         WorkshopInformation1700000057000,
+        WorkshopLogoSize1700000058000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -11939,6 +11941,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       contactAddress: null,
       contactPhone: null,
       contactEmail: null,
+      logoSize: 'medium',
     };
     const response = await request('GET', path, { token });
     expect(response.status).toBe(200);
@@ -11949,6 +11952,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       contactAddress: ' Calle Ejemplo 30\nMazatlán, Sinaloa ',
       contactPhone: ' +52 (669) 555-0100 ',
       contactEmail: ' taller@example.com ',
+      logoSize: 'large',
     };
     const updated = {
       displayName: 'Servicio del Pacífico',
@@ -11956,6 +11960,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       contactAddress: 'Calle Ejemplo 30\nMazatlán, Sinaloa',
       contactPhone: '+52 (669) 555-0100',
       contactEmail: 'taller@example.com',
+      logoSize: 'large',
     };
     const saved = await request('PATCH', path, { token, body: submitted });
     expect(saved.status).toBe(200);
@@ -11987,6 +11992,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       { name: 'Otro nombre de registro' },
       { loginCode: 'otro_codigo' },
       { logoPublicId: 'otro-logo' },
+      { logoSize: 'extra' },
+      { logoSize: null },
     ]) {
       expect((await request('PATCH', path, { token, body })).status).toBe(400);
     }
@@ -11997,7 +12004,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       body: { displayName: '  ', contactAddress: null, contactEmail: '' },
     });
     expect(cleared.status).toBe(200);
-    expect(cleared.body).toEqual({ ...initial, contactPhone: updated.contactPhone });
+    expect(cleared.body).toEqual({ ...initial, contactPhone: updated.contactPhone, logoSize: 'large' });
     expect((await request('GET', path, { token })).body).toEqual(cleared.body);
   });
 
@@ -12151,6 +12158,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     for (const unauthorized of [viewer, platformToken]) expect((await preview(unauthorized)).status).toBe(403);
     expect((await preview(token, { companyId: other.company.id })).status).toBe(400);
     expect((await preview(token, { contactEmail: 'incorrecto' })).status).toBe(400);
+    expect((await preview(token, { logoSize: 'extra' })).status).toBe(400);
     expect((await preview(token, { displayName: 'a'.repeat(151) })).status).toBe(400);
     expect((await preview(token, {}, Buffer.from('archivo inválido'))).status).toBe(415);
     expect((await preview(token, {}, Buffer.alloc(2 * 1024 * 1024 + 1))).status).toBe(413);
@@ -12190,7 +12198,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       'iVBORw0KGgoAAAANSUhEUgAAABgAAAAMCAIAAAD3UuoiAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHElEQVQokWNQqi6hCmIYNUhpNIyURtNRNc5AAAA+rzMwDIof8QAAAABJRU5ErkJggg==',
       'base64',
     );
-    const draft = { displayName: '  Perfil Borrador Vista  ', contactAddress: '', contactEmail: 'borrador@example.com' };
+    const draft = {
+      displayName: '  Perfil Borrador Vista  ',
+      contactAddress: '',
+      contactPhone: existing.contactPhone,
+      contactEmail: 'borrador@example.com',
+      logoSize: 'large',
+    };
     const temporary = await preview(token, draft, replacementPng);
     expect(temporary.status).toBe(200);
     const bytes = Buffer.from(await temporary.arrayBuffer());
@@ -12305,7 +12319,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(brandedText).not.toContain('PDF datos');
     expect((await requestBinary(pdfPath, deniedToken)).status).toBe(403);
     expect(data.workshop).toEqual({
-      name: 'PDF datos', contactAddress: null, contactPhone: null, contactEmail: null, logo: null,
+      name: 'PDF datos', contactAddress: null, contactPhone: null, contactEmail: null, logoSize: 'medium', logo: null,
     });
     expect(data.order).toMatchObject({
       mode: 'monetary',

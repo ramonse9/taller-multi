@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import { WorkshopLogoSize } from '../workshop-logo-size';
 
 export const WORKSHOP_INFORMATION_LIMITS = {
   displayName: 150,
@@ -56,6 +57,9 @@ export class Company {
 
   @Column({ name: 'logo_public_id', type: 'text', nullable: true, unique: true })
   logoPublicId!: string | null;
+
+  @Column({ name: 'logo_size', type: 'varchar', length: 6, default: 'medium' })
+  logoSize!: WorkshopLogoSize;
 
   @Index({ unique: true })
   @Column({ name: 'schema_name', type: 'varchar', length: 63, unique: true })

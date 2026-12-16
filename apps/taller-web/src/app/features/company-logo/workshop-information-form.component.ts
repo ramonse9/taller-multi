@@ -1,12 +1,13 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   input,
   signal,
 } from "@angular/core";
-import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import {
   AbstractControl,
   FormBuilder,
@@ -20,6 +21,7 @@ import {
   WorkshopInformation,
   WorkshopInformationFields,
   WorkshopInformationService,
+  WorkshopLogoSize,
 } from "./workshop-information.service";
 
 const LIMITS = {
@@ -31,6 +33,8 @@ const LIMITS = {
 const PHONE = /^\+?(?:\d|\(\d+\)|[ .-])+$/;
 const PHONE_DIGITS = /^(?:\D*\d){7,15}\D*$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LOGO_MAX_HEIGHT = { small: 112, medium: 176, large: 240 } as const;
+type ContactField = Exclude<keyof WorkshopInformationFields, "logoSize">;
 
 function optionalText(
   limit: number,
@@ -81,7 +85,12 @@ export class WorkshopInformationFormComponent {
       "",
       optionalText(LIMITS.contactEmail, (text) => EMAIL.test(text)),
     ],
+    logoSize: this.builder.control<WorkshopLogoSize>("medium"),
   });
+  readonly logoSize = toSignal(this.form.controls.logoSize.valueChanges, {
+    initialValue: "medium" as const,
+  });
+  readonly logoMaxHeight = computed(() => LOGO_MAX_HEIGHT[this.logoSize()]);
 
   constructor() {
     this.load();
@@ -117,14 +126,13 @@ export class WorkshopInformationFormComponent {
     this.form.markAllAsTouched();
     if (this.form.invalid) return;
 
-    const values = this.form.getRawValue();
+    const { logoSize, ...values } = this.form.getRawValue();
     const changes: Partial<WorkshopInformationFields> = {};
-    for (const field of Object.keys(
-      values,
-    ) as (keyof WorkshopInformationFields)[]) {
+    for (const field of Object.keys(values) as ContactField[]) {
       const value = values[field].trim() || null;
       if (value !== saved[field]) changes[field] = value;
     }
+    if (logoSize !== saved.logoSize) changes.logoSize = logoSize;
     if (!Object.keys(changes).length) {
       this.setData(saved);
       return;
@@ -166,7 +174,7 @@ export class WorkshopInformationFormComponent {
     );
   }
 
-  fieldError(field: keyof WorkshopInformationFields): string {
+  fieldError(field: ContactField): string {
     const control = this.form.controls[field];
     if (!control.touched || !control.invalid) return "";
     if (control.hasError("maxlength"))
@@ -185,6 +193,7 @@ export class WorkshopInformationFormComponent {
       contactAddress: information.contactAddress ?? "",
       contactPhone: information.contactPhone ?? "",
       contactEmail: information.contactEmail ?? "",
+      logoSize: information.logoSize,
     });
   }
 }

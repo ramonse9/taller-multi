@@ -2,11 +2,14 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { environment } from "../../../environments/environment";
 
+export type WorkshopLogoSize = "small" | "medium" | "large";
+
 export interface WorkshopInformationFields {
   displayName: string | null;
   contactAddress: string | null;
   contactPhone: string | null;
   contactEmail: string | null;
+  logoSize: WorkshopLogoSize;
 }
 
 export interface WorkshopInformation extends WorkshopInformationFields {

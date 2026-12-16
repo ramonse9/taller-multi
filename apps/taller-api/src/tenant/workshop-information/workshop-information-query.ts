@@ -20,6 +20,7 @@ export async function readWorkshopInformation(
       contactAddress: true,
       contactPhone: true,
       contactEmail: true,
+      logoSize: true,
     },
   });
   const {
@@ -27,6 +28,7 @@ export async function readWorkshopInformation(
     contactAddress = company.contactAddress,
     contactPhone = company.contactPhone,
     contactEmail = company.contactEmail,
+    logoSize = company.logoSize,
   } = draft;
   company.displayName = displayName;
   return {
@@ -35,5 +37,6 @@ export async function readWorkshopInformation(
     contactAddress,
     contactPhone,
     contactEmail,
+    logoSize,
   };
 }

@@ -1,5 +1,8 @@
 import { PdfWorkshop } from './pdf-workshop';
 
+const LOGO_SCALE = { small: 0.7, medium: 1.1, large: 1.5 } as const;
+const POINTS_PER_PIXEL_AT_150_DPI = 72 / 150;
+
 export class PdfLayout {
   private tableHeader?: () => void;
   private readonly left = 42;
@@ -10,6 +13,7 @@ export class PdfLayout {
     readonly document: PDFKit.PDFDocument,
     private readonly workshop: PdfWorkshop,
     private readonly generatedAt: Date,
+    private readonly logoDimensions: { width: number; height: number } | null,
   ) {
     document.on('pageAdded', () => this.header());
     document.addPage();
@@ -17,17 +21,33 @@ export class PdfLayout {
 
   private header(): void {
     const doc = this.document;
-    let hasLogo = false;
-    if (this.workshop.logo) {
+    const right = this.left + this.width;
+    const logoTop = 32;
+    let logoWidth = 0;
+    let logoHeight = 0;
+    if (this.workshop.logo && this.logoDimensions) {
+      const { width, height } = this.logoDimensions;
+      const factor = LOGO_SCALE[this.workshop.logoSize];
+      const scale = Math.min(
+        (96 * factor) / width,
+        (56 * factor) / height,
+        POINTS_PER_PIXEL_AT_150_DPI,
+      );
+      const displayedWidth = width * scale;
+      const displayedHeight = height * scale;
       try {
-        doc.image(this.workshop.logo, 474, 32, { fit: [96, 56], align: 'right', valign: 'center' });
-        hasLogo = true;
+        doc.image(this.workshop.logo, right - displayedWidth, logoTop, {
+          width: displayedWidth,
+          height: displayedHeight,
+        });
+        logoWidth = displayedWidth;
+        logoHeight = displayedHeight;
       } catch {
         // A damaged image must not prevent document generation.
       }
     }
     doc.font('Helvetica-Bold').fontSize(14).fillColor('#17251e');
-    const width = hasLogo ? 414 : this.width;
+    const width = logoWidth ? this.width - logoWidth - 18 : this.width;
     const compact = (value: string | null) => value?.replace(/\s+/g, ' ').trim() ?? '';
     doc.text(compact(this.workshop.name), this.left, 34, { width, lineGap: 2 });
     const contacts = [
@@ -41,8 +61,8 @@ export class PdfLayout {
     doc.font('Helvetica').fontSize(10).fillColor('#516573');
     for (const contact of contacts) doc.text(contact, this.left, doc.y, { width, lineGap: 2 });
 
-    const divider = Math.max(100, doc.y + 12);
-    doc.moveTo(this.left, divider).lineTo(570, divider).strokeColor('#d5dce3').stroke();
+    const divider = Math.max(100, doc.y + 12, logoTop + logoHeight + 12);
+    doc.moveTo(this.left, divider).lineTo(right, divider).strokeColor('#d5dce3').stroke();
     doc.font('Helvetica').fontSize(10).fillColor('#17251e');
     doc.x = this.left;
     doc.page.margins.top = divider + 16;

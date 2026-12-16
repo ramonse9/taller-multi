@@ -8,6 +8,7 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { ReactiveFormsModule } from "@angular/forms";
 import { finalize } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { CompanyLogoService } from "./company-logo.service";
@@ -18,7 +19,7 @@ const LOGO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 @Component({
   selector: "app-company-logo-page",
-  imports: [WorkshopInformationFormComponent],
+  imports: [ReactiveFormsModule, WorkshopInformationFormComponent],
   templateUrl: "./company-logo.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

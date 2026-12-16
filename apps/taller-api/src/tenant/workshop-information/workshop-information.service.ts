@@ -18,9 +18,9 @@ export class WorkshopInformationService {
 
   update(
     user: AuthenticatedUser,
-    { displayName, contactAddress, contactPhone, contactEmail }: UpdateWorkshopInformationDto,
+    { displayName, contactAddress, contactPhone, contactEmail, logoSize }: UpdateWorkshopInformationDto,
   ): Promise<WorkshopInformationResponseDto> {
-    const changes = { displayName, contactAddress, contactPhone, contactEmail };
+    const changes = { displayName, contactAddress, contactPhone, contactEmail, logoSize };
     return this.tenant.run(
       user,
       async (runner) => {

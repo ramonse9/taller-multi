@@ -10,6 +10,13 @@ const sharp = sharpModule as unknown as typeof sharpModule.default;
 
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 
+export async function readLogoDimensions(
+  buffer: Buffer,
+): Promise<{ width: number; height: number }> {
+  const { width, height } = await sharp(buffer, { limitInputPixels: 16_000_000 }).metadata();
+  return { width, height };
+}
+
 export async function normalizeLogo(buffer?: Buffer): Promise<Buffer> {
   if (!buffer?.length) throw new BadRequestException('Se requiere el archivo logo');
   if (buffer.length > MAX_LOGO_BYTES) throw new PayloadTooLargeException('El máximo es 2 MB');

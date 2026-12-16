@@ -61,7 +61,7 @@ export class WorkshopPdfPreviewController {
   @ApiForbiddenResponse({ description: 'Rol o suscripción insuficiente' })
   @UseInterceptors(
     FileInterceptor('logo', {
-      limits: { files: 1, fields: 4, parts: 6, fieldSize: 2048, fileSize: MAX_LOGO_BYTES + 1 },
+      limits: { files: 1, fields: 5, parts: 7, fieldSize: 2048, fileSize: MAX_LOGO_BYTES + 1 },
     }),
   )
   async preview(

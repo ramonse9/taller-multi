@@ -709,6 +709,7 @@ const savedWorkshop = {
   contactAddress: "Calle Ejemplo 30\nMazatlán",
   contactPhone: "+52 (669) 555-0100",
   contactEmail: "taller@example.com",
+  logoSize: "medium",
 };
 
 test("información del taller carga los datos y actualiza solo los campos editados", (t) => {
@@ -722,6 +723,7 @@ test("información del taller carga los datos y actualiza solo los campos editad
     contactAddress: savedWorkshop.contactAddress,
     contactPhone: savedWorkshop.contactPhone,
     contactEmail: savedWorkshop.contactEmail,
+    logoSize: "medium",
   });
   page.form.patchValue({ contactAddress: "  ", displayName: " Servicio del Pacífico " });
   page.save();
@@ -735,6 +737,23 @@ test("información del taller carga los datos y actualiza solo los campos editad
   assert.equal(page.form.dirty, false);
   page.save();
   http.expectNone((r) => r.method === "PATCH");
+});
+
+test("información del taller guarda el tamaño del logo como un cambio independiente", (t) => {
+  const { injector, http } = fixture(t);
+  const page = runInInjectionContext(injector, () => new WorkshopInformationFormComponent());
+  http.expectOne((r) => r.method === "GET").flush(savedWorkshop);
+  assert.equal(page.logoMaxHeight(), 176);
+  page.form.controls.logoSize.setValue("small");
+  assert.equal(page.logoMaxHeight(), 112);
+  page.form.controls.logoSize.setValue("large");
+  assert.equal(page.logoMaxHeight(), 240);
+  page.save();
+  const patch = http.expectOne((r) => r.method === "PATCH");
+  assert.deepEqual(patch.request.body, { logoSize: "large" });
+  patch.flush({ ...savedWorkshop, logoSize: "large" });
+  assert.equal(page.data().logoSize, "large");
+  http.expectNone((r) => r.method === "PUT");
 });
 
 test("información del taller permite reintentar y conserva el borrador si falla el guardado", (t) => {
@@ -763,7 +782,7 @@ test("la vista previa usa el borrador y el logo seleccionado sin guardar ni rest
   http.expectOne((r) => r.method === "GET").flush(savedWorkshop);
   const logo = new File(["logo temporal"], "taller.png", { type: "image/png" });
   page.selectedLogo = signal(logo);
-  page.form.patchValue({ displayName: " Servicio del Pacífico ", contactAddress: "  " });
+  page.form.patchValue({ displayName: " Servicio del Pacífico ", contactAddress: "  ", logoSize: "large" });
   page.form.markAsDirty();
   const draft = page.form.getRawValue();
 
@@ -778,6 +797,7 @@ test("la vista previa usa el borrador y el logo seleccionado sin guardar ni rest
   assert.equal(body.get("contactAddress"), "");
   assert.equal(body.get("contactPhone"), savedWorkshop.contactPhone);
   assert.equal(body.get("contactEmail"), savedWorkshop.contactEmail);
+  assert.equal(body.get("logoSize"), "large");
   assert.equal(body.get("logo"), logo);
   assert.equal(preview.loading(), true);
   assert.equal(dialog.open, true);

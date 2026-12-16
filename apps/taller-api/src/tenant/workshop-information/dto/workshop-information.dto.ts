@@ -1,7 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Matches, MaxLength, NotContains } from 'class-validator';
+import {
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  NotContains,
+  ValidateIf,
+} from 'class-validator';
 import { WORKSHOP_INFORMATION_LIMITS } from '../../../companies/entities/company.entity';
+import { WORKSHOP_LOGO_SIZES, WorkshopLogoSize } from '../../../companies/workshop-logo-size';
 
 const trimToNull = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() || null : value;
@@ -58,6 +68,11 @@ export class UpdateWorkshopInformationDto {
   @MaxLength(WORKSHOP_INFORMATION_LIMITS.contactEmail)
   @IsEmail({}, { message: 'Escribe un correo de contacto válido.' })
   contactEmail?: string | null;
+
+  @ApiPropertyOptional({ enum: WORKSHOP_LOGO_SIZES })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(WORKSHOP_LOGO_SIZES)
+  logoSize?: WorkshopLogoSize;
 }
 
 export class WorkshopInformationResponseDto {
@@ -66,4 +81,5 @@ export class WorkshopInformationResponseDto {
   @ApiProperty({ type: String, nullable: true }) contactAddress!: string | null;
   @ApiProperty({ type: String, nullable: true }) contactPhone!: string | null;
   @ApiProperty({ type: String, nullable: true }) contactEmail!: string | null;
+  @ApiProperty({ enum: WORKSHOP_LOGO_SIZES }) logoSize!: WorkshopLogoSize;
 }

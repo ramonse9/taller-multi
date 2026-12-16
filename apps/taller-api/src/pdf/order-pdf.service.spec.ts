@@ -34,6 +34,7 @@ describe('OrderPdfService', () => {
         contactAddress: null,
         contactPhone: null,
         contactEmail: null,
+        logoSize: 'medium',
         logo: null,
       },
       order: {

@@ -1,3 +1,5 @@
+import * as PDFDocument from 'pdfkit';
+import * as sharpModule from 'sharp';
 import { PdfService } from './pdf.service';
 import { TenantSessionService } from '../tenant/tenant-session.service';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
@@ -5,6 +7,8 @@ import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { Company } from '../companies/entities/company.entity';
 import { QueryRunner } from 'typeorm';
 import { pdfText } from '../../test/helpers/pdf-text';
+
+const sharp = sharpModule as unknown as typeof sharpModule.default;
 
 describe('PdfService', () => {
   const user = { companyId: 'company-a' } as AuthenticatedUser;
@@ -15,6 +19,7 @@ describe('PdfService', () => {
       contactAddress: ' ',
       contactPhone: null,
       contactEmail: null,
+      logoSize: 'medium',
     }),
   );
   const runner = { manager: { findOneOrFail } } as unknown as QueryRunner;
@@ -69,6 +74,7 @@ describe('PdfService', () => {
         contactAddress: address,
         contactPhone: '+52 (669) 555-0100',
         contactEmail: email,
+        logoSize: 'large',
         logo: null,
       },
       (layout) => {
@@ -96,6 +102,50 @@ describe('PdfService', () => {
         throw new Error('render failed');
       }),
     ).rejects.toThrow('render failed');
+  });
+
+  it('scales the same logo proportionally and limits enlargement of low-resolution images', async () => {
+    const image = jest.spyOn(PDFDocument.prototype, 'image');
+    try {
+      const makeLogo = (width: number, height: number) =>
+        sharp({ create: { width, height, channels: 3, background: '#236657' } })
+          .png()
+          .toBuffer();
+      const logo = await makeLogo(800, 400);
+      const smallLogo = await makeLogo(40, 20);
+      const draft = (logoSize: 'small' | 'medium' | 'large') => ({ draft: { logoSize } });
+      for (const [size, width] of [
+        ['small', 67.2],
+        ['medium', 105.6],
+        ['large', 144],
+      ] as const) {
+        logos.read.mockResolvedValue(logo);
+        await service.generate(
+          user,
+          (layout) => {
+            expect(layout.document.y).toBeGreaterThan(32 + width / 2);
+          },
+          draft(size),
+        );
+        const [bytes, x, y, dimensions] = image.mock.lastCall!;
+        expect(bytes).toBe(logo);
+        expect(x).toBeCloseTo(570 - width);
+        expect(y).toBe(32);
+        expect(dimensions).toMatchObject({
+          width: expect.closeTo(width),
+          height: expect.closeTo(width / 2),
+        });
+      }
+      logos.read.mockResolvedValue(smallLogo);
+      await service.generate(user, () => undefined, draft('large'));
+      const dimensions = image.mock.lastCall![3];
+      expect(dimensions).toMatchObject({
+        width: expect.closeTo(19.2),
+        height: expect.closeTo(9.6),
+      });
+    } finally {
+      image.mockRestore();
+    }
   });
 
   it('does not generate a PDF when tenant authorization fails', async () => {

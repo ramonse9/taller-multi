@@ -11,7 +11,7 @@
       </h1>
     </header>
 
-    <app-workshop-information-form class="mb-6 block" [selectedLogo]="file()" />
+    <app-workshop-information-form #workshopForm class="mb-6 block" [selectedLogo]="file()" />
 
     <section class="form-card-tw p-4 sm:p-6" aria-labelledby="workshop-logo-title">
       <h2 id="workshop-logo-title" class="m-0 mb-4 font-[var(--display)] text-2xl font-semibold">Logotipo</h2>
@@ -29,7 +29,8 @@
             <span class="sr-only">Cargando logotipo…</span>
             } @else if (previewUrl(); as url) {
             <img
-              class="max-h-40 max-w-full object-contain"
+              class="max-w-full object-contain"
+              [style.max-height.px]="workshopForm.logoMaxHeight()"
               [src]="url"
               alt="Logotipo actual del taller"
             />
@@ -74,6 +75,26 @@
               }
             </div>
           </div>
+
+          <fieldset
+            class="m-0 min-w-0 border-0 p-0"
+            [disabled]="!workshopForm.data() || workshopForm.saving()"
+          >
+            <label class="field-label" for="workshop-logo-size">Tamaño del logotipo</label>
+            <select
+              id="workshop-logo-size"
+              class="field-control"
+              [formControl]="workshopForm.form.controls.logoSize"
+              aria-describedby="workshop-logo-size-help"
+            >
+              <option value="small">Chico</option>
+              <option value="medium">Mediano</option>
+              <option value="large">Grande</option>
+            </select>
+            <p id="workshop-logo-size-help" class="field-hint m-0 mt-1">
+              Puedes probar el tamaño elegido en la vista previa del encabezado. Usa Guardar información para aplicarlo a tus PDF.
+            </p>
+          </fieldset>
 
           <div class="flex flex-wrap gap-2">
             <button

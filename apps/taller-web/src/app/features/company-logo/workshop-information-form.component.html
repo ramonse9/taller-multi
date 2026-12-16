@@ -124,7 +124,7 @@
           <button
             class="primary min-h-11"
             type="submit"
-            [disabled]="!form.dirty"
+            [disabled]="!form.dirty && logoSize() === data()?.logoSize"
           >
             {{ saving() ? "Guardando…" : "Guardar información" }}
           </button>
