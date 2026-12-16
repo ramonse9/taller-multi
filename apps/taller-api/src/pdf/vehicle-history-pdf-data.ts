@@ -24,6 +24,7 @@ export interface VehicleHistoryPdfOrder {
 export interface VehicleHistoryPdfData {
   workshop: PdfWorkshop;
   vehicle: OrderVehicleResponseDto;
+  showOperationalStatus: boolean;
   /** Absent from the complete technical history. */
   customer?: OrderCustomerResponseDto;
   totalOrders: number;

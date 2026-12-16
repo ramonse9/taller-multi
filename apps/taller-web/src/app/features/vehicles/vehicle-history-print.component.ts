@@ -15,20 +15,29 @@ import { Subscription, timeout } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { PdfPreviewComponent } from "../../shared/pdf/pdf-preview.component";
+import { PdfPrintButtonComponent } from "../../shared/pdf/pdf-print-button.component";
 import { VehiclesService, VehicleHistoryCustomers } from "./vehicles.service";
 
 @Component({
   selector: "app-vehicle-history-print",
-  imports: [PdfPreviewComponent],
+  imports: [PdfPreviewComponent, PdfPrintButtonComponent],
+  host: { "[hidden]": "!canPrint()" },
   template: `
     @if (canPrint()) {
       <button
+        appPdfPrintButton
         type="button"
-        class="secondary-tw min-h-11"
+        [highlighted]="inOrderDetail"
+        [class.w-full]="inOrderDetail"
+        [attr.aria-label]="inOrderDetail ? 'Imprimir historial del vehículo' : null"
         (click)="print()"
-        [disabled]="loading() || choosing() || preview.opened()"
+        [disabled]="disabled || loading() || choosing() || preview.opened()"
       >
-        {{ loading() ? "Consultando historial…" : "Imprimir historial" }}
+        @if (inOrderDetail) {
+          {{ loading() ? "Consultando…" : "Historial" }}
+        } @else {
+          {{ loading() ? "Consultando historial…" : "Imprimir historial" }}
+        }
       </button>
       @if (message()) {
         <p role="status" class="mt-2 text-sm">{{ message() }}</p>
@@ -93,6 +102,8 @@ import { VehiclesService, VehicleHistoryCustomers } from "./vehicles.service";
 })
 export class VehicleHistoryPrintComponent implements OnChanges {
   @Input({ required: true }) vehicleId = "";
+  @Input() disabled = false;
+  @Input() inOrderDetail = false;
   @ViewChild("chooser") private chooser?: ElementRef<HTMLDialogElement>;
   @ViewChild(PdfPreviewComponent) private preview?: PdfPreviewComponent;
   private readonly auth = inject(AuthService);
@@ -136,6 +147,7 @@ export class VehicleHistoryPrintComponent implements OnChanges {
     if (
       !this.canPrint() ||
       !this.vehicleId ||
+      this.disabled ||
       this.loading() ||
       this.choosing() ||
       this.preview?.opened()
@@ -183,7 +195,7 @@ export class VehicleHistoryPrintComponent implements OnChanges {
       });
   }
   confirm(): void {
-    if (!this.canPrint() || !this.choosing()) return;
+    if (!this.canPrint() || this.disabled || !this.choosing()) return;
     const clientId = this.selected();
     if (
       clientId &&

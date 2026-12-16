@@ -3,6 +3,7 @@ import { isUUID } from 'class-validator';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { quoteIdentifier } from '../database/schema-name';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
+import { historyTracking } from '../tenant/orders/history-tracking';
 import { OrderPdfPolicyService } from './order-pdf-policy.service';
 import {
   VehicleHistoryCustomersDto,
@@ -86,9 +87,13 @@ export class VehicleHistoryPdfDataService {
         if (!row) throw new NotFoundException('Vehículo no encontrado');
         if (filtered && !row.customer)
           throw new NotFoundException('Cliente sin órdenes para este vehículo');
+        const showOperationalStatus =
+          visibility.planCode !== 'history' ||
+          (await historyTracking(runner, user)).operationalStatusEnabled;
         return {
           workshop: await readPdfWorkshop(runner, user.companyId!),
           vehicle: row.vehicle,
+          showOperationalStatus,
           ...(filtered && row.customer ? { customer: row.customer } : {}),
           totalOrders: row.orders.length,
           orders: row.orders,

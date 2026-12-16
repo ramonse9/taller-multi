@@ -11,34 +11,33 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { AuthService } from "../../core/auth/auth.service";
 import { PdfPreviewComponent } from "../../shared/pdf/pdf-preview.component";
+import { PdfPrintButtonComponent } from "../../shared/pdf/pdf-print-button.component";
+import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrdersService } from "./orders.service";
 
 @Component({
   selector: "app-order-print",
-  imports: [PdfPreviewComponent],
+  imports: [PdfPreviewComponent, PdfPrintButtonComponent, VehicleHistoryPrintComponent],
   template: `
     @if (canPrint()) {
-      <button
-        type="button"
-        class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-[#7ca9d6] bg-[#dbeafe] px-[0.8rem] py-2 font-semibold text-[#1e3a5f] transition-colors enabled:hover:bg-[#c8e0fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#285f8a] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#5e84a6] dark:bg-[#233f58] dark:text-[#d2e8ff] dark:enabled:hover:bg-[#30516f] dark:focus-visible:outline-[#9dccff]"
-        (click)="print()"
-        [disabled]="disabled || preview.opened()"
-      >
-        <svg
-          aria-hidden="true"
-          class="h-5 w-5 shrink-0"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.8"
-          stroke-linecap="round"
-          stroke-linejoin="round"
+      <div class="grid w-36 max-w-full gap-2">
+        <button
+          appPdfPrintButton
+          type="button"
+          aria-label="Imprimir orden"
+          (click)="print()"
+          [disabled]="disabled || preview.opened()"
         >
-          <path d="M6 9V3h12v6M6 17H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
-          <path d="M6 14h12v7H6zM18 12h.01" />
-        </svg>
-        {{ preview.loading() ? "Generando PDF…" : "Imprimir" }}
-      </button>
+          {{ preview.loading() ? "Generando…" : "Orden" }}
+        </button>
+        @if (order.vehicle?.id; as vehicleId) {
+          <app-vehicle-history-print
+            [vehicleId]="vehicleId"
+            [disabled]="disabled"
+            [inOrderDetail]="true"
+          />
+        }
+      </div>
       <app-pdf-preview #preview />
     }
   `,
@@ -49,6 +48,7 @@ export class OrderPrintComponent implements OnChanges {
     id: string;
     folio: string;
     mode: "simple" | "monetary";
+    vehicle?: { id: string };
   };
   @Input() disabled = false;
   @ViewChild(PdfPreviewComponent) private preview?: PdfPreviewComponent;

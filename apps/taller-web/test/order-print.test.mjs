@@ -612,6 +612,17 @@ test("historial vacío muestra aviso sin pedir PDF", (t) => {
   assert.match(f.button.message(), /no tiene órdenes/);
   f.http.expectNone((r) => r.url.endsWith("/pdf"));
 });
+test("deshabilitar imprimir historial en el detalle cancela la consulta y bloquea nuevos clics", (t) => {
+  const f = historyFixture(t);
+  f.button.print();
+  const pending = f.http.expectOne((r) => r.url.endsWith("/customers"));
+  f.button.disabled = true;
+  f.button.ngOnChanges();
+  assert.equal(pending.cancelled, true);
+  assert.equal(f.button.loading(), false);
+  f.button.print();
+  f.http.expectNone(() => true);
+});
 test("un único cliente con todas las órdenes imprime directamente, incluso más allá de una página", async (t) => {
   const f = historyFixture(t);
   f.button.print();

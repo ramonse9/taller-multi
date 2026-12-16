@@ -12735,7 +12735,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
 
     for (const plan of ['history', 'control', 'invoicing', 'essential']) {
       await control.query(
-        'UPDATE public.company_subscriptions SET plan_code = $2 WHERE company_id = $1',
+        `UPDATE public.company_subscriptions
+         SET plan_code = $2, history_track_operational_status = false WHERE company_id = $1`,
         [actor.companyId, plan],
       );
       expect(
@@ -12746,9 +12747,26 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect(customerHistory.orders[0]).toMatchObject({ id: monetary.body.id });
       const planPdf = await requestBinary(`${pdfPath}?clientId=${customerA}`, reader);
       expect(planPdf.status).toBe(200);
-      if (plan === 'history') expect(pdfText(planPdf.body)).not.toMatch(/Importe MXN|\$300|acumulado/i);
-      if (plan === 'history') expect(customerHistory.orders[0]).not.toHaveProperty('total');
-      else expect(customerHistory.orders[0]!.total).toBe('300.00');
+      if (plan === 'history') {
+        expect(pdfText(planPdf.body)).not.toMatch(/Importe MXN|\$300|acumulado|Estado|Sin seguimiento/i);
+        expect(customerHistory.orders[0]).not.toHaveProperty('total');
+        const untrackedPdf = await requestBinary(pdfPath, reader);
+        expect(untrackedPdf.status).toBe(200);
+        expect(pdfText(untrackedPdf.body)).not.toMatch(/Estado|Cancelada|Terminada|Sin seguimiento/);
+
+        await control.query(
+          `UPDATE public.company_subscriptions
+           SET history_track_operational_status = true WHERE company_id = $1`,
+          [actor.companyId],
+        );
+        const trackedPdf = await requestBinary(pdfPath, reader);
+        expect(trackedPdf.status).toBe(200);
+        expect(pdfText(trackedPdf.body)).toContain('Estado');
+        expect(pdfText(trackedPdf.body)).toContain('Cancelada');
+      } else {
+        expect(pdfText(planPdf.body)).toContain('Estado');
+        expect(customerHistory.orders[0]!.total).toBe('300.00');
+      }
       expect(
         (await history.getHistory(actor, vehicleId)).orders.every((o) => !('total' in o)),
       ).toBe(true);

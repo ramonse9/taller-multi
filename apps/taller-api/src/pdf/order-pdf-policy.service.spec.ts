@@ -77,6 +77,7 @@ describe('Order PDF authorization', () => {
             Promise.resolve(visibility),
           );
           expect(result).toEqual({
+            planCode,
             includeCustomer: scope !== 'vehicle-history',
             includeMonetaryAmounts: scope !== 'vehicle-history' && planCode !== 'history',
           });
@@ -90,6 +91,7 @@ describe('Order PDF authorization', () => {
     user.companySchema = '_999_mul_other';
     const query = jest.fn((_runner, _schema, visibility: unknown) => Promise.resolve(visibility));
     await expect(policy.run(user, 'order', query)).resolves.toEqual({
+      planCode: 'history',
       includeCustomer: true,
       includeMonetaryAmounts: false,
     });

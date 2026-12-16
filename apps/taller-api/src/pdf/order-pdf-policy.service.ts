@@ -3,6 +3,7 @@ import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { PermissionsService } from '../permissions/permissions.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { SubscriptionPlanCode } from '../subscriptions/subscription.types';
 import { TenantSessionService } from '../tenant/tenant-session.service';
 import {
   ORDER_PDF_FEATURES,
@@ -12,6 +13,7 @@ import {
 } from './order-pdf-access';
 
 export interface OrderPdfVisibility {
+  planCode: SubscriptionPlanCode;
   /** Only the original customer of the order, or the explicitly selected customer. */
   includeCustomer: boolean;
   /** Applies to monetary orders only; simple orders never acquire amounts. */
@@ -53,6 +55,7 @@ export class OrderPdfPolicyService {
     if (scope !== 'order') this.subscriptions.assertFeature(subscription, 'vehicle_history');
     const includeCustomer = scope !== 'vehicle-history';
     const visibility: OrderPdfVisibility = {
+      planCode: subscription.planCode,
       includeCustomer,
       includeMonetaryAmounts: includeCustomer && subscription.features.includes('service_orders'),
     };

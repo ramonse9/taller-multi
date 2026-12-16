@@ -1,6 +1,7 @@
 import { PdfService } from './pdf.service';
 import { TenantSessionService } from '../tenant/tenant-session.service';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
+import { OrderStatus } from '../tenant/orders/dto/order.dto';
 import { renderVehicleHistoryPdf } from './vehicle-history-pdf.template';
 import { VehicleHistoryPdfData } from './vehicle-history-pdf-data';
 import { pdfText } from '../../test/helpers/pdf-text';
@@ -25,6 +26,7 @@ describe('Vehicle history PDF', () => {
       numeroSerie: null,
       licensePlate: null,
     },
+    showOperationalStatus: true,
     totalOrders: 1,
     orders: [
       {
@@ -70,4 +72,19 @@ describe('Vehicle history PDF', () => {
     expect(text).toContain('Sin cotizar');
     expect(text).not.toContain('Total acumulado:');
   });
+  it.each([true, false])(
+    'renders the state column only when tracking is enabled (%s)',
+    async (enabled) => {
+      const data = fixture();
+      data.showOperationalStatus = enabled;
+      data.orders.push({ ...data.orders[0]!, id: 'o2', folio: '2', status: OrderStatus.Completed });
+      data.totalOrders = 2;
+      const text = pdfText(await render(data));
+      expect(text).toContain('Trabajo realizado');
+      for (const label of ['Estado', 'Terminada', 'Sin seguimiento']) {
+        if (enabled) expect(text).toContain(label);
+        else expect(text).not.toContain(label);
+      }
+    },
+  );
 });

@@ -2,7 +2,7 @@ import { PdfLayout } from './pdf-layout';
 import { VehicleHistoryPdfData } from './vehicle-history-pdf-data';
 
 export function renderVehicleHistoryPdf(layout: PdfLayout, data: VehicleHistoryPdfData): void {
-  const vehicle = data.vehicle;
+  const { vehicle, showOperationalStatus } = data;
   layout.section('Historial de órdenes del vehículo');
   layout.text(`${vehicle.brandName} ${vehicle.modelName} · ${vehicle.year}`);
   if (vehicle.color) layout.text(`Color: ${vehicle.color}`);
@@ -21,17 +21,28 @@ export function renderVehicleHistoryPdf(layout: PdfLayout, data: VehicleHistoryP
   const amounts = !!data.customer && data.orders.some((o) => o.total !== undefined);
   const statuses = { in_progress: 'En proceso', completed: 'Terminada', cancelled: 'Cancelada' };
   const date = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeZone: 'UTC' });
+  const statusWidth = showOperationalStatus ? (amounts ? 78 : 90) : 0;
+  const amountWidth = amounts ? 90 : 0;
+  const headers = ['Folios / Fecha UTC', 'Trabajo realizado'];
+  const widths = [120, 408 - statusWidth - amountWidth];
+  if (showOperationalStatus) {
+    headers.push('Estado');
+    widths.push(statusWidth);
+  }
+  if (amounts) {
+    headers.push('Importe MXN');
+    widths.push(amountWidth);
+  }
   layout.section('Órdenes, de la más reciente a la más antigua');
   layout.table(
-    amounts
-      ? ['Folios / Fecha UTC', 'Trabajo realizado', 'Estado', 'Importe MXN']
-      : ['Folios / Fecha UTC', 'Trabajo realizado', 'Estado'],
+    headers,
     data.orders.map((order) => {
       const row = [
         `Interno: ${order.folio}${order.externalFolio ? `\nExterno: ${order.externalFolio}` : ''}\n${date.format(new Date(order.openedAt))}`,
         order.workPerformed,
-        order.status ? statuses[order.status] : 'Sin seguimiento',
       ];
+      if (showOperationalStatus)
+        row.push(order.status ? statuses[order.status] : 'Sin seguimiento');
       if (amounts)
         row.push(
           order.total === undefined
@@ -42,7 +53,7 @@ export function renderVehicleHistoryPdf(layout: PdfLayout, data: VehicleHistoryP
         );
       return row;
     }),
-    amounts ? [120, 240, 78, 90] : [120, 318, 90],
+    widths,
   );
   if (amounts) {
     // Sum decimal cents exactly; simple and unpriced orders never become zero-valued sales.
