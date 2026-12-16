@@ -42,7 +42,7 @@ describe('OrderPdfService', () => {
         mode: 'monetary',
         folio: '42',
         externalFolio: 'EXT-90',
-        openedAt: new Date('2026-12-10T12:00:00Z'),
+        openedAt: new Date('2026-12-15T00:00:00Z'),
         status: OrderStatus.Completed,
         mileageKm: 0,
         customer: { id: 'client', type: 'person', displayName: 'María López', phone: '6671234567' },
@@ -94,7 +94,6 @@ describe('OrderPdfService', () => {
       'ABC-123',
       'SERIE-123',
       'Kilometraje: 0 km',
-      'Fecha de apertura (UTC)',
       'Estado: Terminada',
       'Cambio de aceite',
       '$300.00',
@@ -103,6 +102,8 @@ describe('OrderPdfService', () => {
       'Generado',
     ])
       expect(text).toContain(value);
+    expect(text.split('\n')).toContain('Martes 15 de Diciembre, 2026');
+    expect(text).not.toContain('Fecha de apertura');
     expect(buffer.toString('latin1')).toContain('/MediaBox [0 0 612 792]');
     expect(filename).toBe('orden-servicio-42.pdf');
     expect(getOne).toHaveBeenCalledWith(user, 'order-a', 'monetary');
@@ -129,7 +130,9 @@ describe('OrderPdfService', () => {
     data.order.items = [];
     data.order.workPerformed = 'Revisión del motor\nSin fugas';
     const simple = await service.generate(user, 'order-a', 'simple');
-    expect(pdfText(simple.buffer)).toContain('Revisión del motor\nSin fugas');
+    const simpleText = pdfText(simple.buffer);
+    expect(simpleText).toContain('Revisión del motor\nSin fugas');
+    expect(simpleText.split('\n')).toContain('Martes 15 de Diciembre, 2026');
     expect(simple.filename).toBe('orden-simple-42.pdf');
   });
 

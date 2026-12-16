@@ -40,23 +40,22 @@
           } }
         </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        @if (!loading() && order(); as printableOrder) {
-          <app-order-print [order]="printableOrder" [disabled]="saving()" />
-        }
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
         <button class="theme-toggle" type="button" (click)="theme.toggle()">
-          {{ theme.isDark() ? '☀' : '◐' }}</button
-        >@if (editable()) {<a
-          class="secondary-tw no-underline"
-          [routerLink]="['/orders', orderId, 'edit']"
-          >Editar orden</a
-        >} @if (order(); as currentOrder) { @if (billingAction(currentOrder); as
-        action) {<a
-          class="primary no-underline"
-          [routerLink]="action.link"
-          [queryParams]="action.queryParams"
-          >{{ action.label }}</a
-        >} }
+          {{ theme.isDark() ? '☀' : '◐' }}
+        </button>
+        @if (editable()) {
+        <a class="secondary-tw no-underline" [routerLink]="['/orders', orderId, 'edit']">
+          Editar orden
+        </a>
+        } @if (order(); as currentOrder) { @if (billingAction(currentOrder); as action) {
+        <a class="primary no-underline" [routerLink]="action.link" [queryParams]="action.queryParams">
+          {{ action.label }}
+        </a>
+        } }
+        @if (!loading() && order(); as printableOrder) {
+        <app-order-print class="shrink-0" [order]="printableOrder" [disabled]="saving()" />
+        }
       </div>
     </div>
   </header>

@@ -20,7 +20,7 @@ import { OrdersService } from "./orders.service";
     @if (canPrint()) {
       <button
         type="button"
-        class="secondary-tw inline-flex min-h-11 items-center justify-center gap-2"
+        class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-[#7ca9d6] bg-[#dbeafe] px-[0.8rem] py-2 font-semibold text-[#1e3a5f] transition-colors enabled:hover:bg-[#c8e0fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#285f8a] disabled:cursor-not-allowed disabled:opacity-60 dark:border-[#5e84a6] dark:bg-[#233f58] dark:text-[#d2e8ff] dark:enabled:hover:bg-[#30516f] dark:focus-visible:outline-[#9dccff]"
         (click)="print()"
         [disabled]="disabled || preview.opened()"
       >

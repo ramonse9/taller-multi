@@ -8,6 +8,22 @@ const STATUS_LABELS: Record<OrderStatus, string> = {
   [OrderStatus.Cancelled]: 'Cancelada',
 };
 
+const OPENING_DATE = new Intl.DateTimeFormat('es-MX', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
+function formatOpeningDate(date: Date): string {
+  const parts = OPENING_DATE.formatToParts(date);
+  const value = (type: 'weekday' | 'day' | 'month' | 'year') =>
+    parts.find((part) => part.type === type)!.value;
+  const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  return `${capitalize(value('weekday'))} ${value('day')} de ${capitalize(value('month'))}, ${value('year')}`;
+}
+
 export function renderOrderPdf(layout: PdfLayout, { order }: OrderPdfData): void {
   const field = (label: string, value: string | number | null | undefined) => {
     if (value !== null && value !== undefined && String(value).trim()) {
@@ -17,14 +33,7 @@ export function renderOrderPdf(layout: PdfLayout, { order }: OrderPdfData): void
   layout.section('Orden de servicio');
   field('Folio interno', order.folio);
   field('Folio externo', order.externalFolio);
-  field(
-    'Fecha de apertura (UTC)',
-    new Intl.DateTimeFormat('es-MX', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-      timeZone: 'UTC',
-    }).format(new Date(order.openedAt)),
-  );
+  layout.text(formatOpeningDate(new Date(order.openedAt)));
   if (order.status) field('Estado', STATUS_LABELS[order.status]);
 
   if (order.customer) {
