@@ -17,6 +17,7 @@ import {
 import { finalize } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import { PdfPreviewComponent } from "../../shared/pdf/pdf-preview.component";
+import { PdfPrintButtonComponent } from "../../shared/pdf/pdf-print-button.component";
 import {
   WorkshopInformation,
   WorkshopInformationFields,
@@ -49,7 +50,7 @@ function optionalText(
 
 @Component({
   selector: "app-workshop-information-form",
-  imports: [ReactiveFormsModule, PdfPreviewComponent],
+  imports: [ReactiveFormsModule, PdfPreviewComponent, PdfPrintButtonComponent],
   templateUrl: "./workshop-information-form.component.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
