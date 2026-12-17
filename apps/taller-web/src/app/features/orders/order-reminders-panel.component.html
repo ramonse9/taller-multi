@@ -134,7 +134,7 @@
                     </button>
                     <button
                       type="button"
-                      class="secondary-tw"
+                      class="order-status-cancelled cursor-pointer border px-[0.8rem] py-2 font-semibold enabled:hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60 dark:enabled:hover:brightness-110"
                       [disabled]="saving()"
                       (click)="resolve(reminder.id, 'cancelled')"
                     >
