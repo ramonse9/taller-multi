@@ -1,16 +1,27 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import {
+  AfterViewInit,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   Input,
   OnChanges,
+  QueryList,
+  ViewChildren,
   computed,
   inject,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { finalize, Observable, Subscription } from "rxjs";
+import {
+  ActivatedRoute,
+  NavigationEnd,
+  NavigationSkipped,
+  NavigationSkippedCode,
+  Router,
+} from "@angular/router";
+import { filter, finalize, Observable, startWith, Subscription } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { formatCalendarDate } from "../../core/dates/date-format";
 import { apiErrorMessage } from "../../core/http/api-error";
@@ -31,18 +42,37 @@ import { canViewOrderReminders } from "./order-reminder-access";
   selector: "app-order-reminders-panel",
   imports: [OrderReminderFormComponent],
   templateUrl: "./order-reminders-panel.component.html",
+  styles: `
+    .reminder-highlighted {
+      background: #fff0cf;
+      outline: 2px solid #d38a2e;
+      outline-offset: 4px;
+    }
+    :host-context(.dark) .reminder-highlighted {
+      background: #42351f;
+      outline-color: #e6ad5d;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class OrderRemindersPanelComponent implements OnChanges {
+export class OrderRemindersPanelComponent implements OnChanges, AfterViewInit {
   @Input({ required: true }) orderId!: string;
   @Input({ required: true }) mode!: OrderReminderMode;
+  @ViewChildren("reminderRow") private rows!: QueryList<
+    ElementRef<HTMLElement>
+  >;
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private listRequest?: Subscription;
   private mutation?: Subscription;
+  private pendingFragment = this.route.snapshot.fragment;
+  private highlightTimer?: ReturnType<typeof setTimeout>;
 
   readonly reminders = signal<OrderReminder[]>([]);
+  readonly highlightedReminder = signal<string | null>(null);
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly listError = signal("");
@@ -67,10 +97,64 @@ export class OrderRemindersPanelComponent implements OnChanges {
         context = next;
         this.reset();
       });
+    this.destroyRef.onDestroy(() => clearTimeout(this.highlightTimer));
   }
 
   ngOnChanges(): void {
     this.reset();
+  }
+
+  ngAfterViewInit(): void {
+    this.rows.changes
+      .pipe(startWith(this.rows), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.revealReminder());
+    this.router.events
+      .pipe(
+        filter(
+          (event) =>
+            event instanceof NavigationEnd ||
+            (event instanceof NavigationSkipped &&
+              event.code === NavigationSkippedCode.IgnoredSameUrlNavigation),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => {
+        this.clearHighlight();
+        this.pendingFragment = this.route.snapshot.fragment;
+        this.revealReminder();
+      });
+  }
+
+  private revealReminder(): void {
+    const id = this.pendingFragment;
+    if (!id) return;
+    // The list may arrive after navigation. Wait for the matching row to render.
+    queueMicrotask(() => {
+      if (this.destroyRef.destroyed || this.pendingFragment !== id) return;
+      const row = this.rows.find(
+        ({ nativeElement }) => nativeElement.id === id,
+      )?.nativeElement;
+      if (!row) return;
+      this.pendingFragment = null;
+      this.highlightedReminder.set(id);
+      row.focus({ preventScroll: true });
+      const reducedMotion = row.ownerDocument.defaultView?.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      row.scrollIntoView({
+        block: "center",
+        behavior: reducedMotion ? "instant" : "smooth",
+      });
+      this.highlightTimer = setTimeout(
+        () => this.highlightedReminder.set(null),
+        4000,
+      );
+    });
+  }
+
+  private clearHighlight(): void {
+    clearTimeout(this.highlightTimer);
+    this.highlightedReminder.set(null);
   }
 
   reload(): void {
@@ -161,7 +245,9 @@ export class OrderRemindersPanelComponent implements OnChanges {
 
   timingFor(reminder: OrderReminder): OrderReminder["timing"] {
     if (reminder.status !== "pending") return null;
-    const calendar = this.orders.reminderCalendarFor(this.auth.user()?.companyId);
+    const calendar = this.orders.reminderCalendarFor(
+      this.auth.user()?.companyId,
+    );
     if (!calendar) return reminder.timing;
     if (reminder.dueOn === calendar.localDate) return "today";
     if (reminder.dueOn < calendar.localDate) return "overdue";
@@ -223,6 +309,7 @@ export class OrderRemindersPanelComponent implements OnChanges {
   private reset(): void {
     this.listRequest?.unsubscribe();
     this.mutation?.unsubscribe();
+    this.clearHighlight();
     this.reminders.set([]);
     this.editor.set(null);
     this.cancelTarget.set(null);

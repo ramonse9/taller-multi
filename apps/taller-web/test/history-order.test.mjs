@@ -8,6 +8,7 @@ import {
   createEnvironmentInjector,
   DOCUMENT,
   inject,
+  QueryList,
   runInInjectionContext,
   signal,
 } from "@angular/core";
@@ -16,8 +17,8 @@ import {
   provideHttpClientTesting,
   HttpTestingController,
 } from "@angular/common/http/testing";
-import { ActivatedRoute, Router, convertToParamMap } from "@angular/router";
-import { of, Subject } from "rxjs";
+import { ActivatedRoute, NavigationSkipped, NavigationSkippedCode, Router, convertToParamMap } from "@angular/router";
+import { BehaviorSubject, of, Subject } from "rxjs";
 
 // Load the Angular components with TypeScript decorators in the project's Node test runner.
 registerHooks({
@@ -47,6 +48,8 @@ registerHooks({
 });
 const { HistoryOrderDetailPage } =
   await import("../src/app/features/orders/history-order-detail.page.ts");
+const { OrderDetailPage } =
+  await import("../src/app/features/orders/order-detail.page.ts");
 const { OrderWizardPage } =
   await import("../src/app/features/orders/order-wizard.page.ts");
 const { OrdersService } =
@@ -83,6 +86,15 @@ function fixture(
   vehiclesService = { list: () => of([]) },
 ) {
   const navigation = [];
+  const routerEvents = new Subject();
+  const route = {
+    snapshot: {
+      paramMap: convertToParamMap(orderId ? { id: orderId } : {}),
+      data: routeData,
+      fragment: null,
+    },
+    paramMap: of(convertToParamMap({ id: "visit" })),
+  };
   const document = { visibilityState: "visible" };
   const injector = createEnvironmentInjector(
     [
@@ -104,17 +116,11 @@ function fixture(
       },
       {
         provide: Router,
-        useValue: { navigate: (args) => navigation.push(args) },
+        useValue: { navigate: (args) => navigation.push(args), events: routerEvents },
       },
       {
         provide: ActivatedRoute,
-        useValue: {
-          snapshot: {
-            paramMap: convertToParamMap(orderId ? { id: orderId } : {}),
-            data: routeData,
-          },
-          paramMap: of(convertToParamMap({ id: "visit" })),
-        },
+        useValue: route,
       },
       { provide: VehiclesService, useValue: vehiclesService },
       { provide: ClientsService, useFactory: () => new ClientsService() },
@@ -148,6 +154,8 @@ function fixture(
     orders: injector.get(OrdersService),
     auth: injector.get(AuthService),
     navigation,
+    route,
+    routerEvents,
     request,
     component: (Type) => runInInjectionContext(injector, () => new Type()),
   };
@@ -459,6 +467,55 @@ test("al cambiar de orden o de permisos se descartan respuestas y datos anterior
   assert.equal(f.panel.canView(), false);
   assert.deepEqual(f.panel.reminders(), []);
   f.http.expectNone(() => true);
+});
+
+test("el enlace espera al recordatorio exacto y vuelve a resaltarlo al pulsar el mismo aviso", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = await reminderPanelFixture(t, ["orders.view"]);
+  f.route.snapshot.fragment = pendingReminder.id;
+  f.panel.rows = new QueryList();
+  f.panel.ngAfterViewInit();
+  const navigateToSameNotice = () => f.routerEvents.next(new NavigationSkipped(
+    2, `/history/orden#${pendingReminder.id}`, "", NavigationSkippedCode.IgnoredSameUrlNavigation,
+  ));
+  navigateToSameNotice();
+  await Promise.resolve();
+  assert.equal(f.panel.highlightedReminder(), null);
+
+  const scroll = t.mock.fn();
+  const focus = t.mock.fn();
+  const target = { id: pendingReminder.id, ownerDocument: { defaultView: { matchMedia: () => ({ matches: true }) } }, scrollIntoView: scroll, focus };
+  f.request("GET", f.path).flush([pendingReminder]);
+  f.panel.rows.reset([{ nativeElement: { id: "another-reminder" } }, { nativeElement: target }]);
+  f.panel.rows.notifyOnChanges();
+  await Promise.resolve();
+  assert.equal(f.panel.highlightedReminder(), pendingReminder.id);
+  assert.deepEqual(scroll.mock.calls[0].arguments, [{ block: "center", behavior: "instant" }]);
+  assert.deepEqual(focus.mock.calls[0].arguments, [{ preventScroll: true }]);
+
+  t.mock.timers.tick(4000);
+  assert.equal(f.panel.highlightedReminder(), null);
+  navigateToSameNotice();
+  await Promise.resolve();
+  assert.equal(f.panel.highlightedReminder(), pendingReminder.id);
+  assert.equal(scroll.mock.callCount(), 2);
+  f.http.expectNone(() => true);
+});
+
+test("el detalle de servicio carga la nueva orden al navegar desde un aviso y cancela la consulta anterior", (t) => {
+  const f = fixture(t, ["orders.view"], "service_orders");
+  const params = new BehaviorSubject(convertToParamMap({ id: "primera" }));
+  f.route.paramMap = params;
+  const page = f.component(OrderDetailPage);
+  page.ngOnInit();
+  const previous = f.request("GET", "orders/primera");
+  params.next(convertToParamMap({ id: "segunda" }));
+  assert.equal(previous.cancelled, true);
+  assert.equal(page.orderId, "segunda");
+  assert.equal(page.order(), null);
+  f.request("GET", "orders/segunda").flush({ id: "segunda", status: "in_progress" });
+  assert.equal(page.order().id, "segunda");
+  assert.equal(page.loading(), false);
 });
 
 async function reminderBellFixture(t, permissions = ["orders.view"]) {

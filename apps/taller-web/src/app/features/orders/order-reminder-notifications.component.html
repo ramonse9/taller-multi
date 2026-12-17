@@ -67,6 +67,7 @@
                   <a
                     class="notification"
                     [routerLink]="orderLink(notice.order)"
+                    [fragment]="notice.id"
                     (click)="close()"
                   >
                     <svg aria-hidden="true" viewBox="0 0 24 24">

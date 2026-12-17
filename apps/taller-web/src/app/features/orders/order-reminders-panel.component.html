@@ -83,7 +83,11 @@
       <ul class="grid gap-4">
         @for (reminder of reminders(); track reminder.id) {
           <li
+            #reminderRow
+            [id]="reminder.id"
+            tabindex="-1"
             class="grid gap-2 border-t border-[#d5dce3] pt-4 dark:border-[#38516d]"
+            [class.reminder-highlighted]="highlightedReminder() === reminder.id"
           >
             <div class="flex flex-wrap items-baseline gap-2 text-sm">
               @let timing = timingFor(reminder);

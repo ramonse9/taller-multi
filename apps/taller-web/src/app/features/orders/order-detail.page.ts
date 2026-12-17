@@ -14,7 +14,7 @@ import {
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormControl, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { finalize } from "rxjs";
+import { distinctUntilChanged, finalize, map, Subject, takeUntil } from "rxjs";
 import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { apiErrorMessage } from "../../core/http/api-error";
@@ -54,6 +54,8 @@ export class OrderDetailPage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly orders = inject(OrdersService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly orderChanged = new Subject<void>();
+  private noticeTimer?: ReturnType<typeof setTimeout>;
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
   readonly formatShortDate = formatShortDate;
@@ -65,7 +67,7 @@ export class OrderDetailPage implements OnInit {
     this.order.update(order => order?.vehicle.id === vehicle.id ? { ...order, vehicle: { ...order.vehicle, ...vehicle } } : order);
   }
   readonly formatMileageKm = formatMileageKm;
-  readonly orderId = this.route.snapshot.paramMap.get("id") ?? "";
+  orderId = "";
   readonly order = signal<Order | null>(null);
   readonly loading = signal(true);
   readonly saving = signal(false);
@@ -116,7 +118,22 @@ export class OrderDetailPage implements OnInit {
   }
 
   ngOnInit(): void {
-    this.load();
+    this.route.paramMap
+      .pipe(
+        map((params) => params.get("id") ?? ""),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((id) => {
+        this.orderChanged.next();
+        this.orderId = id;
+        this.order.set(null);
+        this.note.reset();
+        clearTimeout(this.noticeTimer);
+        this.notice.set("");
+        this.load();
+      });
+    this.destroyRef.onDestroy(() => clearTimeout(this.noticeTimer));
   }
 
   load(): void {
@@ -127,6 +144,7 @@ export class OrderDetailPage implements OnInit {
       .getOne(this.orderId)
       .pipe(
         finalize(() => this.loading.set(false)),
+        takeUntil(this.orderChanged),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -149,6 +167,7 @@ export class OrderDetailPage implements OnInit {
       .changeStatus(this.orderId, status)
       .pipe(
         finalize(() => this.saving.set(false)),
+        takeUntil(this.orderChanged),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -179,6 +198,7 @@ export class OrderDetailPage implements OnInit {
       .addNote(this.orderId, this.note.value)
       .pipe(
         finalize(() => this.saving.set(false)),
+        takeUntil(this.orderChanged),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -203,6 +223,7 @@ export class OrderDetailPage implements OnInit {
       .changePaymentStatus(this.orderId, !current.isPaid)
       .pipe(
         finalize(() => this.saving.set(false)),
+        takeUntil(this.orderChanged),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -306,7 +327,8 @@ export class OrderDetailPage implements OnInit {
   }
 
   private showNotice(message: string): void {
+    clearTimeout(this.noticeTimer);
     this.notice.set(message);
-    window.setTimeout(() => this.notice.set(""), 3000);
+    this.noticeTimer = setTimeout(() => this.notice.set(""), 3000);
   }
 }
