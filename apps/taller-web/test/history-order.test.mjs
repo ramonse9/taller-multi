@@ -1563,13 +1563,27 @@ test("una respuesta cancelada no sustituye los resultados de una búsqueda poste
   }
 });
 
-test("la X de Historial conserva la búsqueda aplicada hasta pulsar Buscar", async t => {
-  const {HistoryPage}=await import('../src/app/features/history/history.page.ts');
-  const {page,http}=await searchPageFixture(t,HistoryPage,{search:'ABC',page:'3'});
-  http.expectOne(()=>true).flush({items:[],hasNextPage:true});
-  page.onSearchInput('');http.expectNone(()=>true);
-  page.changePage(2);http.expectOne(r=>r.params.get('search')==='ABC').flush({items:[]});
-  page.onSearchInput('');page.find('','','');http.expectOne(r=>(r.params.get('search')??'')==='').flush({items:[]});
+test("la X de Órdenes e Historial quita el texto aplicado sin pulsar Buscar", async (t) => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const Type of [OrdersPage, HistoryPage]) {
+    const { page, http, navigation } = await searchPageFixture(t, Type, {
+      search: "ABC", page: "3", customerId: "c", status: "completed",
+    });
+    const filtered = http.expectOne((r) => r.params.get("search") === "ABC");
+    page.onSearchInput("ABC nuevo");
+    http.expectNone(() => true);
+    page.onSearchInput("");
+    const cleared = http.expectOne((r) => (r.params.get("search") ?? "") === "");
+    assert.equal(filtered.cancelled, true);
+    assert.equal(cleared.request.params.get("page"), "1");
+    assert.equal(cleared.request.params.get("customerId"), "c");
+    assert.equal(cleared.request.params.get("status"), "completed");
+    assert.equal(navigation.at(-1).queryParams.search, null);
+    cleared.flush({ page: 1, items: [{ id: "reiniciado" }], hasNextPage: false });
+    page.onSearchInput("");
+    http.expectNone(() => true);
+  }
 });
 
 test("teléfono del cliente agrupa diez dígitos y conserva prefijos o números de otra longitud", async () => {
@@ -2056,4 +2070,23 @@ test("el selector de cliente de una orden espera Buscar y valida texto recortado
     page.findClients();assert.equal(page.clientSearchError(),'');
     f.http.expectOne(r=>r.params.get('search')===value.trim()).flush({items:[],totalItems:0});
   }
+});
+
+test("la X del selector de cliente vuelve a mostrar los clientes activos", (t) => {
+  const f = fixture(t, ["clients.view"]);
+  const page = f.component(OrderWizardPage);
+  page.loading.set(false);
+  page.clientSearch.setValue("710432");
+  page.findClients();
+  const filtered = f.http.expectOne((r) => r.params.get("search") === "710432");
+  page.onClientSearchInput("");
+  assert.equal(filtered.cancelled, true);
+  assert.equal(page.appliedClientSearch(), "");
+  const cleared = f.http.expectOne((r) => (r.params.get("search") ?? "") === "");
+  assert.equal(cleared.request.params.get("page"), "1");
+  assert.equal(cleared.request.params.get("isActive"), "true");
+  cleared.flush({ items: [{ id: "activo" }], totalItems: 1 });
+  assert.deepEqual(page.clients(), [{ id: "activo" }]);
+  page.onClientSearchInput("");
+  f.http.expectNone(() => true);
 });

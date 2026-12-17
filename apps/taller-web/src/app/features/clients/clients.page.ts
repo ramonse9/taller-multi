@@ -66,6 +66,14 @@ export class ClientsPage implements OnInit {
       this.openCreate();
   }
 
+  onSearchInput(value: string): void {
+    this.searchError.set("");
+    if (value === "" && this.appliedSearch) {
+      this.appliedSearch = "";
+      this.load(1);
+    }
+  }
+
   find(): void {
     this.searchError.set(searchValidationMessage(this.search.value));
     if (this.searchError()) return;

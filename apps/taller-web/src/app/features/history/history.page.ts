@@ -93,6 +93,7 @@ export class HistoryPage implements OnInit {
 
   onSearchInput(value: string) {
     this.changeText(value);
+    if (value === "" && this.search()) this.find(value, this.status(), this.paymentStatus());
   }
 
   private load() {

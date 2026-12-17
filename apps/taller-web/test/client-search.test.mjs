@@ -178,7 +178,7 @@ test("enforces 100 characters without imposing a phone mask", (t) => {
   assert.match(page.searchError(), /100/);
   assert.equal(page.loading(), false);
 });
-test("typing and clearing wait for Buscar; applied requests alone are cancelled", async t => {
+test("typing waits for Buscar; clearing reloads the selected client filter", async t => {
   const {page,http}=fixture(t);page.ngOnInit();const initial=http.expectOne(()=>true);
   page.search.setValue('710432');await wait();http.expectNone(()=>true);
   assert.equal(initial.cancelled,false);initial.flush(result(3));
@@ -187,10 +187,13 @@ test("typing and clearing wait for Buscar; applied requests alone are cancelled"
   page.search.setValue('3281');await wait();assert.equal(pending.cancelled,false);http.expectNone(()=>true);
   page.find();assert.equal(pending.cancelled,true);
   http.expectOne(r=>r.params.get('search')==='3281').flush(result());
-  page.search.setValue('');page.load(2);
+  page.load(2);
   http.expectOne(r=>r.params.get('search')==='3281' && r.params.get('page')==='2').flush(result(2));
-  page.filterBy(false);http.expectOne(r=>r.params.get('search')==='3281' && r.params.get('isActive')==='false').flush(result());
-  page.find();http.expectOne(r=>r.params.get('search')==='').flush(result());
+  page.filterBy(false);const filtered=http.expectOne(r=>r.params.get('search')==='3281' && r.params.get('isActive')==='false');
+  page.search.setValue('');page.onSearchInput('');
+  assert.equal(filtered.cancelled,true);
+  http.expectOne(r=>r.params.get('search')===''&&r.params.get('page')==='1'&&r.params.get('isActive')==='false').flush(result());
+  page.onSearchInput('');http.expectNone(()=>true);
 });
 test("filters and pagination cancel older requests and preserve loading and error states", (t) => {
   const { page, http } = fixture(t);

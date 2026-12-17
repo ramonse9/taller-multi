@@ -219,13 +219,18 @@ export class OrderWizardPage implements OnInit {
     return this.orderForm.controls.items;
   }
 
-  findClients(): void {
-    this.clientSearchError.set(searchValidationMessage(this.clientSearch.value));
+  onClientSearchInput(value: string): void {
+    this.clientSearchError.set("");
+    if (value === "" && this.appliedClientSearch()) this.findClients(value);
+  }
+
+  findClients(text = this.clientSearch.value): void {
+    this.clientSearchError.set(searchValidationMessage(text));
     if (this.clientSearchError() || this.loading()) return;
     this.clientSearchRequest?.unsubscribe();
     this.searchingClients.set(true);
     this.clientListError.set("");
-    this.appliedClientSearch.set(this.clientSearch.value.trim());
+    this.appliedClientSearch.set(text.trim());
     this.clientSearchRequest = this.clientsService.list({
       page: 1, limit: 20, search: this.appliedClientSearch(), isActive: true,
     }).pipe(finalize(() => this.searchingClients.set(false)), takeUntilDestroyed(this.destroyRef))

@@ -114,10 +114,15 @@ export class OrdersPage implements OnInit {
     this.load(Number.isSafeInteger(page) && page > 0 ? page : 1);
   }
 
-  find(): void {
-    this.searchError.set(searchValidationMessage(this.search.value));
+  onSearchInput(value: string): void {
+    this.searchError.set("");
+    if (value === "" && this.appliedSearch()) this.find(value);
+  }
+
+  find(text = this.search.value): void {
+    this.searchError.set(searchValidationMessage(text));
     if (this.searchError()) return;
-    this.appliedSearch.set(this.search.value.trim());
+    this.appliedSearch.set(text.trim());
     this.load(1);
   }
 

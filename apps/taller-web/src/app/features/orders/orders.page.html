@@ -52,22 +52,24 @@
       >
     </div>
     }
-    <div class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_13rem_13rem_auto]">
+    <form class="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_13rem_13rem_auto]"
+      (submit)="$event.preventDefault(); find()">
       <div class="relative">
         <span
           class="pointer-events-none absolute left-4 top-6 -translate-y-1/2 text-[#768079]"
           >⌕</span
         >
         <input
+          #orderTerm
           class="field-control !pl-11"
           type="search"
           [formControl]="search"
           placeholder="Buscar por cliente, teléfono, placa o número de serie"
-          maxlength="100" [attr.aria-invalid]="searchError() ? true : null" [attr.aria-describedby]="searchError() ? 'orders-search-error' : null" (input)="searchError.set('')"
+          maxlength="100" [attr.aria-invalid]="searchError() ? true : null" [attr.aria-describedby]="searchError() ? 'orders-search-error' : null" (input)="onSearchInput(orderTerm.value)"
         />
         @if (searchError()) { <p id="orders-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
       </div>
-      <button type="button" class="primary self-start" (click)="find()">Buscar</button>
+      <button type="submit" class="primary self-start">Buscar</button>
       <select
         class="field-control"
         [formControl]="status"
@@ -99,7 +101,7 @@
         Pendientes de facturar
       </label>
       }
-    </div>
+    </form>
 
     @if (error()) {
     <div

@@ -41,7 +41,8 @@
       </div>
     </div>
 
-    <div class="mb-5 flex justify-between gap-4 max-[850px]:flex-col">
+    <form class="mb-5 flex justify-between gap-4 max-[850px]:flex-col"
+      (submit)="$event.preventDefault(); find()">
       <label class="catalog-search max-w-2xl max-[850px]:max-w-none">
         <span aria-hidden="true"
           ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -49,17 +50,18 @@
             <path d="m16 16 4 4"></path></svg
         ></span>
         <input
+          #clientTerm
           class="field-control py-3! pr-8! pl-11!"
           [formControl]="search"
           type="search"
           [maxlength]="searchMaxLength"
-          [attr.aria-describedby]="searchError() ? 'clients-search-error' : 'client-search-help'" [attr.aria-invalid]="searchError() ? true : null" (input)="searchError.set('')"
+          [attr.aria-describedby]="searchError() ? 'clients-search-error' : 'client-search-help'" [attr.aria-invalid]="searchError() ? true : null" (input)="onSearchInput(clientTerm.value)"
           placeholder="Buscar por nombre, RFC, correo o teléfono"
           aria-label="Buscar clientes"
         />
         @if (searchError()) { <p id="clients-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
       </label>
-      <button type="button" class="primary self-start" (click)="find()" [disabled]="search.invalid">Buscar</button>
+      <button type="submit" class="primary self-start" [disabled]="search.invalid">Buscar</button>
       <div class="segments-tw flex w-full self-start sm:w-auto" aria-label="Estatus">
         <button
           class="flex-1 sm:flex-none"
@@ -77,7 +79,7 @@
           Inactivos
         </button>
       </div>
-    </div>
+    </form>
 
     <p id="client-search-help" class="mb-4 text-sm text-[#63717d] dark:text-[#afbed0]">
       Puedes buscar por teléfono completo o por sus últimos cuatro dígitos.
