@@ -115,24 +115,32 @@
               !listError()
             ) {
               @if (cancelTarget() === reminder.id) {
-                <p class="m-0 text-sm">¿Cancelar este recordatorio?</p>
-                <div class="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    class="secondary-tw"
-                    [disabled]="saving()"
-                    (click)="cancelTarget.set(null)"
-                  >
-                    Volver
-                  </button>
-                  <button
-                    type="button"
-                    class="secondary-tw"
-                    [disabled]="saving()"
-                    (click)="resolve(reminder.id, 'cancelled')"
-                  >
-                    Sí, cancelar
-                  </button>
+                <div
+                  class="reminder-cancelled grid w-fit max-w-full gap-2 rounded-md border p-3"
+                  role="group"
+                  [attr.aria-labelledby]="'cancel-reminder-' + reminder.id"
+                >
+                  <p class="m-0 text-sm font-semibold" [id]="'cancel-reminder-' + reminder.id">
+                    ¿Cancelar este recordatorio?
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      class="secondary-tw"
+                      [disabled]="saving()"
+                      (click)="cancelTarget.set(null)"
+                    >
+                      Volver
+                    </button>
+                    <button
+                      type="button"
+                      class="secondary-tw"
+                      [disabled]="saving()"
+                      (click)="resolve(reminder.id, 'cancelled')"
+                    >
+                      Sí, cancelar
+                    </button>
+                  </div>
                 </div>
               } @else if (!cancelTarget()) {
                 <div class="flex flex-wrap gap-2">
