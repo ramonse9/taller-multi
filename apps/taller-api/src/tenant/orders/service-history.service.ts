@@ -1,3 +1,4 @@
+import { OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -18,10 +19,10 @@ function visitsFrom(schema: string, canReadMonetary: boolean): string {
     ? "CASE WHEN is_paid THEN 'paid' ELSE 'pending' END"
     : 'NULL::text';
   return `FROM (
-    SELECT id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
+    SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
            payment_status, 'simple' AS mode FROM ${schema}.history_orders
     UNION ALL
-    SELECT id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, NULL,
+    SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, NULL,
            ${monetaryPayment}, 'monetary' FROM ${schema}.orders
   ) o
   JOIN ${schema}.customers c ON c.id = o.customer_id
@@ -44,7 +45,10 @@ function serviceColumns(schema: string): string {
 
 @Injectable()
 export class ServiceHistoryService {
-  constructor(private readonly tenant: TenantSessionService) {}
+  constructor(
+    private readonly assignments: OrderAssignmentService,
+    private readonly tenant: TenantSessionService,
+  ) {}
 
   list(
     user: AuthenticatedUser,
@@ -84,8 +88,9 @@ export class ServiceHistoryService {
       );
       const total = count!.total;
       const offset = (query.page - 1) * query.limit;
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
       const items = await runner.manager.query<VehicleServiceVisitDto[]>(
-        `SELECT ${serviceColumns(schema)} ${from} ${where}
+        `SELECT ${serviceColumns(schema)}, ${assigneeColumn} ${from} ${where}
          ORDER BY o.opened_at DESC, o.folio DESC LIMIT $8 OFFSET $9`,
         [...params, query.limit, offset],
       );
@@ -113,8 +118,9 @@ export class ServiceHistoryService {
       const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
       const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
       const [visit] = await runner.manager.query<VehicleServiceVisitDto[]>(
-        `SELECT ${serviceColumns(schema)} ${from} WHERE o.id = $1`,
+        `SELECT ${serviceColumns(schema)}, ${assigneeColumn} ${from} WHERE o.id = $1`,
         [id],
       );
       if (!visit) throw new NotFoundException('Orden no encontrada');

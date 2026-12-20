@@ -248,16 +248,21 @@ export class SubscriptionsService {
     };
   }
 
-  async assertOrderAssignmentEnabled(runner: QueryRunner, companyId: string | null): Promise<void> {
+  async orderAssignmentSettings(
+    runner: QueryRunner,
+    companyId: string | null,
+  ): Promise<OrderAssignmentSettings> {
     const [row] = await runner.manager.query<SubscriptionRow[]>(
       `${this.subscriptionSelect()} WHERE subscription.company_id = $1 AND subscription.status = 'active'
        FOR SHARE OF subscription, plan`,
       [companyId],
     );
-    if (
-      !row ||
-      !effectiveOrderAssignment(row.orderAssignment, row.orderAssignmentOverrides).enabled
-    ) {
+    if (!row) throw new ForbiddenException('Se requiere una suscripción activa');
+    return effectiveOrderAssignment(row.orderAssignment, row.orderAssignmentOverrides);
+  }
+
+  async assertOrderAssignmentEnabled(runner: QueryRunner, companyId: string | null): Promise<void> {
+    if (!(await this.orderAssignmentSettings(runner, companyId)).enabled) {
       throw new ForbiddenException('La asignación de órdenes está deshabilitada para este taller');
     }
   }

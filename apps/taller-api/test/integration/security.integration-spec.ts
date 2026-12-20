@@ -15,6 +15,7 @@ import { WorkshopInformation1700000057000 } from '../../src/database/migrations/
 import { WorkshopLogoSize1700000058000 } from '../../src/database/migrations/public/1700000058000-workshop-logo-size';
 import { OrderAssignmentSettings1700000059000 } from '../../src/database/migrations/public/1700000059000-order-assignment-settings';
 import { CollaboratorRegistry1700000060000 } from '../../src/database/migrations/public/1700000060000-collaborator-registry';
+import { OrderAssignee1700000061000 } from '../../src/database/migrations/public/1700000061000-order-assignee';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -904,6 +905,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         WorkshopLogoSize1700000058000,
         OrderAssignmentSettings1700000059000,
         CollaboratorRegistry1700000060000,
+        OrderAssignee1700000061000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1319,6 +1321,125 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       }
     }
   });
+
+  it.each(['history', 'essential'] as const)(
+    'asigna responsables de forma aislada en %s',
+    async (planCode) => {
+      const tenant = await provisionAndLogin(
+        'Responsable ' + planCode,
+        planCode + '.responsable@test.local',
+        planCode,
+      );
+      const other = await provisionAndLogin(
+        'Otro responsable ' + planCode,
+        planCode + '.otro@test.local',
+        planCode,
+      );
+      const token = tenant.accessToken;
+      const configure = async (company: ProvisionedTenant, enabled: boolean, required: boolean) => {
+        const result = await request('PATCH', '/subscriptions/companies/' + company.company.id, {
+          token: platformToken,
+          body: {
+            planCode,
+            status: 'active',
+            orderAssignmentOverrides: { enabled, assigneeRequired: required },
+          },
+        });
+        expect(result.status).toBe(200);
+      };
+      const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+        token: platformToken,
+        body: { name: 'Marca responsable ' + planCode },
+      });
+      const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+        token: platformToken,
+        body: { brandId: brand.body.id, name: 'Modelo responsable' },
+      });
+      const client = await request<ClientResponse>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName: 'Cliente asignación' },
+      });
+      const vehicle = await request<VehicleResponse>(
+        'POST',
+        '/clients/' + client.body.id + '/vehicles',
+        {
+          token,
+          body: {
+            brandId: brand.body.id,
+            modelId: model.body.id,
+            year: 2020,
+            color: 'Gris',
+            licensePlate: 'ABC-321',
+          },
+        },
+      );
+      const path = planCode === 'history' ? '/history-orders' : '/orders';
+      const base = {
+        customerId: client.body.id,
+        vehicleId: vehicle.body.id,
+        ...(planCode === 'history'
+          ? { workPerformed: 'Revisión' }
+          : { items: [{ description: 'Revisión', quantity: 1, unitPrice: 100 }] }),
+      };
+      type Assigned = { id: string; assignee: CollaboratorResponseDto | null };
+      const create = (fields: object, actor = token) =>
+        request<Assigned>('POST', path, { token: actor, body: { ...base, ...fields } });
+      const old = await create({});
+      expect(old.status).toBe(201);
+      expect(old.body.assignee).toBeNull();
+      const edit = (fields: object, actor = token) =>
+        request<Assigned>('PATCH', path + '/' + old.body.id, { token: actor, body: fields });
+      await configure(tenant, true, true);
+      await configure(other, true, false);
+      const worker = async (name: string, actor = token) => {
+        const r = await request<CollaboratorResponseDto>('POST', '/collaborators', {
+          token: actor,
+          body: { fullName: name },
+        });
+        expect(r.status).toBe(201);
+        return r.body;
+      };
+      const first = await worker('Rosa'),
+        second = await worker('Luis'),
+        foreign = await worker('Rosa', other.accessToken);
+      const reader = await createViewer(
+        tenant.company.id,
+        ['orders.view', 'orders.create'],
+        'registrador',
+      );
+      expect((await create({})).status).toBe(400);
+      expect((await create({ assigneeId: null })).status).toBe(400);
+      expect((await create({ assigneeId: foreign.id })).status).toBe(422);
+      expect((await create({ assigneeId: first.id }, reader)).status).toBe(403);
+      expect((await edit({ assigneeId: first.id }, reader)).status).toBe(403);
+      expect((await request<{ totalItems: number }>('GET', path, { token })).body.totalItems).toBe(
+        1,
+      );
+      expect((await edit({ externalFolio: 'Anterior' })).body.assignee).toBeNull();
+      expect((await create({ assigneeId: first.id })).body.assignee).toEqual(first);
+      expect((await edit({ assigneeId: first.id })).body.assignee).toEqual(first);
+      expect((await edit({ assigneeId: null })).status).toBe(400);
+      expect((await edit({ assigneeId: foreign.id })).status).toBe(422);
+      expect(
+        (await request('PATCH', '/collaborators/' + first.id, { token, body: { isActive: false } }))
+          .status,
+      ).toBe(200);
+      expect((await create({ assigneeId: first.id })).status).toBe(422);
+      expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
+      expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
+      await configure(tenant, false, false);
+      expect((await edit({ assigneeId: null })).status).toBe(403);
+      expect((await create({ assigneeId: second.id })).status).toBe(403);
+      expect((await edit({ externalFolio: 'Guardado' })).body.assignee).toBeNull();
+      await configure(tenant, true, false);
+      for (const listPath of [path, '/service-history']) {
+        const list = await request<{ items: Assigned[] }>('GET', listPath, { token });
+        expect(list.body.items.find((order) => order.id === old.body.id)?.assignee).toEqual(second);
+      }
+      expect((await edit({ assigneeId: null })).body.assignee).toBeNull();
+      expect((await create({})).status).toBe(201);
+    },
+  );
 
   it('gestiona colaboradores sin cuenta, conserva su identidad y aísla los talleres', async () => {
     const alpha = await provisionAndLogin(
@@ -5014,6 +5135,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await change('history');
 
     const projection = {
+      assignee: null,
       view: 'service_history',
       id: order.body.id,
       mode: 'monetary',

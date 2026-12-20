@@ -1,3 +1,4 @@
+import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -138,6 +139,17 @@ export class OrderItemInputDto {
 }
 
 export class OrderIntakeDto {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Identificador del colaborador. Omitir al editar conserva el responsable; null solicita quitarlo.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  assigneeId?: string | null;
+
   @ApiPropertyOptional({
     example: 'ORD-EXCEL-2026-084',
     nullable: true,
@@ -384,6 +396,8 @@ export class OrderVehicleResponseDto {
 }
 
 export class OrderSummaryResponseDto {
+  @ApiProperty({ type: CollaboratorResponseDto, nullable: true })
+  assignee!: CollaboratorResponseDto | null;
   @ApiProperty({ enum: ['monetary'], example: 'monetary' }) mode!: 'monetary';
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty({ description: 'Folio automático por compañía; bigint entregado como texto' })

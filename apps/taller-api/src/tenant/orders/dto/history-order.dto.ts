@@ -1,3 +1,4 @@
+import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEnum, IsString, IsUUID, Matches, NotContains, ValidateIf } from 'class-validator';
@@ -84,6 +85,8 @@ export class HistoryOrderActionsDto {
   @ApiProperty({ enum: OrderStatus, isArray: true }) allowedStatuses!: OrderStatus[];
 }
 export class HistoryOrderSummaryDto {
+  @ApiProperty({ type: CollaboratorResponseDto, nullable: true })
+  assignee!: CollaboratorResponseDto | null;
   @ApiProperty({ type: HistoryTrackingDto }) tracking!: HistoryTrackingDto;
   @ApiProperty({ type: HistoryOrderActionsDto }) actions!: HistoryOrderActionsDto;
   @ApiProperty({ enum: ['simple'], example: 'simple' }) mode!: 'simple';
@@ -139,6 +142,7 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'id',
   'folio',
   'externalFolio',
+  'assignee',
   'mileageKm',
   'openedAt',
   'closedAt',

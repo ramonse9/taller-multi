@@ -171,6 +171,17 @@ Las dos últimas opciones son independientes. Si la asignación está deshabilit
 quedan inactivas y la API rechaza los intentos explícitos de habilitarlas. Los ajustes previos
 se conservan para cuando se reactive la asignación.
 
+Las altas en `/api/orders` y `/api/history-orders` aceptan `assigneeId`. Crear requiere
+`orders.create` y asignar un colaborador requiere además `orders.edit`. El colaborador
+seleccionado debe estar activo y pertenecer al taller. Si el responsable es obligatorio,
+el alta debe incluirlo.
+
+En el `PATCH` de una orden editable, omitir `assigneeId` conserva la asignación, incluso
+si el colaborador fue desactivado o la orden antigua sigue sin responsable. Enviar otro
+identificador reasigna la orden. Enviar `null` permite quitar al responsable cuando la
+asignación es opcional. Listados y detalles devuelven `assignee` con `id`, `fullName` e
+`isActive`, o `null` cuando no hay responsable visible.
+
 ### Gestión de planes
 
 La pantalla de suscripciones muestra por compañía el plan y estatus vigentes, sus capacidades y

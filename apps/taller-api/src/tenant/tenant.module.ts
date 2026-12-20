@@ -12,6 +12,7 @@ import { ServiceHistoryController } from './orders/service-history.controller';
 import { HistoryOrdersController } from './orders/history-orders.controller';
 import { HistoryOrdersService } from './orders/history-orders.service';
 import { OrdersController } from './orders/orders.controller';
+import { OrderAssignmentService } from './orders/order-assignment.service';
 import { OrdersService } from './orders/orders.service';
 import { ConceptCatalogController } from './concept-catalog/concept-catalog.controller';
 import { ConceptCatalogService } from './concept-catalog/concept-catalog.service';
@@ -81,6 +82,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
     ClientsService,
     VehiclesService,
     OrdersService,
+    OrderAssignmentService,
     HistoryOrdersService,
     OrderRemindersService,
     ServiceHistoryService,

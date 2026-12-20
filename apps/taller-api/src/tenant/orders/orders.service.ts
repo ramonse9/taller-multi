@@ -1,3 +1,4 @@
+import { OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
   BadRequestException,
@@ -41,6 +42,7 @@ import {
 import { unknownOrderItemCostSql } from './order-cost-rules';
 
 interface OrderRow {
+  assignee: OrderSummaryResponseDto['assignee'];
   id: string;
   folio: string;
   external_folio: string | null;
@@ -82,6 +84,7 @@ interface OrderRow {
 }
 
 interface LockedOrderRow {
+  assignee_id: string | null;
   id: string;
   folio: string;
   external_folio: string | null;
@@ -177,6 +180,7 @@ interface OrderStatusHistoryRow {
 @Injectable()
 export class OrdersService {
   constructor(
+    private readonly assignments: OrderAssignmentService,
     private readonly tenant: TenantSessionService,
     private readonly reminders: OrderRemindersService,
   ) {}
@@ -230,8 +234,9 @@ export class OrdersService {
         parameters,
       )) as Array<{ total: string }>;
       const totalItems = Number(countRows[0]?.total ?? 0);
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order');
       const rows = (await runner.query(
-        `${this.orderSelect(schema)} WHERE ${where}
+        `${this.orderSelect(schema, assigneeColumn)} WHERE ${where}
          ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $9 OFFSET $10`,
         [...parameters, query.limit, offset],
       )) as OrderRow[];
@@ -248,7 +253,7 @@ export class OrdersService {
 
   getOne(user: AuthenticatedUser, id: string): Promise<OrderResponseDto> {
     return this.tenant.run(user, (runner, schemaName) =>
-      this.getOrder(runner, quoteIdentifier(schemaName), id),
+      this.getOrder(user, runner, quoteIdentifier(schemaName), id),
     );
   }
 
@@ -257,18 +262,20 @@ export class OrdersService {
       const schema = quoteIdentifier(schemaName);
       await assertOrderCreationFeature(runner, user.companyId, 'service_orders');
       await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
+      const assigneeId = await this.assignments.resolve(runner, schema, user, input.assigneeId);
       this.assertNewFreeItemPrices(input.items);
       const rows = (await runner.query(
         `INSERT INTO ${schema}.orders(
            customer_id, vehicle_id, external_folio, mileage_km, status, subtotal, tax, total,
-           created_by_user_id, updated_by_user_id
-         ) VALUES ($1, $2, $3, $4, 'in_progress', NULL, 0, NULL, $5, $5) RETURNING id`,
+           created_by_user_id, updated_by_user_id, assignee_id
+         ) VALUES ($1, $2, $3, $4, 'in_progress', NULL, 0, NULL, $5, $5, $6) RETURNING id`,
         [
           input.customerId,
           input.vehicleId,
           input.externalFolio ?? null,
           input.mileageKm ?? null,
           user.id,
+          assigneeId,
         ],
       )) as Array<{ id: string }>;
       const orderId = rows[0]?.id;
@@ -290,7 +297,7 @@ export class OrdersService {
           input.reminder,
         );
       }
-      return this.getOrder(runner, schema, orderId);
+      return this.getOrder(user, runner, schema, orderId);
     });
   }
 
@@ -307,7 +314,8 @@ export class OrdersService {
         input.vehicleId === undefined &&
         input.externalFolio === undefined &&
         input.mileageKm === undefined &&
-        input.items === undefined
+        input.items === undefined &&
+        input.assigneeId === undefined
       ) {
         throw new BadRequestException('No hay cambios para aplicar');
       }
@@ -318,12 +326,20 @@ export class OrdersService {
         input.customerId !== undefined ||
         input.vehicleId !== undefined ||
         input.externalFolio !== undefined ||
-        input.mileageKm !== undefined
+        input.mileageKm !== undefined ||
+        input.assigneeId !== undefined
       ) {
+        const assigneeId = await this.assignments.resolve(
+          runner,
+          schema,
+          user,
+          input.assigneeId,
+          order.assignee_id,
+        );
         await runner.query(
           `UPDATE ${schema}.orders
            SET customer_id = $1, vehicle_id = $2, external_folio = $3, mileage_km = $4,
-               updated_by_user_id = $5, updated_at = now()
+               updated_by_user_id = $5, assignee_id = $7, updated_at = now()
            WHERE id = $6`,
           [
             customerId,
@@ -332,6 +348,7 @@ export class OrdersService {
             input.mileageKm === undefined ? order.mileage_km : input.mileageKm,
             user.id,
             id,
+            assigneeId,
           ],
         );
       }
@@ -340,7 +357,7 @@ export class OrdersService {
         await this.replaceItems(runner, schema, id, input.items, user);
         await this.recalculate(runner, schema, id, user.id);
       }
-      return this.getOrder(runner, schema, id);
+      return this.getOrder(user, runner, schema, id);
     });
   }
 
@@ -382,7 +399,7 @@ export class OrdersService {
          ) VALUES ($1, $2, $3, $4)`,
         [id, order.status, input.status, user.id],
       );
-      return this.getOrder(runner, schema, id);
+      return this.getOrder(user, runner, schema, id);
     });
   }
 
@@ -427,7 +444,7 @@ export class OrdersService {
          WHERE id = $1`,
         [id, input.isPaid, user.id],
       );
-      return this.getOrder(runner, schema, id);
+      return this.getOrder(user, runner, schema, id);
     });
   }
 
@@ -462,13 +479,16 @@ export class OrdersService {
   }
 
   private async getOrder(
+    user: AuthenticatedUser,
     runner: QueryRunner,
     schema: string,
     id: string,
   ): Promise<OrderResponseDto> {
-    const rows = (await runner.query(`${this.orderSelect(schema)} WHERE service_order.id = $1`, [
-      id,
-    ])) as OrderRow[];
+    const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order');
+    const rows = (await runner.query(
+      `${this.orderSelect(schema, assigneeColumn)} WHERE service_order.id = $1`,
+      [id],
+    )) as OrderRow[];
     const row = rows[0];
     if (!row) throw new NotFoundException('Orden no encontrada');
     const items = (await runner.query(
@@ -737,7 +757,7 @@ export class OrdersService {
     id: string,
   ): Promise<LockedOrderRow> {
     const rows = (await runner.query(
-      `SELECT id, folio::text AS folio, external_folio, mileage_km, customer_id, vehicle_id, status,
+      `SELECT id, folio::text AS folio, external_folio, mileage_km, assignee_id, customer_id, vehicle_id, status,
               inventory_applied_at,
               is_paid, total::text
        FROM ${schema}.orders WHERE id = $1 FOR UPDATE`,
@@ -1066,8 +1086,8 @@ export class OrdersService {
     )) as InventoryOrderItemRow[];
   }
 
-  private orderSelect(schema: string): string {
-    return `SELECT service_order.id, service_order.folio::text AS folio,
+  private orderSelect(schema: string, assigneeColumn: string): string {
+    return `SELECT ${assigneeColumn}, service_order.id, service_order.folio::text AS folio,
       service_order.external_folio, service_order.mileage_km,
       service_order.customer_id, customer.customer_type, customer.display_name AS customer_name, customer.phone AS customer_phone,
       service_order.vehicle_id, brand.name AS brand_name, model.name AS model_name,
@@ -1124,6 +1144,7 @@ export class OrdersService {
       id: row.id,
       folio: row.folio,
       mode: 'monetary',
+      assignee: row.assignee,
       externalFolio: row.external_folio,
       mileageKm: row.mileage_km,
       status: row.status,
