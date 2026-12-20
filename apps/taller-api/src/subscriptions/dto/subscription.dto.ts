@@ -1,7 +1,18 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
-import { IsIn, IsOptional, IsString, Length, IsBoolean, ValidateIf } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsIn,
+  IsObject,
+  IsOptional,
+  IsString,
+  Length,
+  IsBoolean,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import {
+  OrderAssignmentOverrides,
+  OrderAssignmentSettings,
   SUBSCRIPTION_FEATURES,
   SUBSCRIPTION_PLAN_CODES,
   SUBSCRIPTION_STATUSES,
@@ -10,7 +21,33 @@ import {
   SubscriptionStatus,
 } from '../subscription.types';
 
+export class OrderAssignmentSettingsDto implements OrderAssignmentSettings {
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty() assigneeRequired!: boolean;
+  @ApiProperty() workerAccessEnabled!: boolean;
+}
+
+export class OrderAssignmentOverridesDto implements OrderAssignmentOverrides {
+  @ApiProperty({ type: Boolean, nullable: true })
+  @IsBoolean()
+  enabled!: boolean | null;
+
+  @ApiProperty({ type: Boolean, nullable: true })
+  @IsBoolean()
+  assigneeRequired!: boolean | null;
+
+  @ApiProperty({ type: Boolean, nullable: true })
+  @IsBoolean()
+  workerAccessEnabled!: boolean | null;
+}
+
+export class ChangeOrderAssignmentOverridesDto extends PartialType(OrderAssignmentOverridesDto) {}
+
 export class SubscriptionPlanResponseDto {
+  @ApiProperty({
+    description: 'Valores predeterminados del paquete para la asignación de órdenes.',
+  })
+  orderAssignment!: OrderAssignmentSettingsDto;
   @ApiProperty({ enum: SUBSCRIPTION_PLAN_CODES }) code!: SubscriptionPlanCode;
   @ApiProperty() name!: string;
   @ApiProperty() description!: string;
@@ -28,6 +65,8 @@ export class SubscriptionPlanResponseDto {
 }
 
 export class SubscriptionResponseDto {
+  @ApiProperty({ description: 'Configuración efectiva de asignación de órdenes de la compañía.' })
+  orderAssignment!: OrderAssignmentSettingsDto;
   @ApiProperty({
     description:
       'Preferencia de seguimiento operativo para Historial; no cambia el comportamiento de planes monetarios.',
@@ -57,11 +96,24 @@ export class SubscriptionResponseDto {
 }
 
 export class CompanySubscriptionResponseDto extends SubscriptionResponseDto {
+  @ApiProperty({ description: 'Cada valor nulo hereda la opción del paquete.' })
+  orderAssignmentOverrides!: OrderAssignmentOverridesDto;
   @ApiProperty() companyName!: string;
   @ApiProperty() companyLoginCode!: string;
 }
 
 export class ChangeSubscriptionDto {
+  @ApiPropertyOptional({
+    type: ChangeOrderAssignmentOverridesDto,
+    description:
+      'Omitir una opción conserva su ajuste. Enviar null en una opción recupera el valor del paquete.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ChangeOrderAssignmentOverridesDto)
+  orderAssignmentOverrides?: ChangeOrderAssignmentOverridesDto;
+
   @ApiPropertyOptional({
     description: 'Solo para planCode history. Omitir conserva el valor actual.',
   })

@@ -26,8 +26,17 @@ export type SubscriptionFeature = (typeof SUBSCRIPTION_FEATURES)[number];
 export const SUBSCRIPTION_LIMITS = ['max_users', 'max_branches', 'max_monthly_invoices'] as const;
 export type SubscriptionLimit = (typeof SUBSCRIPTION_LIMITS)[number];
 
+export interface OrderAssignmentSettings {
+  enabled: boolean;
+  assigneeRequired: boolean;
+  workerAccessEnabled: boolean;
+}
+
+export type OrderAssignmentOverrides = Record<keyof OrderAssignmentSettings, boolean | null>;
+
 export interface SubscriptionSummary {
   companyId: string;
+  orderAssignment: OrderAssignmentSettings;
   historyTrackOperationalStatus: boolean;
   historyTrackPayment: boolean;
   planCode: SubscriptionPlanCode;

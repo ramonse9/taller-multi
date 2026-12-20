@@ -13,6 +13,7 @@ import { CompanyLogoCleanup1700000055000 } from '../../src/database/migrations/p
 import { OrderReminders1700000056000 } from '../../src/database/migrations/public/1700000056000-order-reminders';
 import { WorkshopInformation1700000057000 } from '../../src/database/migrations/public/1700000057000-workshop-information';
 import { WorkshopLogoSize1700000058000 } from '../../src/database/migrations/public/1700000058000-workshop-logo-size';
+import { OrderAssignmentSettings1700000059000 } from '../../src/database/migrations/public/1700000059000-order-assignment-settings';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -899,6 +900,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         OrderReminders1700000056000,
         WorkshopInformation1700000057000,
         WorkshopLogoSize1700000058000,
+        OrderAssignmentSettings1700000059000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1312,6 +1314,169 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           }
         }
       }
+    }
+  });
+
+  it('migra la configuración de asignación manteniendo la suscripción existente', async () => {
+    const tenant = await provisionAndLogin(
+      'Asignación previa',
+      'asigna.previa@test.local',
+      'history',
+    );
+    const migration = new OrderAssignmentSettings1700000059000();
+    const runner = control.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    try {
+      await migration.down(runner);
+      const subscription = async () => {
+        const rows = (await runner.query(
+          'SELECT * FROM public.company_subscriptions WHERE company_id = $1',
+          [tenant.company.id],
+        )) as Array<Record<string, unknown>>;
+        return rows[0];
+      };
+      const original = await subscription();
+      await migration.up(runner);
+      expect(await subscription()).toEqual({
+        ...original,
+        order_assignment_enabled_override: null,
+        order_assignee_required_override: null,
+        worker_order_access_enabled_override: null,
+      });
+      const plans = (await runner.query(`SELECT code FROM public.subscription_plans
+        WHERE NOT order_assignment_enabled AND NOT order_assignee_required AND NOT worker_order_access_enabled ORDER BY code`)) as Array<{
+        code: string;
+      }>;
+      expect(plans).toEqual(
+        ['control', 'essential', 'history', 'invoicing'].map((code) => ({ code })),
+      );
+      await migration.down(runner);
+      expect(await subscription()).toEqual(original);
+    } finally {
+      await runner.rollbackTransaction();
+      await runner.release();
+    }
+  });
+
+  it('hereda los valores de asignación del paquete y conserva los ajustes de cada taller', async () => {
+    const first = await provisionAndLogin('Asignación A', 'asigna.a@test.local', 'history');
+    const second = await provisionAndLogin('Asignación B', 'asigna.b@test.local', 'history');
+    const disabled = { enabled: false, assigneeRequired: false, workerAccessEnabled: false };
+    const defaults = { enabled: true, assigneeRequired: false, workerAccessEnabled: true };
+    const inherited = { enabled: null, assigneeRequired: null, workerAccessEnabled: null };
+    const path = `/subscriptions/companies/${first.company.id}`;
+    const update = (body: object, token = platformToken) =>
+      request('PATCH', path, { token, body: { planCode: 'history', status: 'active', ...body } });
+    const current = (token: string) => request('GET', '/subscriptions/current', { token });
+    const plans = () =>
+      request<SubscriptionPlanResponseDto[]>('GET', '/subscriptions/plans', {
+        token: platformToken,
+      });
+    expect((await plans()).body.map((plan) => plan.orderAssignment)).toEqual(
+      Array(4).fill(disabled),
+    );
+    expect((await current(first.accessToken)).body).toMatchObject({ orderAssignment: disabled });
+
+    await control.query(`UPDATE public.subscription_plans
+      SET order_assignment_enabled = true, worker_order_access_enabled = true WHERE code = 'history'`);
+    try {
+      expect((await plans()).body.find((plan) => plan.code === 'history')?.orderAssignment).toEqual(
+        defaults,
+      );
+      expect((await current(first.accessToken)).body).toMatchObject({ orderAssignment: defaults });
+      expect(
+        (
+          await update({
+            orderAssignmentOverrides: { assigneeRequired: true, workerAccessEnabled: false },
+          })
+        ).body,
+      ).toMatchObject({
+        orderAssignment: { enabled: true, assigneeRequired: true, workerAccessEnabled: false },
+        orderAssignmentOverrides: {
+          enabled: null,
+          assigneeRequired: true,
+          workerAccessEnabled: false,
+        },
+      });
+      expect((await current(second.accessToken)).body).toMatchObject({ orderAssignment: defaults });
+
+      const off = await update({ orderAssignmentOverrides: { enabled: false } });
+      expect(off.body).toMatchObject({ orderAssignment: disabled });
+      const invalid = await update({ orderAssignmentOverrides: { workerAccessEnabled: true } });
+      expect(invalid.status).toBe(400);
+      expect(
+        (await update({ orderAssignmentOverrides: { enabled: null, workerAccessEnabled: null } }))
+          .body,
+      ).toMatchObject({
+        orderAssignment: { ...defaults, assigneeRequired: true },
+        orderAssignmentOverrides: { ...inherited, assigneeRequired: true },
+      });
+      expect((await update({ planCode: 'essential' })).body).toMatchObject({
+        orderAssignment: disabled,
+        orderAssignmentOverrides: { ...inherited, assigneeRequired: true },
+      });
+      expect(
+        (await update({ orderAssignmentOverrides: { assigneeRequired: null } })).body,
+      ).toMatchObject({ orderAssignment: defaults, orderAssignmentOverrides: inherited });
+      const context = await request('GET', '/auth/me', { token: first.accessToken });
+      expect(context.body).toMatchObject({ subscription: { orderAssignment: defaults } });
+      expect((await current(first.accessToken)).body).not.toHaveProperty(
+        'orderAssignmentOverrides',
+      );
+      const companies = await request<Array<{ companyId: string }>>(
+        'GET',
+        '/subscriptions/companies',
+        { token: platformToken },
+      );
+      expect(companies.body.find(({ companyId }) => companyId === first.company.id)).toMatchObject({
+        orderAssignment: defaults,
+        orderAssignmentOverrides: inherited,
+      });
+    } finally {
+      await control.query(`UPDATE public.subscription_plans
+        SET order_assignment_enabled = false, worker_order_access_enabled = false WHERE code = 'history'`);
+    }
+  });
+
+  it('valida la configuración de asignación y reserva su edición a plataforma', async () => {
+    const tenant = await provisionAndLogin('Asignación C', 'asigna.c@test.local', 'essential');
+    const path = `/subscriptions/companies/${tenant.company.id}`;
+    const change = (orderAssignmentOverrides: unknown, token = platformToken) =>
+      request('PATCH', path, {
+        token,
+        body: { planCode: 'essential', status: 'active', orderAssignmentOverrides },
+      });
+    expect((await change({ enabled: true }, tenant.accessToken)).status).toBe(403);
+    for (const invalid of [
+      { assigneeRequired: true },
+      { workerAccessEnabled: true },
+      { enabled: false, assigneeRequired: true },
+      { enabled: 'true' },
+      { assigneeRequired: 1 },
+      { workerAccessEnabled: 'false' },
+      { other: true },
+      null,
+      [],
+    ]) {
+      expect((await change(invalid)).status).toBe(400);
+    }
+    await expect(
+      control.query(`UPDATE public.subscription_plans
+      SET order_assignee_required = true WHERE code = 'essential'`),
+    ).rejects.toMatchObject({ code: '23514' });
+    for (const settings of [
+      { enabled: true, assigneeRequired: false, workerAccessEnabled: false },
+      { enabled: true, assigneeRequired: false, workerAccessEnabled: true },
+      { enabled: true, assigneeRequired: true, workerAccessEnabled: false },
+      { enabled: true, assigneeRequired: true, workerAccessEnabled: true },
+    ]) {
+      const updated = await change(settings);
+      expect(updated.status).toBe(200);
+      expect(updated.body).toMatchObject({
+        orderAssignment: settings,
+        orderAssignmentOverrides: settings,
+      });
     }
   });
 

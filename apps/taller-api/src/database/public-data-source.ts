@@ -60,6 +60,7 @@ import { CompanyLogoCleanup1700000055000 } from './migrations/public/17000000550
 import { OrderReminders1700000056000 } from './migrations/public/1700000056000-order-reminders';
 import { WorkshopInformation1700000057000 } from './migrations/public/1700000057000-workshop-information';
 import { WorkshopLogoSize1700000058000 } from './migrations/public/1700000058000-workshop-logo-size';
+import { OrderAssignmentSettings1700000059000 } from './migrations/public/1700000059000-order-assignment-settings';
 
 export default new DataSource({
   type: 'postgres',
@@ -126,6 +127,7 @@ export default new DataSource({
     OrderReminders1700000056000,
     WorkshopInformation1700000057000,
     WorkshopLogoSize1700000058000,
+    OrderAssignmentSettings1700000059000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

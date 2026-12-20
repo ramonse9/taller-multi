@@ -45,9 +45,9 @@ export class SubscriptionsController {
   @Patch('companies/:companyId')
   @Roles(PlatformRole.PlatformAdmin)
   @ApiOperation({
-    summary: 'Cambiar plan, estatus o preferencias de seguimiento de Historial',
+    summary: 'Cambiar plan, estatus o configuración de la suscripción',
     description:
-      'Solo plataforma. Las preferencias omitidas se conservan; solo se pueden enviar cuando planCode es history. No elimina información tenant.',
+      'Solo plataforma. Las opciones de asignación se configuran en todos los planes. Las preferencias de seguimiento operativo y de pago son exclusivas de Historial.',
   })
   @ApiOkResponse({ type: CompanySubscriptionResponseDto })
   change(

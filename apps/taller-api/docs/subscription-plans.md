@@ -152,6 +152,27 @@ como funcionalidades disponibles.
 
 ## Administración desde plataforma
 
+### Configuración de colaboradores y órdenes
+
+Los cuatro paquetes comienzan con la asignación deshabilitada. El catálogo de planes devuelve
+sus valores predeterminados en `orderAssignment`. La suscripción de la compañía y la sesión
+devuelven en el mismo campo la configuración efectiva.
+
+En `PATCH /api/subscriptions/companies/:companyId`, plataforma puede enviar
+`orderAssignmentOverrides` junto con el plan y el estatus. Cada opción admite `true`,
+`false` o `null` para volver a heredar el valor del paquete. Omitir una opción conserva su
+ajuste, incluso al cambiar de plan. El listado de suscripciones de plataforma incluye estos ajustes.
+
+- `enabled` permite asignar órdenes a colaboradores.
+- `assigneeRequired` exige un responsable al registrar una orden.
+- `workerAccessEnabled` permite que el trabajador acceda a sus órdenes y capture insumos.
+
+Las dos últimas opciones son independientes. Si la asignación está deshabilitada, ambas
+quedan inactivas y la API rechaza los intentos explícitos de habilitarlas. Los ajustes previos
+se conservan para cuando se reactive la asignación.
+
+### Gestión de planes
+
 La pantalla de suscripciones muestra por compañía el plan y estatus vigentes, sus capacidades y
 los límites configurados. Al seleccionar otro plan presenta las capacidades y límites resultantes
 antes de guardar.

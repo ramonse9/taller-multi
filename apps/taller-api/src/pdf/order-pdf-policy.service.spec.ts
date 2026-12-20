@@ -42,6 +42,7 @@ describe('Order PDF authorization', () => {
     tenant.run.mockClear();
     current = {
       companyId: 'a',
+      orderAssignment: { enabled: false, assigneeRequired: false, workerAccessEnabled: false },
       planCode: 'history',
       status: 'active',
       usable: true,

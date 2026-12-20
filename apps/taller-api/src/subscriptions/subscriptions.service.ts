@@ -15,6 +15,8 @@ import {
   SubscriptionPlanResponseDto,
 } from './dto/subscription.dto';
 import {
+  OrderAssignmentOverrides,
+  OrderAssignmentSettings,
   SUBSCRIPTION_LIMITS,
   SubscriptionFeature,
   SubscriptionLimit,
@@ -23,7 +25,33 @@ import {
   SubscriptionSummary,
 } from './subscription.types';
 
+const planOrderAssignment = `json_build_object(
+  'enabled', plan.order_assignment_enabled,
+  'assigneeRequired', plan.order_assignee_required,
+  'workerAccessEnabled', plan.worker_order_access_enabled
+) AS "orderAssignment"`;
+
+const companyOrderAssignmentOverrides = `json_build_object(
+  'enabled', subscription.order_assignment_enabled_override,
+  'assigneeRequired', subscription.order_assignee_required_override,
+  'workerAccessEnabled', subscription.worker_order_access_enabled_override
+) AS "orderAssignmentOverrides"`;
+
+function effectiveOrderAssignment(
+  defaults: OrderAssignmentSettings,
+  overrides: OrderAssignmentOverrides,
+): OrderAssignmentSettings {
+  const enabled = overrides.enabled ?? defaults.enabled;
+  return {
+    enabled,
+    assigneeRequired: enabled && (overrides.assigneeRequired ?? defaults.assigneeRequired),
+    workerAccessEnabled: enabled && (overrides.workerAccessEnabled ?? defaults.workerAccessEnabled),
+  };
+}
+
 interface SubscriptionRow {
+  orderAssignment: OrderAssignmentSettings;
+  orderAssignmentOverrides: OrderAssignmentOverrides;
   history_track_operational_status: boolean;
   history_track_payment: boolean;
   company_id: string;
@@ -35,12 +63,14 @@ interface SubscriptionRow {
 }
 
 interface LockedSubscription {
+  orderAssignmentOverrides: OrderAssignmentOverrides;
   plan_code: SubscriptionPlanCode;
   status: SubscriptionStatus;
   schema_name: string;
 }
 
 interface PlanRow {
+  orderAssignment: OrderAssignmentSettings;
   code: SubscriptionPlanCode;
   name: string;
   description: string;
@@ -53,8 +83,8 @@ export class SubscriptionsService {
 
   async listPlans(): Promise<SubscriptionPlanResponseDto[]> {
     const plans = await this.dataSource.query<PlanRow[]>(
-      `SELECT code, name, description, sort_order
-       FROM public.subscription_plans WHERE is_active = TRUE ORDER BY sort_order`,
+      `SELECT code, name, description, sort_order, ${planOrderAssignment}
+       FROM public.subscription_plans plan WHERE is_active = TRUE ORDER BY sort_order`,
     );
     return Promise.all(plans.map((plan) => this.hydratePlan(plan)));
   }
@@ -81,6 +111,7 @@ export class SubscriptionsService {
     return Promise.all(
       rows.map(async (row) => ({
         ...(await this.hydrateSubscription(row)),
+        orderAssignmentOverrides: row.orderAssignmentOverrides,
         companyName: row.company_name!,
         companyLoginCode: row.company_login_code!,
       })),
@@ -109,10 +140,27 @@ export class SubscriptionsService {
     try {
       const current = await this.lockSubscription(runner, companyId);
       const plans = (await runner.query(
-        'SELECT code FROM public.subscription_plans WHERE code = $1 AND is_active = TRUE',
+        `SELECT ${planOrderAssignment} FROM public.subscription_plans plan
+         WHERE code = $1 AND is_active = TRUE`,
         [input.planCode],
-      )) as Array<{ code: string }>;
-      if (!plans[0]) throw new NotFoundException('Plan no encontrado');
+      )) as Array<Pick<PlanRow, 'orderAssignment'>>;
+      const plan = plans[0];
+      if (!plan) throw new NotFoundException('Plan no encontrado');
+
+      const changes = input.orderAssignmentOverrides;
+      const {
+        enabled = current.orderAssignmentOverrides.enabled,
+        assigneeRequired = current.orderAssignmentOverrides.assigneeRequired,
+        workerAccessEnabled = current.orderAssignmentOverrides.workerAccessEnabled,
+      } = changes ?? {};
+      if (
+        !(enabled ?? plan.orderAssignment.enabled) &&
+        (changes?.assigneeRequired === true || changes?.workerAccessEnabled === true)
+      ) {
+        throw new BadRequestException(
+          'Habilita la asignación de órdenes antes de exigir responsable o permitir acceso a trabajadores',
+        );
+      }
 
       await this.enableSimulationForUpgrade(runner, current, input, actor.id);
 
@@ -121,6 +169,9 @@ export class SubscriptionsService {
          SET plan_code = $1, status = $2,
              history_track_operational_status = COALESCE($4, history_track_operational_status),
              history_track_payment = COALESCE($5, history_track_payment),
+             order_assignment_enabled_override = $6,
+             order_assignee_required_override = $7,
+             worker_order_access_enabled_override = $8,
              updated_at = now()
          WHERE company_id = $3`,
         [
@@ -129,6 +180,9 @@ export class SubscriptionsService {
           companyId,
           input.historyTrackOperationalStatus ?? null,
           input.historyTrackPayment ?? null,
+          enabled,
+          assigneeRequired,
+          workerAccessEnabled,
         ],
       );
       await runner.query(
@@ -188,6 +242,7 @@ export class SubscriptionsService {
     if (!row) throw new NotFoundException('Compañía no encontrada');
     return {
       ...(await this.hydrateSubscription(row)),
+      orderAssignmentOverrides: row.orderAssignmentOverrides,
       companyName: row.company_name!,
       companyLoginCode: row.company_login_code!,
     };
@@ -238,7 +293,8 @@ export class SubscriptionsService {
 
   private subscriptionSelect(withCompany = false): string {
     return `SELECT subscription.company_id, subscription.plan_code, plan.name AS plan_name,
-             subscription.status, subscription.history_track_operational_status, subscription.history_track_payment
+             subscription.status, subscription.history_track_operational_status, subscription.history_track_payment,
+             ${planOrderAssignment}, ${companyOrderAssignmentOverrides}
              ${withCompany ? ', company.name AS company_name, company.login_code AS company_login_code' : ''}
       FROM public.company_subscriptions subscription
       JOIN public.subscription_plans plan ON plan.code = subscription.plan_code
@@ -255,6 +311,7 @@ export class SubscriptionsService {
       name: plan.name,
       description: plan.description,
       sortOrder: plan.sort_order,
+      orderAssignment: plan.orderAssignment,
       ...access,
       limits,
     };
@@ -268,6 +325,7 @@ export class SubscriptionsService {
     ]);
     return {
       companyId: row.company_id,
+      orderAssignment: effectiveOrderAssignment(row.orderAssignment, row.orderAssignmentOverrides),
       historyTrackOperationalStatus: row.history_track_operational_status,
       historyTrackPayment: row.history_track_payment,
       planCode: row.plan_code,
@@ -343,10 +401,10 @@ export class SubscriptionsService {
     )) as Array<{ id: string; schema_name: string }>;
     if (!companies[0]) throw new NotFoundException('Compañía no encontrada');
     const rows = (await runner.query(
-      `SELECT plan_code, status FROM public.company_subscriptions
+      `SELECT plan_code, status, ${companyOrderAssignmentOverrides} FROM public.company_subscriptions subscription
        WHERE company_id = $1 FOR UPDATE`,
       [companyId],
-    )) as Array<{ plan_code: SubscriptionPlanCode; status: SubscriptionStatus }>;
+    )) as Array<Omit<LockedSubscription, 'schema_name'>>;
     if (!rows[0]) throw new NotFoundException('Suscripción no encontrada');
     return { ...rows[0], schema_name: companies[0].schema_name };
   }
