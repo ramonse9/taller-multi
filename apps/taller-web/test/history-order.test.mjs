@@ -1737,9 +1737,89 @@ async function platformTrackingFixture(t, subscriptionService = {}, companyServi
   return Type => runInInjectionContext(injector, () => new Type());
 }
 const trackingCompany = (operational, payment, planCode = "history") => ({
+  orderAssignment: { enabled: false, assigneeRequired: false, workerAccessEnabled: false },
+  orderAssignmentOverrides: { enabled: null, assigneeRequired: null, workerAccessEnabled: null },
   companyId: "c", companyName: "Taller", companyLoginCode: "taller", planCode, planName: planCode,
   status: "active", usable: true, features: [], readOnlyFeatures: [], limits: {},
   historyTrackOperationalStatus: operational, historyTrackPayment: payment,
+});
+
+test("la suscripción previsualiza el plan elegido y guarda solo los ajustes de asignación editados", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  const company = trackingCompany(false, false);
+  const other = { ...company, companyId: "otro" };
+  const history = { code: "history", sortOrder: 1, orderAssignment: company.orderAssignment };
+  const control = {
+    code: "control", sortOrder: 3,
+    orderAssignment: { enabled: true, assigneeRequired: false, workerAccessEnabled: true },
+  };
+  const calls = [], pending = new Subject();
+  const component = await platformTrackingFixture(t, {
+    plans: () => of([history, control]), companies: () => of([company, other]),
+    change: (id, input) => { calls.push({ id, input }); return pending; },
+  });
+  const page = component(SubscriptionsPage); page.ngOnInit();
+  const row = () => page.companies()[0];
+  page.setAssignmentOverride("c", "assigneeRequired", true);
+  assert.equal(page.hasChanges(row()), false);
+  page.setPlan("c", "control");
+  assert.deepEqual(page.assignmentPreview(row()), control.orderAssignment);
+  page.setAssignmentOverride("c", "workerAccessEnabled", false);
+  page.setAssignmentOverride("c", "assigneeRequired", true);
+  assert.deepEqual(page.assignmentPreview(row()), { enabled: true, workerAccessEnabled: false, assigneeRequired: true });
+  page.setAssignmentOverride("c", "enabled", false);
+  assert.deepEqual(page.assignmentPreview(row()), history.orderAssignment);
+  page.setAssignmentOverride("c", "enabled", null);
+  assert.equal(page.assignmentPreview(row()).assigneeRequired, true);
+  assert.deepEqual(page.assignmentPreview(page.companies()[1]), history.orderAssignment);
+  page.save(row());
+  page.setAssignmentOverride("c", "assigneeRequired", false);
+  page.save(row());
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, "c");
+  assert.deepEqual(calls[0].input.orderAssignmentOverrides, { workerAccessEnabled: false, assigneeRequired: true });
+  pending.error(new Error("Falló"));
+  assert.ok(row().error);
+  assert.equal(row().draftOrderAssignment.assigneeRequired, true);
+  assert.deepEqual(row().orderAssignmentOverrides, company.orderAssignmentOverrides);
+});
+
+test("apagar la asignación conserva ajustes guardados y restablecer una opción envía null", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  const defaults = { enabled: false, assigneeRequired: false, workerAccessEnabled: false };
+  let overrides = { enabled: true, assigneeRequired: true, workerAccessEnabled: true };
+  const company = () => ({
+    ...trackingCompany(false, false), orderAssignmentOverrides: overrides,
+    orderAssignment: overrides.enabled ? {
+      enabled: true,
+      assigneeRequired: overrides.assigneeRequired ?? defaults.assigneeRequired,
+      workerAccessEnabled: overrides.workerAccessEnabled ?? defaults.workerAccessEnabled,
+    } : defaults,
+  });
+  const calls = [];
+  const component = await platformTrackingFixture(t, {
+    plans: () => of([{ code: "history", orderAssignment: defaults }]), companies: () => of([company()]),
+    change: (_id, input) => {
+      calls.push(input); overrides = { ...overrides, ...input.orderAssignmentOverrides };
+      return of(company());
+    },
+  });
+  const page = component(SubscriptionsPage); page.ngOnInit();
+  const row = () => page.companies()[0];
+  page.setAssignmentOverride("c", "enabled", false);
+  page.save(row());
+  assert.deepEqual(calls[0].orderAssignmentOverrides, { enabled: false });
+  assert.deepEqual(row().orderAssignmentOverrides, { enabled: false, assigneeRequired: true, workerAccessEnabled: true });
+  assert.equal(page.hasChanges(row()), false);
+  page.setAssignmentOverride("c", "enabled", true);
+  assert.equal(page.assignmentPreview(row()).workerAccessEnabled, true);
+  page.setAssignmentOverride("c", "workerAccessEnabled", null);
+  assert.equal(page.assignmentPreview(row()).workerAccessEnabled, false);
+  page.save(row());
+  assert.deepEqual(calls[1].orderAssignmentOverrides, { enabled: true, workerAccessEnabled: null });
+  page.setStatus("c", "past_due");
+  page.save(row());
+  assert.equal(Object.hasOwn(calls[2], "orderAssignmentOverrides"), false);
 });
 
 test("suscripciones carga valores confirmados y guarda las cuatro combinaciones de Historial", async t => {

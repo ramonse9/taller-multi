@@ -248,6 +248,41 @@
               <p class="text-xs text-[#63717d] dark:text-[#afbed0]">Desactivar una opción oculta sus controles y filtros, pero conserva los datos anteriores.</p>
             </fieldset>
             }
+            @if (selectedPlan(company); as plan) {
+            @let preview = assignmentPreview(company);
+            <fieldset class="grid min-w-0 gap-3 border-t border-[#dce3e9] pt-3 dark:border-[#38516d] sm:col-span-2 xl:col-span-1" [disabled]="company.saving">
+              <legend class="pr-2 text-sm font-bold">Colaboradores y órdenes</legend>
+              @for (option of assignmentOptions; track option.key) {
+              @let locked = option.key !== 'enabled' && !preview.enabled;
+              <label class="grid gap-1.5 text-sm font-semibold">
+                {{ option.label }}
+                <select class="field-control font-normal disabled:opacity-70"
+                  [disabled]="company.saving || locked"
+                  [ngModel]="locked ? 'locked' : company.draftOrderAssignment[option.key]"
+                  (ngModelChange)="setAssignmentOverride(company.companyId, option.key, $event)">
+                  @if (locked) {
+                  <option value="locked">Requiere habilitar la asignación</option>
+                  }
+                  <option [ngValue]="null">Usar valor del plan ({{ plan.orderAssignment[option.key] ? 'Sí' : 'No' }})</option>
+                  <option [ngValue]="true">Sí</option>
+                  <option [ngValue]="false">No</option>
+                </select>
+              </label>
+              }
+              <div class="border-l-4 border-[#4c78a8] bg-[#edf5ff] px-3 py-2 text-sm text-[#315f91] dark:bg-[#263e5a] dark:text-[#dcecff]" aria-live="polite">
+                <strong>Configuración al guardar</strong>
+                @if (preview.enabled) {
+                <p>{{ preview.assigneeRequired ? 'Responsable obligatorio' : 'Responsable opcional' }} en órdenes nuevas.</p>
+                <p>Acceso de trabajadores a sus órdenes y captura de insumos {{ preview.workerAccessEnabled ? 'habilitados' : 'deshabilitados' }}.</p>
+                } @else {
+                <p>Asignación de órdenes y acceso de trabajadores deshabilitados.</p>
+                }
+                @if (company.draftStatus !== 'active' && preview.workerAccessEnabled) {
+                <p>El acceso requiere una suscripción activa.</p>
+                }
+              </div>
+            </fieldset>
+            }
             <button
               type="button"
               class="w-full bg-[#e86a33] px-5 py-3 font-bold text-white transition hover:bg-[#c95527] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e86a33] disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2 xl:col-span-1"

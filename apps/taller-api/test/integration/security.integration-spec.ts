@@ -1441,6 +1441,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
 
   it('valida la configuración de asignación y reserva su edición a plataforma', async () => {
     const tenant = await provisionAndLogin('Asignación C', 'asigna.c@test.local', 'essential');
+    const client = await request<ClientResponse>('POST', '/clients', {
+      token: tenant.accessToken,
+      body: { type: 'person', displayName: 'Cliente con historial' },
+    });
+    expect(client.status).toBe(201);
     const path = `/subscriptions/companies/${tenant.company.id}`;
     const change = (orderAssignmentOverrides: unknown, token = platformToken) =>
       request('PATCH', path, {
@@ -1478,6 +1483,18 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         orderAssignmentOverrides: settings,
       });
     }
+    expect((await change({ enabled: false })).body).toMatchObject({
+      orderAssignment: { enabled: false, assigneeRequired: false, workerAccessEnabled: false },
+      orderAssignmentOverrides: { enabled: false, assigneeRequired: true, workerAccessEnabled: true },
+    });
+    const existing = await request<ClientResponse>('GET', `/clients/${client.body.id}`, {
+      token: tenant.accessToken,
+    });
+    expect(existing.status).toBe(200);
+    expect(existing.body).toMatchObject({ id: client.body.id, displayName: client.body.displayName });
+    expect((await change({ enabled: true })).body).toMatchObject({
+      orderAssignment: { enabled: true, assigneeRequired: true, workerAccessEnabled: true },
+    });
   });
 
   it('configures independent history tracking only through platform and exposes it to the tenant', async () => {

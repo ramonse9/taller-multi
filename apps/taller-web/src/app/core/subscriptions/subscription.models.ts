@@ -25,7 +25,16 @@ export interface SubscriptionLimits {
   max_monthly_invoices: number | null;
 }
 
+export interface OrderAssignmentSettings {
+  enabled: boolean;
+  assigneeRequired: boolean;
+  workerAccessEnabled: boolean;
+}
+
+export type OrderAssignmentOverrides = Record<keyof OrderAssignmentSettings, boolean | null>;
+
 export interface SubscriptionPlan {
+  orderAssignment: OrderAssignmentSettings;
   code: SubscriptionPlanCode;
   name: string;
   description: string;
@@ -36,6 +45,7 @@ export interface SubscriptionPlan {
 }
 
 export interface SubscriptionSummary {
+  orderAssignment: OrderAssignmentSettings;
   historyTrackOperationalStatus: boolean;
   historyTrackPayment: boolean;
   companyId: string;
@@ -49,11 +59,13 @@ export interface SubscriptionSummary {
 }
 
 export interface CompanySubscription extends SubscriptionSummary {
+  orderAssignmentOverrides: OrderAssignmentOverrides;
   companyName: string;
   companyLoginCode: string;
 }
 
 export interface ChangeSubscriptionInput {
+  orderAssignmentOverrides?: Partial<OrderAssignmentOverrides>;
   historyTrackOperationalStatus?: boolean;
   historyTrackPayment?: boolean;
   planCode: SubscriptionPlanCode;

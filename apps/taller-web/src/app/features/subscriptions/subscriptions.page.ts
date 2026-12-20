@@ -7,10 +7,13 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { FormsModule } from "@angular/forms";
 import { finalize, forkJoin } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   CompanySubscription,
+  OrderAssignmentOverrides,
+  OrderAssignmentSettings,
   SubscriptionFeature,
   SubscriptionPlan,
   SubscriptionPlanCode,
@@ -19,6 +22,7 @@ import {
 import { SubscriptionsService } from "../../core/subscriptions/subscriptions.service";
 
 interface SubscriptionEditor extends CompanySubscription {
+  draftOrderAssignment: OrderAssignmentOverrides;
   draftPlanCode: SubscriptionPlanCode;
   draftStatus: SubscriptionStatus;
   draftHistoryTrackOperationalStatus: boolean;
@@ -39,6 +43,7 @@ interface DowngradeConfirmation {
 
 @Component({
   selector: "app-subscriptions-page",
+  imports: [FormsModule],
   templateUrl: "./subscriptions.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -50,6 +55,11 @@ export class SubscriptionsPage implements OnInit {
   readonly loadError = signal("");
   readonly plans = signal<SubscriptionPlan[]>([]);
   readonly companies = signal<SubscriptionEditor[]>([]);
+  readonly assignmentOptions = [
+    { key: "enabled", label: "Permitir asignar órdenes" },
+    { key: "assigneeRequired", label: "Exigir responsable al registrar una orden" },
+    { key: "workerAccessEnabled", label: "Permitir a los trabajadores ver sus órdenes y capturar insumos" },
+  ] as const;
   readonly downgradeConfirmation = signal<DowngradeConfirmation | null>(null);
 
   ngOnInit(): void {
@@ -101,6 +111,42 @@ export class SubscriptionsPage implements OnInit {
     const company = this.companies().find(row => row.companyId === companyId);
     if (!company || company.saving || company.draftPlanCode !== "history") return;
     this.updateEditor(companyId, { [field]: enabled, message: "", error: "" });
+  }
+
+  setAssignmentOverride(
+    companyId: string,
+    key: keyof OrderAssignmentSettings,
+    value: boolean | null,
+  ): void {
+    const company = this.companies().find(row => row.companyId === companyId);
+    if (!company || company.saving || (key !== "enabled" && !this.assignmentPreview(company).enabled)) return;
+    this.updateEditor(companyId, {
+      draftOrderAssignment: { ...company.draftOrderAssignment, [key]: value },
+      message: "",
+      error: "",
+    });
+  }
+
+  assignmentPreview(company: SubscriptionEditor): OrderAssignmentSettings {
+    const defaults = this.selectedPlan(company)?.orderAssignment ?? company.orderAssignment;
+    const draft = company.draftOrderAssignment;
+    const enabled = draft.enabled ?? defaults.enabled;
+    return {
+      enabled,
+      assigneeRequired: enabled && (draft.assigneeRequired ?? defaults.assigneeRequired),
+      workerAccessEnabled: enabled && (draft.workerAccessEnabled ?? defaults.workerAccessEnabled),
+    };
+  }
+
+  private assignmentChanges(company: SubscriptionEditor): Partial<OrderAssignmentOverrides> | undefined {
+    const { enabled } = this.assignmentPreview(company);
+    const changes: Partial<OrderAssignmentOverrides> = {};
+    for (const { key } of this.assignmentOptions) {
+      if (key !== "enabled" && !enabled) continue;
+      const value = company.draftOrderAssignment[key];
+      if (value !== company.orderAssignmentOverrides[key]) changes[key] = value;
+    }
+    return Object.keys(changes).length ? changes : undefined;
   }
 
   save(company: SubscriptionEditor): void {
@@ -160,6 +206,7 @@ export class SubscriptionsPage implements OnInit {
     return (
       company.draftPlanCode !== company.planCode ||
       company.draftStatus !== company.status ||
+      this.assignmentChanges(company) !== undefined ||
       (company.draftPlanCode === "history" && (company.draftHistoryTrackOperationalStatus !== company.historyTrackOperationalStatus || company.draftHistoryTrackPayment !== company.historyTrackPayment))
     );
   }
@@ -196,6 +243,7 @@ export class SubscriptionsPage implements OnInit {
   }
 
   private persist(company: SubscriptionEditor): void {
+    const orderAssignmentOverrides = this.assignmentChanges(company);
     this.updateEditor(company.companyId, {
       saving: true,
       message: "",
@@ -205,6 +253,7 @@ export class SubscriptionsPage implements OnInit {
       .change(company.companyId, {
         planCode: company.draftPlanCode,
         status: company.draftStatus,
+        ...(orderAssignmentOverrides ? { orderAssignmentOverrides } : {}),
         ...(company.draftPlanCode === "history" ? { historyTrackOperationalStatus: company.draftHistoryTrackOperationalStatus, historyTrackPayment: company.draftHistoryTrackPayment } : {}),
         reason: "Actualización desde administración de suscripciones",
       })
@@ -292,6 +341,7 @@ export class SubscriptionsPage implements OnInit {
   private editor(company: CompanySubscription): SubscriptionEditor {
     return {
       ...company,
+      draftOrderAssignment: company.orderAssignmentOverrides,
       draftPlanCode: company.planCode,
       draftStatus: company.status,
       draftHistoryTrackOperationalStatus: company.historyTrackOperationalStatus,
