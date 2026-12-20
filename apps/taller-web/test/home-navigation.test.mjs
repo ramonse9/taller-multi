@@ -76,6 +76,19 @@ function visibleActions(accessContext) {
   ).map((item) => item.label);
 }
 
+test("Colaboradores exige administración del taller y asignación habilitada, incluso en Historial", () => {
+  for (const plan of ["history", "essential", "control", "invoicing"]) {
+    const base = { ...context(plan, []), orderAssignmentEnabled: true };
+    for (const role of ["company_admin", "admin"]) {
+      assert.ok(visibleModules({ ...base, role }).includes("Colaboradores"));
+      assert.ok(!visibleModules({ ...base, role, orderAssignmentEnabled: false }).includes("Colaboradores"));
+      assert.ok(!visibleModules({ ...base, role, subscriptionUsable: false }).includes("Colaboradores"));
+    }
+    for (const role of ["user", "platform_admin"])
+      assert.ok(!visibleModules({ ...base, role }).includes("Colaboradores"));
+  }
+});
+
 test("Esencial muestra operación, gastos y utilidad sin módulos de Control", () => {
   const accessContext = context("essential", essentialFeatures);
   assert.deepEqual(visibleModules(accessContext), [

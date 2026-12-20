@@ -14,6 +14,7 @@ import { OrderReminders1700000056000 } from '../../src/database/migrations/publi
 import { WorkshopInformation1700000057000 } from '../../src/database/migrations/public/1700000057000-workshop-information';
 import { WorkshopLogoSize1700000058000 } from '../../src/database/migrations/public/1700000058000-workshop-logo-size';
 import { OrderAssignmentSettings1700000059000 } from '../../src/database/migrations/public/1700000059000-order-assignment-settings';
+import { CollaboratorRegistry1700000060000 } from '../../src/database/migrations/public/1700000060000-collaborator-registry';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -80,6 +81,7 @@ import type {
   VehicleServiceHistoryDto,
 } from '../../src/tenant/orders/dto/history-order.dto';
 import type { SubscriptionPlanCode } from '../../src/subscriptions/subscription.types';
+import type { CollaboratorResponseDto } from '../../src/tenant/collaborators/dto/collaborator.dto';
 import type { SubscriptionPlanResponseDto } from '../../src/subscriptions/dto/subscription.dto';
 import { HistoryPlan1700000048000 } from '../../src/database/migrations/public/1700000048000-history-plan';
 import { TENANT_BASE_VERSION } from '../../src/database/tenant/tenant-migrator';
@@ -901,6 +903,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         WorkshopInformation1700000057000,
         WorkshopLogoSize1700000058000,
         OrderAssignmentSettings1700000059000,
+        CollaboratorRegistry1700000060000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1315,6 +1318,95 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         }
       }
     }
+  });
+
+  it('gestiona colaboradores sin cuenta, conserva su identidad y aísla los talleres', async () => {
+    const alpha = await provisionAndLogin(
+      'Colaboradores Alpha',
+      'alpha.colab@test.local',
+      'history',
+    );
+    const beta = await provisionAndLogin('Colaboradores Beta', 'beta.colab@test.local', 'control');
+    const configure = async (
+      tenant: ProvisionedTenant,
+      planCode: SubscriptionPlanCode,
+      enabled: boolean,
+    ) => {
+      const result = await request('PATCH', `/subscriptions/companies/${tenant.company.id}`, {
+        token: platformToken,
+        body: { planCode, status: 'active', orderAssignmentOverrides: { enabled } },
+      });
+      expect(result.status).toBe(200);
+    };
+    const list = (token: string) =>
+      request<CollaboratorResponseDto[]>('GET', '/collaborators', { token });
+    const create = (token: string, body: object) =>
+      request<CollaboratorResponseDto>('POST', '/collaborators', { token, body });
+    const update = (token: string, id: string, body: object) =>
+      request<CollaboratorResponseDto>('PATCH', `/collaborators/${id}`, { token, body });
+    const countUsers = () =>
+      control.query('SELECT count(*) FROM public.users WHERE company_id = $1', [alpha.company.id]);
+    const token = alpha.accessToken;
+    expect((await list(token)).status).toBe(403);
+    expect((await create(token, { fullName: 'Deshabilitado' })).status).toBe(403);
+    await configure(alpha, 'history', true);
+    await configure(beta, 'control', true);
+    const viewer = await createViewer(
+      alpha.company.id,
+      ['orders.view', 'orders.create'],
+      'trabajador',
+    );
+    const before = await countUsers();
+    const created = await create(token, { fullName: "  Ana  María O'Neill " });
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    expect(created.body).toEqual({
+      id: expect.any(String),
+      fullName: "Ana María O'Neill",
+      isActive: true,
+    });
+    expect((await list(token)).body).toEqual([created.body]);
+    expect((await list(beta.accessToken)).body).toEqual([]);
+    expect((await update(beta.accessToken, id, { fullName: 'Ajeno' })).status).toBe(404);
+    expect((await request('GET', '/collaborators')).status).toBe(401);
+    for (const denied of [viewer, platformToken]) {
+      expect((await list(denied)).status).toBe(403);
+      expect((await create(denied, { fullName: 'Otro' })).status).toBe(403);
+      expect((await update(denied, id, { isActive: false })).status).toBe(403);
+    }
+    for (const fullName of [null, ' ', 'a'.repeat(181), 123, 'a\u0000b']) {
+      expect((await create(token, { fullName })).status).toBe(400);
+      expect((await update(token, id, { fullName })).status).toBe(400);
+    }
+    for (const body of [{}, { isActive: null }, { isActive: 'false' }, { baseSalary: 100 }]) {
+      expect((await update(token, id, body)).status).toBe(400);
+    }
+    const schema = quoteIdentifier(alpha.company.schemaName);
+    await control.query(
+      `WITH period AS (
+      INSERT INTO ${schema}.payroll_periods (starts_on, ends_on, created_by_user_id)
+      VALUES (CURRENT_DATE, CURRENT_DATE, $2) RETURNING id)
+      INSERT INTO ${schema}.payroll_movements (period_id, employee_id, movement_type, concept, amount, created_by_user_id)
+      SELECT id, $1, 'earning', 'Prueba', 1, $2 FROM period`,
+      [id, alpha.company.admin.id],
+    );
+    const renamed = await update(token, id, { fullName: 'Ana López' });
+    expect(renamed.body).toEqual({ id, fullName: 'Ana López', isActive: true });
+    const inactive = await update(token, id, { isActive: false });
+    expect(inactive.body).toEqual({ ...renamed.body, isActive: false });
+    expect((await list(token)).body).toEqual([inactive.body]);
+    expect(await countUsers()).toEqual(before);
+    expect(
+      await control.query(
+        `SELECT employee_id FROM ${schema}.payroll_movements WHERE employee_id = $1`,
+        [id],
+      ),
+    ).toEqual([{ employee_id: id }]);
+    await configure(alpha, 'history', false);
+    expect((await update(token, id, { isActive: true })).status).toBe(403);
+    await configure(alpha, 'history', true);
+    expect((await list(token)).body).toEqual([inactive.body]);
+    expect((await update(token, id, { isActive: true })).body).toEqual(renamed.body);
   });
 
   it('migra la configuración de asignación manteniendo la suscripción existente', async () => {

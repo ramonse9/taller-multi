@@ -1,0 +1,63 @@
+<main class="min-h-screen bg-[#fbfaf7] px-[clamp(1rem,5vw,5rem)] py-8 text-[#17251e] dark:bg-[#111d2e] dark:text-[#edf4fb]">
+  <div class="max-w-4xl">
+    <header class="mb-6">
+      <h1 class="m-0 font-[var(--display)] text-[clamp(2rem,6vw,3.5rem)] font-semibold tracking-[-.04em]">Colaboradores</h1>
+    </header>
+    @if (error()) {
+      <p class="mb-4 bg-[#ffdcd2] px-4 py-3 text-[#8e3214] dark:bg-[#633d3d] dark:text-[#ffd9d4]" role="alert">{{ error() }}</p>
+    }
+    @if (notice()) {
+      <p class="mb-4 bg-[#cfe9da] px-4 py-3 text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]" role="status">{{ notice() }}</p>
+    }
+    @if (rows(); as collaborators) {
+      <form class="form-card-tw mb-6 p-4 sm:p-6" (submit)="$event.preventDefault(); save()" novalidate>
+        <fieldset class="grid min-w-0 gap-4" [disabled]="saving()">
+          <legend class="section-title mb-4">{{ editing() ? 'Editar colaborador' : 'Agregar colaborador' }}</legend>
+          <div>
+            <label for="collaborator-name" class="field-label">Nombre completo</label>
+            <input #nameInput id="collaborator-name" class="field-control w-full" type="text" required maxlength="180"
+              [formControl]="fullName" (input)="nameError.set('')" [attr.aria-invalid]="!!nameError()"
+              [attr.aria-describedby]="nameError() ? 'collaborator-name-error' : null" />
+            @if (nameError()) {
+              <p id="collaborator-name-error" class="mt-1 text-sm text-[#a83e19] dark:text-[#ffc5b3]" role="alert">{{ nameError() }}</p>
+            }
+          </div>
+          @if (editing()) {
+            <div>
+              <label class="flex items-center gap-2 font-semibold"><input type="checkbox" [formControl]="isActive" /> Colaborador activo</label>
+              <p class="mt-1 text-sm text-[#63717d] dark:text-[#afbed0]">Al desactivarlo, se conserva su historial.</p>
+            </div>
+          }
+          <div class="flex flex-wrap gap-2">
+            <button class="primary" type="submit">{{ saving() ? 'Guardando…' : editing() ? 'Guardar cambios' : 'Agregar colaborador' }}</button>
+            @if (editing()) {
+              <button type="button" class="secondary-tw" (click)="edit(null)">Cancelar edición</button>
+            }
+          </div>
+        </fieldset>
+      </form>
+
+      <section class="form-card-tw overflow-hidden" aria-label="Directorio de colaboradores">
+        <h2 class="form-card-header section-title">Directorio</h2>
+        <ul class="m-0 list-none divide-y divide-[#d5dce3] p-0 dark:divide-[#38516d]">
+          @for (row of collaborators; track row.id) {
+            <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+              <div class="min-w-0">
+                <strong class="block break-words">{{ row.fullName }}</strong>
+                <span class="text-sm text-[#63717d] dark:text-[#afbed0]">{{ row.isActive ? 'Activo' : 'Inactivo' }}</span>
+              </div>
+              <button type="button" class="small-action-tw" [disabled]="saving()" [attr.aria-label]="'Editar a ' + row.fullName"
+                (click)="edit(row); nameInput.focus()">Editar</button>
+            </li>
+          } @empty {
+            <li class="p-6 text-sm text-[#63717d] dark:text-[#afbed0]">Todavía no hay colaboradores registrados.</li>
+          }
+        </ul>
+      </section>
+    } @else if (error()) {
+      <button type="button" class="secondary-tw" (click)="load()">Reintentar</button>
+    } @else {
+      <p role="status">Cargando colaboradores…</p>
+    }
+  </div>
+</main>

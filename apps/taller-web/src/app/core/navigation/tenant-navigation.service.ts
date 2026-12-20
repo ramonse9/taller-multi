@@ -34,6 +34,7 @@ export class TenantNavigationService {
       role: user.role,
       planCode: user.subscription?.planCode ?? null,
       subscriptionUsable: user.subscription?.usable ?? false,
+      orderAssignmentEnabled: user.subscription?.orderAssignment?.enabled ?? false,
       features: user.subscription?.features ?? [],
       readOnlyFeatures: user.subscription?.readOnlyFeatures ?? [],
       permissions: user.permissions,

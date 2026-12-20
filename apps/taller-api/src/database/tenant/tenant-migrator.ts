@@ -12,8 +12,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 34;
-export const TENANT_BASE_NAME = 'tenant-base-v34';
+export const TENANT_BASE_VERSION = 35;
+export const TENANT_BASE_NAME = 'tenant-base-v35';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -440,7 +440,7 @@ export class TenantMigrator {
        ON ${s}.simulated_invoice_events(invoice_id, created_at, id)`,
       `CREATE TABLE ${s}.employees (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(), employee_number bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
-        full_name varchar(180) NOT NULL, email citext, phone varchar(30), hired_on date NOT NULL,
+        full_name varchar(180) NOT NULL, email citext, phone varchar(30), hired_on date,
         base_salary numeric(14,2) NOT NULL DEFAULT 0 CHECK (base_salary >= 0), is_active boolean NOT NULL DEFAULT true,
         created_by_user_id uuid NOT NULL REFERENCES public.users(id),
         created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()

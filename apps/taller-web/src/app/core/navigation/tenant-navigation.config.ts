@@ -31,6 +31,7 @@ export interface TenantAccessRule {
   hiddenForPlans?: SubscriptionPlanCode[];
   allowReadOnlyFeature?: boolean;
   requiresUsableSubscription?: boolean;
+  requiresOrderAssignment?: boolean;
 }
 
 export interface TenantNavigationItem extends TenantAccessRule {
@@ -54,6 +55,7 @@ export interface TenantAccessContext {
   role: UserRole;
   planCode: SubscriptionPlanCode | null;
   subscriptionUsable: boolean;
+  orderAssignmentEnabled: boolean;
   features: readonly SubscriptionFeature[];
   readOnlyFeatures: readonly SubscriptionFeature[];
   permissions: readonly string[];
@@ -188,6 +190,15 @@ export const TENANT_NAVIGATION: readonly TenantNavigationItem[] = [
     roles: ["company_admin", "admin"],
   },
   {
+    label: "Colaboradores",
+    description: "Registro de colaboradores activos e inactivos del taller.",
+    link: "/collaborators",
+    icon: "users",
+    homeGroup: "management",
+    roles: ["company_admin", "admin"],
+    requiresOrderAssignment: true,
+  },
+  {
     label: "Información del taller",
     description: "Administra el nombre, los datos de contacto y el logotipo del taller.",
     link: "/company/logo",
@@ -281,6 +292,8 @@ export function isTenantAccessAllowed(
 ): boolean {
   if (context.role === "platform_admin") return false;
   if (rule.roles && !rule.roles.includes(context.role)) return false;
+  if (rule.requiresOrderAssignment && !(context.subscriptionUsable && context.orderAssignmentEnabled))
+    return false;
   if ((rule.feature || rule.requiresUsableSubscription) && !context.subscriptionUsable)
     return false;
   if (context.planCode && rule.hiddenForPlans?.includes(context.planCode))

@@ -63,6 +63,9 @@ export const featureGuard: CanActivateFn = (route) => {
   const alternate = route.data["alternateFeature"] as
     SubscriptionFeature | undefined;
   const allowReadOnly = route.data["allowReadOnlyFeature"] === true;
+  if (route.data["requiresOrderAssignment"] && !user?.subscription?.orderAssignment?.enabled) {
+    return router.createUrlTree(["/subscription-required"], { queryParams: { feature: "order_assignment" } });
+  }
   if (
     user?.subscription?.usable &&
     (!feature ||

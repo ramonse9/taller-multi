@@ -34,6 +34,7 @@ export class SubscriptionRequiredPage {
   private readonly route = inject(ActivatedRoute);
 
   title(): string {
+    if (this.missingFeature() === "order_assignment") return "Asignación de órdenes deshabilitada";
     return this.missingFeature()
       ? "Esta función no está incluida en tu plan"
       : "Acceso temporalmente restringido";
@@ -41,6 +42,7 @@ export class SubscriptionRequiredPage {
 
   explanation(): string {
     const feature = this.missingFeature();
+    if (feature === "order_assignment") return "La asignación de órdenes está deshabilitada en la suscripción de tu taller.";
     if (feature) {
       return `Tu plan actual no incluye ${FEATURE_LABELS[feature] ?? "esta función"}.`;
     }

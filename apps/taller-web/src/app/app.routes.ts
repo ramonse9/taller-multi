@@ -411,6 +411,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: "collaborators",
+        canActivate: [roleGuard, featureGuard],
+        data: { roles: ["company_admin", "admin"], requiresOrderAssignment: true },
+        loadComponent: () =>
+          import("./features/collaborators/collaborators.page").then((m) => m.CollaboratorsPage),
+      },
+      {
         path: "company/logo",
         canActivate: [roleGuard, featureGuard],
         data: { roles: ["company_admin", "admin"] },
