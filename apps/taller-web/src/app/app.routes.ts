@@ -427,6 +427,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: "worker-orders/:id",
+        canActivate: [roleGuard],
+        data: { roles: ["worker"] },
+        loadComponent: () =>
+          import("./features/orders/worker-order-detail.page").then((m) => m.WorkerOrderDetailPage),
+      },
+      {
         path: "worker-orders",
         canActivate: [roleGuard],
         data: { roles: ["worker"] },

@@ -18,6 +18,13 @@ export interface SessionUser {
   permissions: string[];
 }
 
+export function canAccessWorkerOrders(user: SessionUser | null): boolean {
+  const subscription = user?.subscription;
+  return user?.role === "worker" && !!user.companyId && !user.mustChangePassword &&
+    !!subscription?.usable && !!subscription.orderAssignment?.enabled &&
+    subscription.orderAssignment.workerAccessEnabled;
+}
+
 export interface LoginResponse {
   accessToken: string;
   user: SessionUser;

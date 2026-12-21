@@ -16,7 +16,7 @@ import {
 } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SubscriptionFeature } from "../subscriptions/subscription.models";
-import { LoginResponse, RefreshResponse, SessionUser } from "./auth.models";
+import { canAccessWorkerOrders, LoginResponse, RefreshResponse, SessionUser } from "./auth.models";
 
 const LEGACY_TOKEN_KEY = "taller_access_token";
 const AUTH_CHANNEL_NAME = "taller-auth-session";
@@ -68,11 +68,11 @@ export class AuthService {
 
   homeUrl(user: SessionUser | null = this.userState()): string {
     if (user?.mustChangePassword) return "/account";
+    if (user?.role === "worker") return canAccessWorkerOrders(user) ? "/worker-orders" : "/account";
     if (user && user.role !== "platform_admin" && !user.subscription?.usable) {
       return "/subscription-required";
     }
     if (user?.role === "platform_admin") return "/companies";
-    if (user?.role === "worker") return "/worker-orders";
     return user ? "/home" : "/login";
   }
 

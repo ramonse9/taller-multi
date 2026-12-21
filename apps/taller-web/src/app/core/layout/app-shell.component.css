@@ -214,6 +214,7 @@ nav::-webkit-scrollbar-track {
 @media (max-width: 850px) {
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
   .sidebar {
     position: sticky;
@@ -296,5 +297,11 @@ nav::-webkit-scrollbar-track {
   }
   .logout-copy strong {
     font-size: 0.68rem;
+  }
+}
+
+@media (max-width: 370px) {
+  .sidebar.worker .logout-copy {
+    display: none;
   }
 }

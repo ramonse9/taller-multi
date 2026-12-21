@@ -72,7 +72,45 @@ export interface OrderIntake {
   mileageKm: number | null;
 }
 
+export interface SupplyInput {
+  description: string;
+  quantity: number;
+  unit: string;
+}
+
+export interface RequestedSupply {
+  id: string;
+  description: string;
+  quantity: string;
+  unit: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface WorkerOrderSummary {
+  id: string;
+  folio: string;
+  vehicle: string;
+  licensePlate: string | null;
+}
+
+export interface WorkerOrders {
+  items: WorkerOrderSummary[];
+  hasNextPage: boolean;
+}
+
+export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
+  openedAt: string;
+  status: OrderStatus | null;
+  color: string;
+  requestedSupplies: RequestedSupply[];
+} & (
+  | { mode: "simple"; workPerformed: string }
+  | { mode: "monetary"; items: Pick<OrderItem, "kind" | "description" | "quantity" | "unitSymbol">[] }
+);
+
 export interface HistoryOrder extends OrderIntake {
+  requestedSupplies?: RequestedSupply[];
   assignee: Collaborator | null;
   mode: "simple";
   id: string;
@@ -141,6 +179,7 @@ export interface OrderListItem extends OrderSummary {
 }
 
 export interface Order extends OrderSummary {
+  requestedSupplies?: RequestedSupply[];
   items: OrderItem[];
   notes: OrderNote[];
   statusHistory: OrderStatusHistory[];

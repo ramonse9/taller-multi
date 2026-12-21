@@ -2223,6 +2223,7 @@ test("filtrar por responsable reinicia la página y conserva la búsqueda en amb
 test("Mis órdenes limpia los datos al volver a consultar y descarta respuestas anteriores", async t => {
   const { WorkerOrdersPage } = await import("../src/app/features/orders/worker-orders.page.ts");
   const f = fixture(t, []);
+  f.auth.user = workerUser;
   const page = f.component(WorkerOrdersPage);
   const initial = f.request("GET", "worker-orders");
   assert.deepEqual(initial.request.params.keys(), ["page"]);
@@ -2236,4 +2237,174 @@ test("Mis órdenes limpia los datos al volver a consultar y descarta respuestas 
   f.request("GET", "worker-orders").flush(null, { status: 401, statusText: "Unauthorized" });
   assert.equal(page.result(), null);
   assert.equal(page.loading(), false);
+});
+
+function workerUser() {
+  return {
+    role: "worker",
+    companyId: "taller-a",
+    mustChangePassword: false,
+    subscription: {
+      usable: true,
+      orderAssignment: { enabled: true, workerAccessEnabled: true },
+    },
+  };
+}
+
+test("Mis órdenes aplica la búsqueda explícita, conserva filtros al paginar y limpia al borrar", async t => {
+  const { WorkerOrdersPage } = await import("../src/app/features/orders/worker-orders.page.ts");
+  const f = fixture(t, []);
+  f.auth.user = workerUser;
+  const page = f.component(WorkerOrdersPage);
+  const get = () => f.request("GET", "worker-orders");
+  get().flush({ items: [], hasNextPage: false });
+  page.find(" ab  ");
+  assert.match(page.searchError(), /al menos 3/);
+  page.onSearchInput("ABC");
+  f.http.expectNone(() => true);
+  page.find("  ABC  ");
+  const found = get();
+  assert.equal(found.request.params.get("page"), "1");
+  assert.equal(found.request.params.get("search"), "ABC");
+  found.flush({ items: [{ id: "a" }], hasNextPage: true });
+  page.load(2);
+  const next = get();
+  assert.equal(next.request.params.get("search"), "ABC");
+  page.onSearchInput("");
+  assert.equal(next.cancelled, true);
+  const reset = get();
+  assert.equal(reset.request.params.has("search"), false);
+  assert.equal(reset.request.params.get("page"), "1");
+  reset.flush({ items: [{ id: "b" }], hasNextPage: false });
+  f.auth.user = () => ({ ...workerUser(), role: "user" });
+  f.auth.contextUpdated.next();
+  assert.equal(page.result(), null);
+  page.load(1);
+  f.http.expectNone(() => true);
+});
+
+const { WorkerOrderDetailPage } = await import("../src/app/features/orders/worker-order-detail.page.ts");
+const { adminSupplies } = await import("../src/app/features/orders/requested-supplies.component.ts");
+const { canAccessWorkerOrders } = await import("../src/app/core/auth/auth.models.ts");
+
+function workerDetail(t, mode = "simple") {
+  const f = fixture(t, []);
+  f.auth.user = workerUser;
+  f.route.paramMap = new BehaviorSubject(convertToParamMap({ id: "visit" }));
+  const page = f.component(WorkerOrderDetailPage);
+  const original = { id: "1", description: "Filtro", quantity: "1.000", unit: "pza", createdByName: "Eva" };
+  const detail = {
+    id: "visit", folio: "104", vehicle: "Ford 2020", mode, requestedSupplies: [original],
+    ...(mode === "simple" ? { workPerformed: "Servicio" } : { items: [] }),
+  };
+  f.request("GET", "worker-orders/visit").flush(detail);
+  page.edit();
+  page.rows.at(0).setValue({ description: " Aceite ", quantity: "1,125", unit: " L " });
+  const input = { description: "Aceite", quantity: 1.125, unit: "L" };
+  const post = (items = [input]) => f.request("POST", "worker-orders/visit/supply-requests", { items });
+  return { ...f, page, detail, input, post };
+}
+
+for (const mode of ["simple", "monetary"]) {
+  test("Insumos en " + mode + " conserva lo anterior y guarda varios renglones una sola vez", t => {
+    const { page, post, input, detail } = workerDetail(t, mode);
+    page.addRow();
+    const second = { description: "Bujía", quantity: 2, unit: "pza" };
+    page.rows.at(1).setValue({ ...second, quantity: "2" });
+    page.save();
+    page.save();
+    assert.equal(page.saving(), true);
+    const response = post([input, second]);
+    page.removeRow(0);
+    assert.equal(page.rows.length, 2);
+    const saved = [{ ...input, id: "2", quantity: "1.125" }, { ...second, id: "3", quantity: "2.000" }];
+    response.flush(saved);
+    assert.deepEqual(page.order().requestedSupplies, [...detail.requestedSupplies, ...saved]);
+    assert.match(page.notice(), /guardada/);
+    assert.equal(page.editing(), false);
+    assert.equal(page.saving(), false);
+    assert.equal(page.rows.length, 1);
+    assert.equal(page.rows.at(0).value.description, "");
+  });
+}
+
+test("Insumos valida texto, precisión, límites y quitar renglones antes de enviar", t => {
+  const { page, http } = workerDetail(t);
+  const row = page.rows.at(0);
+  for (const quantity of ["0", "-1", "0.0001", "1e2", "1.2345", "1,2,3", "1000000000", " "]) {
+    row.patchValue({ quantity });
+    page.save();
+    assert.ok(row.controls.quantity.invalid);
+  }
+  for (const quantity of ["0.001", ",5", "999999999.999"]) {
+    row.patchValue({ quantity });
+    assert.ok(row.valid);
+  }
+  for (const invalid of [{ description: " " }, { description: "a".repeat(301) }, { unit: " " }, { unit: "u".repeat(81) }]) {
+    row.patchValue({ description: "Filtro", unit: "pza", ...invalid });
+    page.save();
+    assert.ok(row.invalid);
+    assert.ok(page.saveError());
+  }
+  http.expectNone(() => true);
+  for (let i = 0; i < 51; i++) page.addRow();
+  assert.equal(page.rows.length, 50);
+  page.removeRow(1);
+  assert.equal(page.rows.length, 49);
+  page.cancel();
+  assert.equal(page.rows.length, 1);
+});
+
+test("Insumos conserva el borrador en caso de error y lo descarta si la orden se reasigna", t => {
+  const { page, post } = workerDetail(t);
+  page.save();
+  post().flush(null, { status: 503, statusText: "Unavailable" });
+  assert.equal(page.saving(), false);
+  assert.match(page.saveError(), /guardar/);
+  assert.equal(page.rows.at(0).value.quantity, "1,125");
+  page.save();
+  post().flush(null, { status: 404, statusText: "Not found" });
+  assert.equal(page.order(), null);
+  assert.equal(page.editing(), false);
+  assert.match(page.error(), /No se guardó/);
+});
+
+test("Mis órdenes revalida al volver, descarta respuestas tardías y oculta una orden revocada", t => {
+  const f = workerDetail(t);
+  f.document.hidden = true;
+  f.page.onVisibilityChange();
+  assert.equal(f.page.order(), null);
+  f.document.hidden = false;
+  f.page.onVisibilityChange();
+  f.request("GET", "worker-orders/visit").flush(f.detail);
+  assert.equal(f.page.rows.at(0).value.unit, " L ");
+  f.page.save();
+  const first = f.post();
+  f.route.paramMap.next(convertToParamMap({ id: "otra" }));
+  assert.ok(first.cancelled);
+  assert.equal(f.page.order(), null);
+  assert.equal(f.page.editing(), false);
+  f.request("GET", "worker-orders/otra").flush({ ...f.detail, id: "otra" });
+  f.auth.user = () => ({ ...workerUser(), subscription: null });
+  f.auth.contextUpdated.next();
+  assert.equal(f.page.order(), null);
+  f.page.load();
+  f.http.expectNone(() => true);
+});
+
+test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con consulta ven los insumos", () => {
+  const user = workerUser();
+  assert.ok(canAccessWorkerOrders(user));
+  for (const value of [
+    null, { ...user, mustChangePassword: true }, { ...user, role: "admin" },
+    { ...user, subscription: { ...user.subscription, usable: false } },
+    { ...user, subscription: { usable: true, orderAssignment: { enabled: true, workerAccessEnabled: false } } },
+  ]) assert.ok(!canAccessWorkerOrders(value));
+  const rows = [{ id: "1" }];
+  const auth = (role, view = true) => ({ user: () => ({ ...user, role }), hasPermission: () => view });
+  assert.equal(adminSupplies(auth("admin"), rows), rows);
+  assert.deepEqual(adminSupplies(auth("company_admin"), []), []);
+  assert.equal(adminSupplies(auth("user"), rows), null);
+  assert.equal(adminSupplies(auth("worker"), rows), null);
+  assert.equal(adminSupplies(auth("admin", false), rows), null);
 });

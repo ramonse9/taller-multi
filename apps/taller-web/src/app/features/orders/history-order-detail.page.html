@@ -27,6 +27,9 @@
         }
       </section>
     }
+    @if (supplies(); as requests) {
+      <app-requested-supplies [supplies]="requests" />
+    }
 
   <section aria-label="Cliente y vehículo" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
     <dl class="min-w-0">

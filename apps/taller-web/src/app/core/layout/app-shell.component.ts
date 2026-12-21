@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
+import { canAccessWorkerOrders } from "../auth/auth.models";
 import { AuthService } from "../auth/auth.service";
 import { TenantNavigationService } from "../navigation/tenant-navigation.service";
 import { ThemeService } from "../theme/theme.service";
@@ -23,6 +24,7 @@ import { OrderReminderNotificationsComponent } from '../../features/orders/order
 })
 export class AppShellComponent {
   readonly auth = inject(AuthService);
+  readonly canAccessWorkerOrders = canAccessWorkerOrders;
   readonly theme = inject(ThemeService);
   readonly tenantNavigation = inject(TenantNavigationService).items;
 

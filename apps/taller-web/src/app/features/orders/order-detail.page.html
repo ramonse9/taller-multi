@@ -99,6 +99,9 @@
         }
       </section>
     }
+    @if (supplies(); as requests) {
+      <app-requested-supplies [supplies]="requests" />
+    }
         <section
           class="grid border border-[#d5dce3] bg-white dark:border-[#38516d] dark:bg-[#19283b]"
           [class.sm:grid-cols-3]="canViewInvoicing()"

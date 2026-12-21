@@ -1,138 +1,105 @@
-import { HttpClient } from "@angular/common/http";
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  DOCUMENT,
   HostListener,
   inject,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { finalize, Subscription } from "rxjs";
-import { environment } from "../../../environments/environment";
-
-interface WorkerOrders {
-  items: {
-    id: string;
-    folio: string;
-    vehicle: string;
-    licensePlate: string | null;
-  }[];
-  hasNextPage: boolean;
-}
+import { AuthService } from "../../core/auth/auth.service";
+import { canAccessWorkerOrders } from "../../core/auth/auth.models";
+import { searchValidationMessage } from "../../shared/search/search-validation";
+import { WorkerOrders } from "./order.models";
+import { OrdersService } from "./orders.service";
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    <main class="mx-auto max-w-4xl px-4 py-8 sm:px-8">
-      <header class="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 class="font-[var(--display)] text-4xl font-semibold tracking-tight">
-          Mis órdenes
-        </h1>
-        <button
-          class="secondary-tw"
-          type="button"
-          (click)="load(page())"
-          [disabled]="loading()"
-        >
-          Actualizar
-        </button>
-      </header>
-      @if (loading()) {
-        <p role="status">Cargando órdenes…</p>
-      } @else if (result(); as orders) {
-        <ul
-          class="form-card-tw divide-y divide-[#d5dce3] dark:divide-[#38516d]"
-        >
-          @for (order of orders.items; track order.id) {
-            <li
-              class="grid items-center gap-2 p-5 sm:grid-cols-[7rem_1fr_auto]"
-            >
-              <strong class="font-[var(--mono)]">#{{ order.folio }}</strong>
-              <span class="break-words font-semibold">{{ order.vehicle }}</span>
-              <span class="text-sm">{{
-                order.licensePlate || "Sin placa"
-              }}</span>
-            </li>
-          } @empty {
-            <li class="p-5">
-              {{
-                page() === 1
-                  ? "No tienes órdenes asignadas."
-                  : "No hay más órdenes."
-              }}
-            </li>
-          }
-        </ul>
-        @if (orders.hasNextPage || page() > 1) {
-          <nav
-            class="mt-4 flex justify-between"
-            aria-label="Páginas de mis órdenes"
-          >
-            <button
-              class="secondary-tw"
-              [disabled]="page() === 1"
-              (click)="load(page() - 1)"
-            >
-              Anterior
-            </button>
-            <button
-              class="secondary-tw"
-              [disabled]="!orders.hasNextPage"
-              (click)="load(page() + 1)"
-            >
-              Siguiente
-            </button>
-          </nav>
-        }
-      } @else {
-        <p class="form-error" role="alert">
-          No pudimos consultar tus órdenes. Pulsa Actualizar para volver a
-          intentarlo.
-        </p>
-      }
-    </main>
-  `,
+  imports: [ReactiveFormsModule, RouterLink],
+  templateUrl: "./worker-orders.page.html",
 })
 export class WorkerOrdersPage {
-  private readonly http = inject(HttpClient);
+  private readonly orders = inject(OrdersService);
+  private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly document = inject(DOCUMENT);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private request?: Subscription;
+  protected appliedSearch = "";
+  readonly search = new FormControl("", { nonNullable: true });
+  readonly searchError = signal("");
   readonly result = signal<WorkerOrders | null>(null);
   readonly page = signal(1);
   readonly loading = signal(false);
 
   constructor() {
-    this.load(1);
+    this.auth.contextUpdated
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!canAccessWorkerOrders(this.auth.user())) this.clear();
+      });
+    const params = this.route.snapshot.queryParamMap;
+    const query = params?.get("search")?.trim() ?? "";
+    const page = Number(params?.get("page"));
+    if (!searchValidationMessage(query)) {
+      this.appliedSearch = query;
+      this.search.setValue(query);
+    }
+    this.load(Number.isSafeInteger(page) && page > 0 ? page : 1);
   }
 
   @HostListener("document:visibilitychange")
   onVisibilityChange() {
-    if (document.hidden) {
-      this.request?.unsubscribe();
-      this.result.set(null);
+    if (this.document.hidden) {
+      this.clear();
     } else {
       this.load(this.page());
     }
   }
 
-  load(page: number) {
+  onSearchInput(value: string) {
+    this.searchError.set("");
+    if (!value && this.appliedSearch) this.find("");
+  }
+
+  find(value = this.search.value) {
+    this.searchError.set(searchValidationMessage(value));
+    if (this.searchError()) return;
+    this.appliedSearch = value.trim();
+    this.load(1);
+  }
+
+  private clear() {
     this.request?.unsubscribe();
     this.result.set(null);
+  }
+
+  load(page: number) {
+    this.clear();
+    if (!canAccessWorkerOrders(this.auth.user())) return;
+    this.page.set(page);
     this.loading.set(true);
-    this.request = this.http
-      .get<WorkerOrders>(environment.apiUrl + "/worker-orders", {
-        params: { page },
-      })
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      replaceUrl: true,
+      queryParams: {
+        page: page > 1 ? page : null,
+        search: this.appliedSearch || null,
+      },
+    });
+    this.request = this.orders
+      .workerOrders(page, this.appliedSearch)
       .pipe(
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: (orders) => {
-          this.page.set(page);
-          this.result.set(orders);
-        },
+        next: (orders) => this.result.set(orders),
         error: () => this.result.set(null),
       });
   }

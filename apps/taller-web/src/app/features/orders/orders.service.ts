@@ -20,12 +20,35 @@ import {
   OrderNote,
   OrderStatus,
   PaginatedOrders,
+  RequestedSupply,
+  SupplyInput,
+  WorkerOrder,
+  WorkerOrders,
 } from "./order.models";
 
 @Injectable({ providedIn: "root" })
 export class OrdersService {
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}/orders`;
+
+  private readonly workerUrl = environment.apiUrl + "/worker-orders";
+
+  workerOrders(page: number, search: string) {
+    let params = new HttpParams().set("page", page);
+    if (search.trim()) params = params.set("search", search.trim());
+    return this.http.get<WorkerOrders>(this.workerUrl, { params });
+  }
+
+  workerOrder(id: string) {
+    return this.http.get<WorkerOrder>(this.workerUrl + "/" + encodeURIComponent(id));
+  }
+
+  requestSupplies(id: string, items: SupplyInput[]) {
+    return this.http.post<RequestedSupply[]>(
+      this.workerUrl + "/" + encodeURIComponent(id) + "/supply-requests",
+      { items },
+    );
+  }
 
   private readonly remindersUrl = `${environment.apiUrl}/order-reminders`;
   private readonly reminderChanges = new Subject<void>();

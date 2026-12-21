@@ -1,0 +1,44 @@
+<main class="mx-auto max-w-3xl px-4 py-6 sm:px-8 sm:py-10">
+  <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="font-[var(--display)] text-4xl font-semibold tracking-tight">Mis órdenes</h1>
+    <button class="secondary-tw min-h-11 text-sm" type="button" (click)="load(page())" [disabled]="loading()">Actualizar</button>
+  </header>
+  <form class="mb-6" role="search" (submit)="$event.preventDefault(); find()">
+    <label class="field-label" for="worker-search">Buscar por folio, placa o vehículo</label>
+    <div class="flex gap-2">
+      <input id="worker-search" #term type="search" enterkeyhint="search" maxlength="100"
+        class="field-control min-w-0 flex-1" [formControl]="search" (input)="onSearchInput(term.value)"
+        [attr.aria-invalid]="!!searchError()" [attr.aria-describedby]="searchError() ? 'search-error' : null" />
+      <button class="primary" type="submit">Buscar</button>
+    </div>
+    @if (searchError()) { <p class="field-error" id="search-error" role="alert">{{ searchError() }}</p> }
+  </form>
+  @if (loading()) {
+    <p role="status">Cargando órdenes…</p>
+  } @else if (result(); as orders) {
+    <ul class="grid gap-3">
+      @for (order of orders.items; track order.id) {
+        <li class="min-w-0">
+          <a [routerLink]="['/worker-orders', order.id]" queryParamsHandling="preserve"
+            class="form-card-tw grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 hover:border-[var(--orange)] focus-visible:outline-2 focus-visible:outline-[var(--orange)] sm:p-5">
+            <strong class="font-[var(--mono)] text-sm text-[var(--orange-dark)] [overflow-wrap:anywhere]">Orden #{{ order.folio }}</strong>
+            <span class="max-w-32 bg-[var(--cream)] px-2 py-1 text-center font-[var(--mono)] text-sm [overflow-wrap:anywhere]">{{ order.licensePlate || 'Sin placa' }}</span>
+            <span class="text-lg font-bold [overflow-wrap:anywhere]">{{ order.vehicle }}</span>
+            <span class="justify-self-end text-sm font-bold text-[var(--orange-dark)]">Abrir →</span>
+          </a>
+        </li>
+      } @empty {
+        <li role="status" class="form-card-tw p-5">{{ page() > 1 ? 'No hay más órdenes.' : (appliedSearch ? 'No hay órdenes asignadas que coincidan con tu búsqueda.' : 'No tienes órdenes asignadas.') }}</li>
+      }
+    </ul>
+    @if (orders.hasNextPage || page() > 1) {
+      <nav class="mt-4 flex items-center justify-between gap-2 text-sm" aria-label="Páginas de mis órdenes">
+        <button class="secondary-tw min-h-11" [disabled]="page() === 1" (click)="load(page() - 1)">Anterior</button>
+        <span>{{ page() }}</span>
+        <button class="secondary-tw min-h-11" [disabled]="!orders.hasNextPage" (click)="load(page() + 1)">Siguiente</button>
+      </nav>
+    }
+  } @else {
+    <p class="text-[var(--danger)]" role="alert">No pudimos consultar tus órdenes. Pulsa Actualizar para volver a intentarlo.</p>
+  }
+</main>

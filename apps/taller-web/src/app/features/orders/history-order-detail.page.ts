@@ -33,10 +33,11 @@ import { OrderPrintComponent } from "./order-print.component";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
+import { adminSupplies, RequestedSuppliesComponent } from "./requested-supplies.component";
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
-  imports: [OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -47,6 +48,7 @@ export class HistoryOrderDetailPage {
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
   readonly assignment = workshopAssignment(this.auth);
+  readonly supplies = computed(() => adminSupplies(this.auth, this.order()?.requestedSupplies));
   private readonly destroyRef = inject(DestroyRef);
   readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
   readonly error = signal("");

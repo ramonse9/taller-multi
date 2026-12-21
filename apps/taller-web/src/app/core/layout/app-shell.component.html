@@ -1,5 +1,5 @@
 <div class="app-shell">
-  <aside class="sidebar">
+  <aside class="sidebar" [class.worker]="auth.user()?.role === 'worker'">
     <div class="sidebar-top">
       <a
         class="logo"
@@ -15,7 +15,7 @@
     <nav aria-label="Navegación principal">
       @switch (auth.user()?.role) {
         @case ("worker") {
-          @if (!auth.user()?.mustChangePassword) {
+          @if (canAccessWorkerOrders(auth.user())) {
             <a class="nav-item" routerLink="/worker-orders" routerLinkActive="active">Mis órdenes</a>
           }
           <a class="nav-item" routerLink="/account" routerLinkActive="active">Seguridad</a>

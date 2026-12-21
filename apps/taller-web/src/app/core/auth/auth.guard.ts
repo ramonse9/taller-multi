@@ -3,7 +3,7 @@ import { HttpErrorResponse } from "@angular/common/http";
 import { CanActivateFn, Router } from "@angular/router";
 import { catchError, map, of } from "rxjs";
 import { AuthService } from "./auth.service";
-import { UserRole } from "./auth.models";
+import { canAccessWorkerOrders, UserRole } from "./auth.models";
 import { SubscriptionFeature } from "../subscriptions/subscription.models";
 
 export const authGuard: CanActivateFn = () => {
@@ -41,7 +41,8 @@ export const roleGuard: CanActivateFn = (route) => {
   const router = inject(Router);
   const user = auth.user();
   const roles = route.data["roles"] as UserRole[] | undefined;
-  if (user?.mustChangePassword && route.routeConfig?.path !== "account") {
+  if (route.routeConfig?.path !== "account" &&
+      (user?.mustChangePassword || (user?.role === "worker" && !canAccessWorkerOrders(user)))) {
     return router.createUrlTree(["/account"]);
   }
   if (user && (!roles || roles.includes(user.role))) return true;

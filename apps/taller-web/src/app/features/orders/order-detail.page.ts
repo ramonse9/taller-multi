@@ -42,11 +42,12 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   cancelled: ["in_progress"],
 };
 
+import { adminSupplies, RequestedSuppliesComponent } from "./requested-supplies.component";
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -60,6 +61,7 @@ export class OrderDetailPage implements OnInit {
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
   readonly assignment = workshopAssignment(this.auth);
+  readonly supplies = computed(() => adminSupplies(this.auth, this.order()?.requestedSupplies));
   readonly formatShortDate = formatShortDate;
   readonly formatCustomerPhone = formatCustomerPhone;
   updateCustomer(client: Client): void {
