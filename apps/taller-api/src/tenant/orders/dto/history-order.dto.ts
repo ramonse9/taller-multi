@@ -1,3 +1,4 @@
+import { AdminRequestedSupplyDto } from './requested-supply.dto';
 import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -132,6 +133,8 @@ export class HistoryOrderEventDto {
   @ApiProperty() changedAt!: Date;
 }
 export class HistoryOrderDetailDto extends HistoryOrderSummaryDto {
+  @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
+  requestedSupplies?: AdminRequestedSupplyDto[];
   @ApiProperty({ type: [HistoryOrderEventDto] }) events!: HistoryOrderEventDto[];
 }
 export class PaginatedHistoryOrdersDto extends OmitType(PaginatedOrdersResponseDto, [

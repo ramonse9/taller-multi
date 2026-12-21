@@ -1,3 +1,4 @@
+import { orderSupplyRequestStatements } from './order-supply-request-schema';
 import { historyTrackingStatements } from './history-tracking-schema';
 import { Injectable } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
@@ -13,8 +14,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 36;
-export const TENANT_BASE_NAME = 'tenant-base-v36';
+export const TENANT_BASE_VERSION = 37;
+export const TENANT_BASE_NAME = 'tenant-base-v37';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -466,6 +467,7 @@ export class TenantMigrator {
       ...historyTrackingStatements(s),
       ...orderReminderStatements(s),
       ...orderAssigneeStatements(s),
+      ...orderSupplyRequestStatements(s),
     );
     return includeSimulatedInvoices
       ? statements

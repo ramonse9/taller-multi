@@ -1,3 +1,5 @@
+import { RequestSuppliesDto, RequestedSupplyDto } from './dto/requested-supply.dto';
+import { supplyColumns, supplyList, supplyOrderColumn } from './order-supply-requests';
 import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { activeWorkerEmployee } from '../../auth/worker-access';
@@ -64,7 +66,7 @@ export class WorkerOrdersService {
     return this.tenants.run(user, async (runner, schema) => {
       const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
       const showStatus = !simple || (await historyTracking(runner, user)).operationalStatusEnabled;
-      // Read the work and its current assignment in the same statement.
+      // Hold the assignment while reading the internal supply list.
       const work = simple
         ? `'simple' AS mode, o.work_performed AS "workPerformed"`
         : `'monetary' AS mode, COALESCE((
@@ -74,14 +76,50 @@ export class WorkerOrdersService {
              ) ORDER BY i.position)
              FROM ${tenant}.order_items i WHERE i.order_id = o.id
            ), '[]'::json) AS items`;
-      const [order] = await runner.manager.query<WorkerOrderDetailDto[]>(
+      const [order] = await runner.manager.query<Omit<WorkerOrderDetailDto, 'requestedSupplies'>[]>(
         `SELECT ${summary}, o.external_folio AS "externalFolio", o.opened_at AS "openedAt",
                 v.color, o.mileage_km AS "mileageKm", ${showStatus ? 'o.status' : 'NULL'} AS status,
-                ${work} ${from} AND o.id = $2`,
+                ${work} ${from} AND o.id = $2 FOR SHARE OF o`,
         [employeeId, id],
       );
       if (!order) throw new NotFoundException('Orden no encontrada');
-      return order;
+      const requestedSupplies = await runner.manager.query<RequestedSupplyDto[]>(
+        supplyList(tenant, simple),
+        [id],
+      );
+      return { ...order, requestedSupplies };
+    });
+  }
+
+  requestSupplies(
+    user: AuthenticatedUser,
+    id: string,
+    input: RequestSuppliesDto,
+  ): Promise<RequestedSupplyDto[]> {
+    return this.tenants.run(user, async (runner, schema) => {
+      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+      // Serialize against reassignment. A worker waiting on a changed order must
+      // still match the assignee predicate before any of the batch is inserted.
+      const created = await runner.manager.query<RequestedSupplyDto[]>(
+        `WITH assigned AS (
+           SELECT o.id ${from} AND o.id = $2 FOR SHARE OF o
+         ), inserted AS (
+           INSERT INTO ${tenant}.order_supply_requests
+             (${supplyOrderColumn(simple)}, description, quantity, unit,
+              created_by_user_id, created_by_employee_id, created_by_name)
+           SELECT a.id, item->>'description', (item->>'quantity')::numeric, item->>'unit',
+                  $3, e.id, e.full_name
+           FROM assigned a
+           JOIN ${tenant}.employees e ON e.id = $1
+           CROSS JOIN jsonb_array_elements($4::jsonb) WITH ORDINALITY AS items(item, position)
+           ORDER BY position
+           RETURNING *
+         )
+         SELECT ${supplyColumns} FROM inserted ORDER BY inserted.id`,
+        [employeeId, id, user.id, JSON.stringify(input.items)],
+      );
+      if (!created.length) throw new NotFoundException('Orden no encontrada');
+      return created;
     });
   }
 }

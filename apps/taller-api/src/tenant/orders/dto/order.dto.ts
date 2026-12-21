@@ -1,3 +1,4 @@
+import { AdminRequestedSupplyDto } from './requested-supply.dto';
 import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -487,6 +488,8 @@ export class OrderSummaryResponseDto {
 }
 
 export class OrderResponseDto extends OrderSummaryResponseDto {
+  @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
+  requestedSupplies?: AdminRequestedSupplyDto[];
   @ApiProperty({ type: OrderItemResponseDto, isArray: true }) items!: OrderItemResponseDto[];
   @ApiProperty({ type: OrderNoteResponseDto, isArray: true }) notes!: OrderNoteResponseDto[];
   @ApiProperty({ type: OrderStatusHistoryResponseDto, isArray: true })

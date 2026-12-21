@@ -1,3 +1,7 @@
+import type {
+  AdminRequestedSupplyDto,
+  RequestedSupplyDto,
+} from '../../src/tenant/orders/dto/requested-supply.dto';
 import { AuthenticatedUser } from '../../src/common/types/authenticated-user';
 import { CompanyLogoService } from '../../src/tenant/company-logo/company-logo.service';
 import { TenantSessionService } from '../../src/tenant/tenant-session.service';
@@ -17,6 +21,7 @@ import { OrderAssignmentSettings1700000059000 } from '../../src/database/migrati
 import { CollaboratorRegistry1700000060000 } from '../../src/database/migrations/public/1700000060000-collaborator-registry';
 import { OrderAssignee1700000061000 } from '../../src/database/migrations/public/1700000061000-order-assignee';
 import { WorkerAccounts1700000062000 } from '../../src/database/migrations/public/1700000062000-worker-accounts';
+import { OrderSupplyRequests1700000063000 } from '../../src/database/migrations/public/1700000063000-order-supply-requests';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -908,6 +913,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         CollaboratorRegistry1700000060000,
         OrderAssignee1700000061000,
         WorkerAccounts1700000062000,
+        OrderSupplyRequests1700000063000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1719,110 +1725,127 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     },
   );
 
-  it.each(['history', 'essential'] as const)(
-    'Mis órdenes aísla búsqueda, detalle, PDF y reasignaciones en %s',
-    async (planCode) => {
-      const simple = planCode === 'history';
-      const path = simple ? '/history-orders' : '/orders';
-      const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
-        token: platformToken,
-        body: { name: 'Marca operativa ' + planCode },
-      });
-      const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
-        token: platformToken,
-        body: { brandId: brand.body.id, name: 'Modelo operativo' },
-      });
-      const workshop = async (code: string) => {
-        const tenant = await provisionAndLogin('Operativo ' + code, code + '@test.local', planCode);
-        const token = tenant.accessToken;
-        const configure = (tracking: boolean) =>
-          request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
-            token: platformToken,
-            body: {
-              planCode,
-              status: 'active',
-              ...(simple ? { historyTrackOperationalStatus: tracking } : {}),
-              orderAssignmentOverrides: { enabled: true, workerAccessEnabled: true },
-            },
-          });
-        expect((await configure(true)).status).toBe(200);
-        const client = await request<ClientResponse>('POST', '/clients', {
-          token,
-          body: { type: 'person', displayName: 'Cliente privado' },
+  async function workerOrderSetup(planCode: 'history' | 'essential', prefix: string) {
+    const simple = planCode === 'history';
+    const path = simple ? '/history-orders' : '/orders';
+    const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+      token: platformToken,
+      body: { name: prefix + ' ' + planCode },
+    });
+    const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+      token: platformToken,
+      body: { brandId: brand.body.id, name: 'Modelo operativo' },
+    });
+    const workshop = async (code: string) => {
+      const tenant = await provisionAndLogin('Operativo ' + code, code + '@test.local', planCode);
+      const token = tenant.accessToken;
+      const configure = (tracking: boolean) =>
+        request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
+          token: platformToken,
+          body: {
+            planCode,
+            status: 'active',
+            ...(simple ? { historyTrackOperationalStatus: tracking } : {}),
+            orderAssignmentOverrides: { enabled: true, workerAccessEnabled: true },
+          },
         });
-        const vehicle = await request<VehicleResponse>(
+      expect((await configure(true)).status).toBe(200);
+      const client = await request<ClientResponse>('POST', '/clients', {
+        token,
+        body: { type: 'person', displayName: 'Cliente privado' },
+      });
+      const vehicle = await request<VehicleResponse>(
+        'POST',
+        '/clients/' + client.body.id + '/vehicles',
+        {
+          token,
+          body: {
+            brandId: brand.body.id,
+            modelId: model.body.id,
+            year: 2024,
+            color: 'Gris',
+            licensePlate: 'MIS-789',
+          },
+        },
+      );
+      const worker = async (username: string) => {
+        const employee = await request<CollaboratorResponseDto>('POST', '/collaborators', {
+          token,
+          body: { fullName: username },
+        });
+        const id = employee.body.id;
+        const account = await request<{ loginName: string }>(
           'POST',
-          '/clients/' + client.body.id + '/vehicles',
+          '/collaborators/' + id + '/account',
+          {
+            token,
+            body: { username, password: USER_PASSWORD },
+          },
+        );
+        expect(account.status).toBe(201);
+        const temp = await login(account.body.loginName, USER_PASSWORD);
+        expect(
+          (
+            await request('PATCH', '/users/me/password', {
+              token: temp.body.accessToken,
+              body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+            })
+          ).status,
+        ).toBe(204);
+        const session = await login(account.body.loginName, PERMANENT_PASSWORD);
+        return { id, userId: session.body.user.id, token: session.body.accessToken };
+      };
+      const order = async (assigneeId?: string) => {
+        const created = await request<{ id: string; openedAt: string; folio: string }>(
+          'POST',
+          path,
           {
             token,
             body: {
-              brandId: brand.body.id,
-              modelId: model.body.id,
-              year: 2024,
-              color: 'Gris',
-              licensePlate: 'MIS-789',
+              customerId: client.body.id,
+              vehicleId: vehicle.body.id,
+              assigneeId,
+              mileageKm: 83000,
+              ...(simple
+                ? { workPerformed: 'Cambiar balatas' }
+                : {
+                    items: [
+                      {
+                        description: 'Cambiar balatas',
+                        quantity: 1,
+                        unitPrice: 90,
+                        unitCost: 55,
+                      },
+                      { description: 'Balatas', kind: 'product', quantity: 2, unitCost: 17 },
+                    ],
+                  }),
             },
           },
         );
-        const worker = async (username: string) => {
-          const employee = await request<CollaboratorResponseDto>('POST', '/collaborators', {
-            token,
-            body: { fullName: username },
-          });
-          const id = employee.body.id;
-          const account = await request<{ loginName: string }>(
-            'POST',
-            '/collaborators/' + id + '/account',
-            {
-              token,
-              body: { username, password: USER_PASSWORD },
-            },
-          );
-          expect(account.status).toBe(201);
-          const temp = await login(account.body.loginName, USER_PASSWORD);
-          expect(
-            (
-              await request('PATCH', '/users/me/password', {
-                token: temp.body.accessToken,
-                body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
-              })
-            ).status,
-          ).toBe(204);
-          const session = await login(account.body.loginName, PERMANENT_PASSWORD);
-          return { id, token: session.body.accessToken };
-        };
-        const order = async (assigneeId?: string) => {
-          const created = await request<{ id: string; openedAt: string; folio: string }>(
-            'POST',
-            path,
-            {
-              token,
-              body: {
-                customerId: client.body.id,
-                vehicleId: vehicle.body.id,
-                assigneeId,
-                mileageKm: 83000,
-                ...(simple
-                  ? { workPerformed: 'Cambiar balatas' }
-                  : {
-                      items: [
-                        {
-                          description: 'Cambiar balatas',
-                          quantity: 1,
-                          unitPrice: 90,
-                          unitCost: 55,
-                        },
-                        { description: 'Balatas', kind: 'product', quantity: 2, unitCost: 17 },
-                      ],
-                    }),
-              },
-            },
-          );
-          expect(created.status).toBe(201);
-          return created.body;
-        };
-        return { token, worker, order, configure, vehicleId: vehicle.body.id, companyId: tenant.company.id };
+        expect(created.status).toBe(201);
+        return created.body;
       };
+      return {
+        token,
+        worker,
+        order,
+        configure,
+        vehicleId: vehicle.body.id,
+        companyId: tenant.company.id,
+        schema: tenant.company.schemaName,
+        adminId: tenant.company.admin.id,
+      };
+    };
+    return { simple, path, brand, model, workshop };
+  }
+
+  it.each(['history', 'essential'] as const)(
+    'Mis órdenes aísla búsqueda, detalle, PDF y reasignaciones en %s',
+    async (planCode) => {
+      const { simple, path, brand, model, workshop } = await workerOrderSetup(
+        planCode,
+        'Marca operativa',
+      );
       const local = await workshop('local' + planCode);
       const other = await workshop('otro' + planCode);
       const ana = await local.worker('ana');
@@ -1861,6 +1884,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const assigned = await detail(ana.token, own.id);
       expect(assigned.status).toBe(200);
       expect(assigned.body).toEqual({
+        requestedSupplies: [],
         id: own.id,
         folio: own.folio,
         openedAt: own.openedAt,
@@ -1951,6 +1975,170 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await assign(null)).status).toBe(200);
       expect((await detail(eva.token, own.id)).status).toBe(404);
       expect((await list(eva.token)).body.items.map((row) => row.id)).toEqual([another.id]);
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
+    'Insumos solicitados conserva autoría, aislamiento y cobros en %s',
+    async (planCode) => {
+      const { path, workshop, simple } = await workerOrderSetup(planCode, 'Insumos');
+      const local = await workshop('insumos' + planCode);
+      const other = await workshop('externo' + planCode);
+      const ana = await local.worker('ana');
+      const eva = await local.worker('eva');
+      const own = await local.order(ana.id);
+      const unassigned = await local.order();
+      const outside = await other.order();
+      if (simple) expect((await local.configure(false)).status).toBe(200);
+      const item = { description: 'Filtro interno', quantity: 2, unit: 'pza' };
+      const submit = (token: string, items: unknown = [item], id = own.id) =>
+        request<RequestedSupplyDto[]>('POST', '/worker-orders/' + id + '/supply-requests', {
+          token,
+          body: { items },
+        });
+      const admin = () =>
+        request<{ requestedSupplies: AdminRequestedSupplyDto[] }>('GET', path + '/' + own.id, {
+          token: local.token,
+        });
+      const detail = (token: string) =>
+        request<{ requestedSupplies: RequestedSupplyDto[] }>('GET', '/worker-orders/' + own.id, {
+          token,
+        });
+      expect((await submit(local.token)).status).toBe(403);
+      expect((await submit(eva.token)).status).toBe(404);
+      expect((await submit(ana.token, [item], outside.id)).status).toBe(404);
+      expect((await submit(ana.token, [item], unassigned.id)).status).toBe(404);
+      for (const invalid of [
+        [],
+        Array(51).fill(item),
+        null,
+        [null],
+        [[item]],
+        [{ description: 'Solo texto' }],
+        ...[
+          { description: '  ' },
+          { description: 'a'.repeat(301) },
+          { unit: ' ' },
+          { unit: 'a'.repeat(81) },
+          { unit: 'x\u0000' },
+          { quantity: 0 },
+          { quantity: -2 },
+          { quantity: 0.0001 },
+          { quantity: 1e-8 },
+          { quantity: 1.2345 },
+          { quantity: 1e9 },
+          { quantity: true },
+          { unitPrice: 30 },
+          { createdByUserId: eva.userId },
+          { createdAt: new Date() },
+        ].map((change) => [item, { ...item, ...change }]),
+      ])
+        expect((await submit(ana.token, invalid)).status).toBe(400);
+
+      const schema = quoteIdentifier(local.schema);
+      await control.query(
+        `INSERT INTO ${schema}.products_services
+        (name,kind,stock,tracks_inventory,unit_id,created_by_user_id,updated_by_user_id)
+        SELECT $1,'product',15,true,id,$2,$2 FROM ${schema}.measurement_units WHERE symbol='pza'`,
+        [item.description, local.adminId],
+      );
+      const balances = () =>
+        control.query<Array<Record<string, string>>>(
+          `SELECT
+        (SELECT stock FROM ${schema}.products_services WHERE name=$1) AS stock,
+        (SELECT count(*) FROM ${schema}.inventory_movements) AS movements,
+        (SELECT count(*) FROM ${schema}.simulated_invoices) AS invoices,
+        (SELECT count(*) FROM ${schema}.order_items) AS items`,
+          [item.description],
+        );
+      const before = (await admin()).body;
+      expect(before.requestedSupplies).toEqual([]);
+      const initial = await balances();
+      expect(initial).toMatchObject([{ stock: '15.000', movements: '0', invoices: '0' }]);
+      const first = await submit(ana.token, [
+        item,
+        { description: '  Aceite interno ', quantity: 0.125, unit: ' L ' },
+      ]);
+      expect(first.status).toBe(201);
+      const [filterId, oilId] = first.body.map(({ id }) => id);
+      expect(filterId).toMatch(/^\d+$/);
+      expect(oilId).toMatch(/^\d+$/);
+      expect(filterId).not.toBe(oilId);
+      const captured = first.body[0]!.createdAt;
+      expect(new Date(captured).toISOString()).toBe(captured);
+      expect(first.body).toEqual([
+        { ...item, id: filterId, quantity: '2.000', createdByName: 'ana', createdAt: captured },
+        {
+          id: oilId,
+          description: 'Aceite interno',
+          quantity: '0.125',
+          unit: 'L',
+          createdByName: 'ana',
+          createdAt: captured,
+        },
+      ]);
+      expect((await detail(ana.token)).body.requestedSupplies).toEqual(first.body);
+      const saved = first.body.map((row) => ({
+        ...row,
+        createdByUserId: ana.userId,
+        createdByEmployeeId: ana.id,
+      }));
+      expect((await admin()).body).toEqual({ ...before, requestedSupplies: saved });
+      expect(await balances()).toEqual(initial);
+      expect((await request('GET', path + '/' + own.id, { token: other.token })).status).toBe(404);
+      for (const route of [
+        path + '/' + own.id + '/pdf',
+        '/vehicles/' + local.vehicleId + '/orders/pdf',
+      ]) {
+        const pdf = await requestBinary(route, local.token);
+        expect(pdf.status).toBe(200);
+        expect(pdfText(pdf.body)).not.toMatch(/Filtro interno|Aceite interno/);
+      }
+      expect(
+        (
+          await request('PATCH', path + '/' + own.id, {
+            token: local.token,
+            body: { assigneeId: eva.id },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await submit(ana.token)).status).toBe(404);
+      expect((await detail(eva.token)).body.requestedSupplies).toEqual(first.body);
+      const second = await submit(eva.token);
+      expect(second.status).toBe(201);
+      expect(
+        (
+          await request('PATCH', '/collaborators/' + ana.id, {
+            token: local.token,
+            body: { fullName: 'Nombre nuevo', isActive: false },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await admin()).body.requestedSupplies).toEqual([
+        ...saved,
+        {
+          ...second.body[0],
+          createdByName: 'eva',
+          createdByUserId: eva.userId,
+          createdByEmployeeId: eva.id,
+        },
+      ]);
+      expect(await balances()).toEqual(initial);
+      expect((await submit(ana.token)).status).toBe(401);
+      expect(
+        (
+          await request('PATCH', '/subscriptions/companies/' + local.companyId, {
+            token: platformToken,
+            body: {
+              planCode,
+              status: 'active',
+              orderAssignmentOverrides: { enabled: true, workerAccessEnabled: false },
+            },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await submit(eva.token)).status).toBe(401);
+      expect((await admin()).body.requestedSupplies).toHaveLength(3);
     },
   );
 

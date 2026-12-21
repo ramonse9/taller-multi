@@ -1,3 +1,4 @@
+import { adminSupplyDetails } from './order-supply-requests';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
@@ -285,6 +286,7 @@ export class HistoryOrdersService {
     const settings = await historyTracking(runner, user);
     return {
       ...order,
+      ...(await adminSupplyDetails(runner, schema, user, id, 'simple')),
       events,
       tracking: settings,
       actions: historyActions(user, settings, order.status),

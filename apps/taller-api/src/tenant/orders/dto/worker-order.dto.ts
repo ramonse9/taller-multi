@@ -1,3 +1,4 @@
+import { RequestedSupplyDto } from './requested-supply.dto';
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { OrderItemKind, OrderQueryDto, OrderStatus } from './order.dto';
 
@@ -33,6 +34,7 @@ export class WorkerOrderItemDto {
 }
 
 export class WorkerOrderDetailDto extends WorkerOrderSummaryDto {
+  @ApiProperty({ type: [RequestedSupplyDto] }) requestedSupplies!: RequestedSupplyDto[];
   @ApiProperty({ enum: ['simple', 'monetary'] }) mode!: 'simple' | 'monetary';
   @ApiProperty({ type: String, nullable: true }) externalFolio!: string | null;
   @ApiProperty() openedAt!: Date;

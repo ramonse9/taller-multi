@@ -1,5 +1,23 @@
-import { Controller, Get, Header, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiNotFoundResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import { RequestSuppliesDto, RequestedSupplyDto } from './dto/requested-supply.dto';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNotFoundResponse,
+  ApiOperation,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AllowWorker, JwtAuthGuard, Roles, RolesGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -37,5 +55,21 @@ export class WorkerOrdersController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.orders.getOne(user, id);
+  }
+
+  @Post(':id/supply-requests')
+  @AllowWorker()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Agregar insumos solicitados sin afectar cobros, inventario ni facturación',
+  })
+  @ApiCreatedResponse({ type: [RequestedSupplyDto] })
+  @ApiNotFoundResponse({ description: 'Orden no encontrada' })
+  requestSupplies(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: RequestSuppliesDto,
+  ) {
+    return this.orders.requestSupplies(user, id, input);
   }
 }

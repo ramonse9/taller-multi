@@ -1,3 +1,4 @@
+import { adminSupplyDetails } from './order-supply-requests';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
@@ -544,6 +545,7 @@ export class OrdersService {
     )) as OrderStatusHistoryRow[];
     return {
       ...this.toBaseResponse(row),
+      ...(await adminSupplyDetails(runner, schema, user, id, 'monetary')),
       items: items.map<OrderItemResponseDto>((item) => ({
         id: item.id,
         productServiceId: item.product_service_id,
