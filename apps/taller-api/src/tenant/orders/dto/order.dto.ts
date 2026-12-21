@@ -17,6 +17,7 @@ import {
   Length,
   Max,
   Min,
+  NotContains,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -281,6 +282,7 @@ export class OrderQueryDto {
   @IsOptional()
   @IsString()
   @Length(0, 100)
+  @NotContains('\u0000', { message: 'La búsqueda contiene un carácter no admitido' })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   @Matches(/^$|^[\s\S]{3,}$/u, { message: 'Escribe al menos 3 caracteres para buscar' })
   search = '';

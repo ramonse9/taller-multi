@@ -1719,6 +1719,241 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     },
   );
 
+  it.each(['history', 'essential'] as const)(
+    'Mis órdenes aísla búsqueda, detalle, PDF y reasignaciones en %s',
+    async (planCode) => {
+      const simple = planCode === 'history';
+      const path = simple ? '/history-orders' : '/orders';
+      const brand = await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+        token: platformToken,
+        body: { name: 'Marca operativa ' + planCode },
+      });
+      const model = await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+        token: platformToken,
+        body: { brandId: brand.body.id, name: 'Modelo operativo' },
+      });
+      const workshop = async (code: string) => {
+        const tenant = await provisionAndLogin('Operativo ' + code, code + '@test.local', planCode);
+        const token = tenant.accessToken;
+        const configure = (tracking: boolean) =>
+          request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
+            token: platformToken,
+            body: {
+              planCode,
+              status: 'active',
+              ...(simple ? { historyTrackOperationalStatus: tracking } : {}),
+              orderAssignmentOverrides: { enabled: true, workerAccessEnabled: true },
+            },
+          });
+        expect((await configure(true)).status).toBe(200);
+        const client = await request<ClientResponse>('POST', '/clients', {
+          token,
+          body: { type: 'person', displayName: 'Cliente privado' },
+        });
+        const vehicle = await request<VehicleResponse>(
+          'POST',
+          '/clients/' + client.body.id + '/vehicles',
+          {
+            token,
+            body: {
+              brandId: brand.body.id,
+              modelId: model.body.id,
+              year: 2024,
+              color: 'Gris',
+              licensePlate: 'MIS-789',
+            },
+          },
+        );
+        const worker = async (username: string) => {
+          const employee = await request<CollaboratorResponseDto>('POST', '/collaborators', {
+            token,
+            body: { fullName: username },
+          });
+          const id = employee.body.id;
+          const account = await request<{ loginName: string }>(
+            'POST',
+            '/collaborators/' + id + '/account',
+            {
+              token,
+              body: { username, password: USER_PASSWORD },
+            },
+          );
+          expect(account.status).toBe(201);
+          const temp = await login(account.body.loginName, USER_PASSWORD);
+          expect(
+            (
+              await request('PATCH', '/users/me/password', {
+                token: temp.body.accessToken,
+                body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+              })
+            ).status,
+          ).toBe(204);
+          const session = await login(account.body.loginName, PERMANENT_PASSWORD);
+          return { id, token: session.body.accessToken };
+        };
+        const order = async (assigneeId?: string) => {
+          const created = await request<{ id: string; openedAt: string; folio: string }>(
+            'POST',
+            path,
+            {
+              token,
+              body: {
+                customerId: client.body.id,
+                vehicleId: vehicle.body.id,
+                assigneeId,
+                mileageKm: 83000,
+                ...(simple
+                  ? { workPerformed: 'Cambiar balatas' }
+                  : {
+                      items: [
+                        {
+                          description: 'Cambiar balatas',
+                          quantity: 1,
+                          unitPrice: 90,
+                          unitCost: 55,
+                        },
+                        { description: 'Balatas', kind: 'product', quantity: 2, unitCost: 17 },
+                      ],
+                    }),
+              },
+            },
+          );
+          expect(created.status).toBe(201);
+          return created.body;
+        };
+        return { token, worker, order, configure, vehicleId: vehicle.body.id, companyId: tenant.company.id };
+      };
+      const local = await workshop('local' + planCode);
+      const other = await workshop('otro' + planCode);
+      const ana = await local.worker('ana');
+      const eva = await local.worker('eva');
+      const foreign = await other.worker('ana');
+      const own = await local.order(ana.id);
+      const another = await local.order(eva.id);
+      const unassigned = await local.order();
+      const outside = await other.order(foreign.id);
+      const list = (token: string, params = '') =>
+        request<{ items: Array<{ id: string }>; hasNextPage: boolean }>(
+          'GET',
+          '/worker-orders' + params,
+          { token },
+        );
+      const detail = (token: string, id: string) =>
+        request<{ status: string | null; message?: string }>('GET', '/worker-orders/' + id, {
+          token,
+        });
+      const direct = '/worker-orders/' + own.id;
+      expect((await request('GET', direct)).status).toBe(401);
+      expect((await detail(local.token, own.id)).status).toBe(403);
+      expect((await detail(ana.token, 'invalid')).status).toBe(400);
+      for (const id of [
+        another.id,
+        unassigned.id,
+        outside.id,
+        '00000000-0000-4000-8000-000000000000',
+      ]) {
+        const denied = await detail(ana.token, id);
+        expect(denied.status).toBe(404);
+        expect(denied.body.message).toBe('Orden no encontrada');
+      }
+      expect((await detail(foreign.token, own.id)).status).toBe(404);
+      expect((await detail(foreign.token, outside.id)).status).toBe(200);
+      const assigned = await detail(ana.token, own.id);
+      expect(assigned.status).toBe(200);
+      expect(assigned.body).toEqual({
+        id: own.id,
+        folio: own.folio,
+        openedAt: own.openedAt,
+        externalFolio: null,
+        vehicle: brand.body.name + ' ' + model.body.name + ' 2024',
+        licensePlate: 'MIS-789',
+        color: 'Gris',
+        mileageKm: 83000,
+        status: 'in_progress',
+        ...(simple
+          ? { mode: 'simple', workPerformed: 'Cambiar balatas' }
+          : {
+              mode: 'monetary',
+              items: [
+                {
+                  kind: 'service',
+                  description: 'Cambiar balatas',
+                  quantity: '1.000',
+                  unitSymbol: 'serv',
+                },
+                { kind: 'product', description: 'Balatas', quantity: '2.000', unitSymbol: 'u' },
+              ],
+            }),
+      });
+      for (const route of ['/worker-orders', direct]) {
+        expect((await requestBinary(route, ana.token)).cacheControl).toBe('private, no-store');
+      }
+      if (simple) {
+        expect((await local.configure(false)).status).toBe(200);
+        expect((await detail(ana.token, own.id)).body.status).toBeNull();
+      }
+      for (const query of ['mis-789', 'modelo', '2024']) {
+        const result = await list(ana.token, '?limit=1&search=' + query);
+        expect(result.body.items.map((row) => row.id)).toEqual([own.id]);
+        expect(result.body.hasNextPage).toBe(false);
+      }
+      for (const query of ['privado', 'M_S', 'M%25S', '%25%25%25']) {
+        expect((await list(ana.token, '?search=' + query)).body.items).toEqual([]);
+      }
+      for (const filter of [
+        'companyId=' + other.companyId,
+        'assigneeId=' + eva.id,
+        'limit=101',
+        'search=ab',
+        'search=abc%00',
+        'search=' + 'a'.repeat(101),
+      ]) {
+        expect((await list(ana.token, '?' + filter)).status).toBe(400);
+      }
+      for (const route of [
+        '/orders?search=MIS-789',
+        '/history-orders?search=MIS-789',
+        '/service-history?search=MIS-789',
+        '/vehicles/history?numeroSerie=1234567890',
+        '/service-history/' + another.id,
+        path + '/' + another.id,
+        '/vehicles/' + local.vehicleId + '/service-history',
+        '/vehicles/' + local.vehicleId + '/service-history/customers',
+        '/order-reminders/' + (simple ? 'simple' : 'monetary') + '/' + another.id,
+      ]) {
+        expect((await request('GET', route, { token: ana.token })).status).toBe(403);
+      }
+      for (const pdf of [
+        path + '/' + own.id + '/pdf',
+        path + '/' + another.id + '/pdf',
+        path + '/' + outside.id + '/pdf',
+        '/vehicles/' + local.vehicleId + '/orders/pdf',
+      ]) {
+        const response = await requestBinary(pdf, ana.token);
+        expect(response.status).toBe(403);
+        expect(response.contentType).not.toContain('application/pdf');
+      }
+      const assign = (assigneeId: string | null, token = local.token) =>
+        request('PATCH', path + '/' + own.id, { token, body: { assigneeId } });
+      expect((await assign(eva.id, ana.token)).status).toBe(403);
+      expect((await detail(eva.token, own.id)).status).toBe(404);
+      expect((await assign(eva.id)).status).toBe(200);
+      expect((await detail(ana.token, own.id)).status).toBe(404);
+      expect((await list(ana.token, '?search=MIS-789')).body.items).toEqual([]);
+      expect((await detail(eva.token, own.id)).status).toBe(200);
+      const page1 = await list(eva.token, '?limit=1');
+      const page2 = await list(eva.token, '?limit=1&page=2');
+      expect(page1.body.hasNextPage).toBe(true);
+      expect(page2.body.hasNextPage).toBe(false);
+      expect([...page1.body.items, ...page2.body.items].map((row) => row.id).sort()).toEqual(
+        [own.id, another.id].sort(),
+      );
+      expect((await assign(null)).status).toBe(200);
+      expect((await detail(eva.token, own.id)).status).toBe(404);
+      expect((await list(eva.token)).body.items.map((row) => row.id)).toEqual([another.id]);
+    },
+  );
+
   it('gestiona colaboradores sin cuenta, conserva su identidad y aísla los talleres', async () => {
     const alpha = await provisionAndLogin(
       'Colaboradores Alpha',

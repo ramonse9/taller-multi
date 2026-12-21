@@ -1,0 +1,44 @@
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
+import { OrderItemKind, OrderQueryDto, OrderStatus } from './order.dto';
+
+export class WorkerOrderQueryDto extends PickType(OrderQueryDto, [
+  'page',
+  'limit',
+  'search',
+] as const) {
+  @ApiPropertyOptional({
+    description: 'Buscar por folio, placa, marca, modelo o año entre las órdenes asignadas.',
+    maxLength: 100,
+  })
+  override search = '';
+}
+
+export class WorkerOrderSummaryDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() folio!: string;
+  @ApiProperty() vehicle!: string;
+  @ApiProperty({ type: String, nullable: true }) licensePlate!: string | null;
+}
+
+export class WorkerOrderPageDto {
+  @ApiProperty({ type: [WorkerOrderSummaryDto] }) items!: WorkerOrderSummaryDto[];
+  @ApiProperty() hasNextPage!: boolean;
+}
+
+export class WorkerOrderItemDto {
+  @ApiProperty({ enum: OrderItemKind }) kind!: OrderItemKind;
+  @ApiProperty() description!: string;
+  @ApiProperty() quantity!: string;
+  @ApiProperty() unitSymbol!: string;
+}
+
+export class WorkerOrderDetailDto extends WorkerOrderSummaryDto {
+  @ApiProperty({ enum: ['simple', 'monetary'] }) mode!: 'simple' | 'monetary';
+  @ApiProperty({ type: String, nullable: true }) externalFolio!: string | null;
+  @ApiProperty() openedAt!: Date;
+  @ApiProperty({ enum: OrderStatus, nullable: true }) status!: OrderStatus | null;
+  @ApiProperty() color!: string;
+  @ApiProperty({ type: Number, nullable: true }) mileageKm!: number | null;
+  @ApiPropertyOptional({ description: 'Trabajo registrado en Historial.' }) workPerformed?: string;
+  @ApiPropertyOptional({ type: [WorkerOrderItemDto] }) items?: WorkerOrderItemDto[];
+}

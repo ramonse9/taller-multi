@@ -1,10 +1,21 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { QueryRunner } from 'typeorm';
 import { activeWorkerEmployee } from '../../auth/worker-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 import { TenantSessionService } from '../tenant-session.service';
-import { HistoryPageQueryDto } from './dto/history-order.dto';
+import {
+  WorkerOrderDetailDto,
+  WorkerOrderPageDto,
+  WorkerOrderQueryDto,
+  WorkerOrderSummaryDto,
+} from './dto/worker-order.dto';
+import { historyTracking } from './history-tracking';
+import { orderSearchPattern } from './order-rules';
+
+const vehicleName = "concat_ws(' ', b.name, m.name, v.model_year)";
+const summary = `o.id, o.folio::text, ${vehicleName} AS vehicle, v.license_plate AS "licensePlate"`;
 
 @Injectable()
 export class WorkerOrdersService {
@@ -13,37 +24,64 @@ export class WorkerOrdersService {
     private readonly subscriptions: SubscriptionsService,
   ) {}
 
-  list(user: AuthenticatedUser, query: HistoryPageQueryDto) {
+  private async assignedOrders(runner: QueryRunner, schema: string, user: AuthenticatedUser) {
+    const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
+    const employeeId = await activeWorkerEmployee(runner.manager, user.id, user.companyId!, schema);
+    if (!settings.workerAccessEnabled || !employeeId)
+      throw new UnauthorizedException('Acceso de trabajador inactivo');
+
+    const tenant = quoteIdentifier(schema);
+    const simple = user.subscription?.planCode === 'history';
+    const table = simple ? 'history_orders' : 'orders';
+    const from = `FROM ${tenant}.${table} o
+      JOIN ${tenant}.vehicles v ON v.id = o.vehicle_id
+      JOIN public.vehicle_brands b ON b.id = v.brand_id
+      JOIN public.vehicle_models m ON m.id = v.model_id
+      WHERE o.assignee_id = $1`;
+    return { employeeId, tenant, simple, from };
+  }
+
+  list(user: AuthenticatedUser, query: WorkerOrderQueryDto): Promise<WorkerOrderPageDto> {
     return this.tenants.run(user, async (runner, schema) => {
-      const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
-      const employeeId = await activeWorkerEmployee(
-        runner.manager,
-        user.id,
-        user.companyId!,
-        schema,
-      );
-      if (!settings.workerAccessEnabled || !employeeId)
-        throw new UnauthorizedException('Acceso de trabajador inactivo');
-      const tenant = quoteIdentifier(schema);
-      const table = user.subscription?.planCode === 'history' ? 'history_orders' : 'orders';
-      const rows = await runner.manager.query<
-        Array<{
-          id: string;
-          folio: string;
-          vehicle: string;
-          licensePlate: string | null;
-        }>
-      >(
-        `SELECT o.id, o.folio::text, concat_ws(' ', b.name, m.name, v.model_year) AS vehicle,
-                v.license_plate AS "licensePlate"
-         FROM ${tenant}.${table} o
-         JOIN ${tenant}.vehicles v ON v.id = o.vehicle_id
-         JOIN public.vehicle_brands b ON b.id = v.brand_id
-         JOIN public.vehicle_models m ON m.id = v.model_id
-         WHERE o.assignee_id = $1 ORDER BY o.opened_at DESC, o.id DESC LIMIT $2 OFFSET $3`,
-        [employeeId, query.limit + 1, (query.page - 1) * query.limit],
+      const { employeeId, from } = await this.assignedOrders(runner, schema, user);
+      const rows = await runner.manager.query<WorkerOrderSummaryDto[]>(
+        `SELECT ${summary} ${from}
+         AND ($2 = '%%' OR o.folio::text ILIKE $2 ESCAPE '\\'
+           OR v.license_plate ILIKE $2 ESCAPE '\\' OR ${vehicleName} ILIKE $2 ESCAPE '\\')
+         ORDER BY o.opened_at DESC, o.id DESC LIMIT $3 OFFSET $4`,
+        [
+          employeeId,
+          orderSearchPattern(query.search),
+          query.limit + 1,
+          (query.page - 1) * query.limit,
+        ],
       );
       return { items: rows.slice(0, query.limit), hasNextPage: rows.length > query.limit };
+    });
+  }
+
+  getOne(user: AuthenticatedUser, id: string): Promise<WorkerOrderDetailDto> {
+    return this.tenants.run(user, async (runner, schema) => {
+      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+      const showStatus = !simple || (await historyTracking(runner, user)).operationalStatusEnabled;
+      // Read the work and its current assignment in the same statement.
+      const work = simple
+        ? `'simple' AS mode, o.work_performed AS "workPerformed"`
+        : `'monetary' AS mode, COALESCE((
+             SELECT json_agg(json_build_object(
+               'kind', i.kind, 'description', i.description,
+               'quantity', i.quantity::text, 'unitSymbol', i.unit_symbol
+             ) ORDER BY i.position)
+             FROM ${tenant}.order_items i WHERE i.order_id = o.id
+           ), '[]'::json) AS items`;
+      const [order] = await runner.manager.query<WorkerOrderDetailDto[]>(
+        `SELECT ${summary}, o.external_folio AS "externalFolio", o.opened_at AS "openedAt",
+                v.color, o.mileage_km AS "mileageKm", ${showStatus ? 'o.status' : 'NULL'} AS status,
+                ${work} ${from} AND o.id = $2`,
+        [employeeId, id],
+      );
+      if (!order) throw new NotFoundException('Orden no encontrada');
+      return order;
     });
   }
 }
