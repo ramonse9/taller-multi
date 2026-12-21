@@ -1407,6 +1407,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         ['orders.view', 'orders.create'],
         'registrador',
       );
+      const optionsPath = '/collaborators/order-options';
+      const options = await request<CollaboratorResponseDto[]>('GET', optionsPath, { token: reader });
+      expect(options.status).toBe(200);
+      expect(options.body).toEqual([second, first]);
+      expect((await request('GET', '/collaborators', { token: reader })).status).toBe(403);
+      expect((await request('GET', optionsPath)).status).toBe(401);
       expect((await create({})).status).toBe(400);
       expect((await create({ assigneeId: null })).status).toBe(400);
       expect((await create({ assigneeId: foreign.id })).status).toBe(422);
@@ -1428,6 +1434,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
       expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
       await configure(tenant, false, false);
+      expect((await request('GET', optionsPath, { token })).status).toBe(403);
+      for (const route of [path, '/service-history']) {
+        expect((await request('GET', route + '?assigneeId=unassigned', { token })).status).toBe(403);
+      }
       expect((await edit({ assigneeId: null })).status).toBe(403);
       expect((await create({ assigneeId: second.id })).status).toBe(403);
       expect((await edit({ externalFolio: 'Guardado' })).body.assignee).toBeNull();
@@ -1438,6 +1448,22 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       }
       expect((await edit({ assigneeId: null })).body.assignee).toBeNull();
       expect((await create({})).status).toBe(201);
+      for (const route of [path, '/service-history']) {
+        const list = (id: string, page = 1) =>
+          request<{ items: Assigned[]; totalItems: number; hasNextPage: boolean }>(
+            'GET', route + '?limit=1&assigneeId=' + id + '&page=' + page, { token: reader },
+          );
+        const pageOne = await list('unassigned');
+        const pageTwo = await list('unassigned', 2);
+        expect(pageOne.body).toMatchObject({ totalItems: 2, hasNextPage: true, items: [{ assignee: null }] });
+        expect(pageTwo.body).toMatchObject({ totalItems: 2, hasNextPage: false, items: [{ assignee: null }] });
+        expect(pageOne.body.items[0]!.id).not.toBe(pageTwo.body.items[0]!.id);
+        expect((await list(first.id)).body).toMatchObject({
+          totalItems: 1, items: [{ assignee: { ...first, isActive: false } }],
+        });
+        expect((await list(foreign.id)).body).toMatchObject({ totalItems: 0, items: [] });
+        expect((await list('otro')).status).toBe(400);
+      }
     },
   );
 

@@ -1,4 +1,4 @@
-import { OrderAssignmentService } from './order-assignment.service';
+import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -67,12 +67,14 @@ export class ServiceHistoryService {
         if (!vehicles.length) throw new NotFoundException('Vehículo no encontrado');
       }
       const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o', query.assigneeId);
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
         AND ($4::text IS NULL OR o.payment_status = $4)
         AND ($5 = '%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\'
           OR ($7::text IS NOT NULL AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE $7) OR v.license_plate ILIKE $5 ESCAPE '\\'
-          OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
+          OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')
+        AND ${assigneePredicate('o', 8)}`;
       const params = [
         query.customerId,
         vehicleId ?? query.vehicleId,
@@ -81,6 +83,7 @@ export class ServiceHistoryService {
         orderSearchPattern(query.search ?? ''),
         serialSearchPattern(query.search ?? ''),
         phoneSearchPattern(query.search ?? ''),
+        query.assigneeId ?? null,
       ];
       const [count] = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from} ${where}`,
@@ -88,10 +91,9 @@ export class ServiceHistoryService {
       );
       const total = count!.total;
       const offset = (query.page - 1) * query.limit;
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
       const items = await runner.manager.query<VehicleServiceVisitDto[]>(
         `SELECT ${serviceColumns(schema)}, ${assigneeColumn} ${from} ${where}
-         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $8 OFFSET $9`,
+         ORDER BY o.opened_at DESC, o.folio DESC LIMIT $9 OFFSET $10`,
         [...params, query.limit, offset],
       );
       return {

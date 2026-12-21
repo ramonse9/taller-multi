@@ -57,6 +57,7 @@ export class HistoryOrderQueryDto extends PickType(OrderQueryDto, [
   'limit',
   'search',
   'customerId',
+  'assigneeId',
   'vehicleId',
   'status',
 ] as const) {

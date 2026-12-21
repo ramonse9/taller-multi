@@ -1,4 +1,4 @@
-import { OrderAssignmentService } from './order-assignment.service';
+import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -53,12 +53,20 @@ export class HistoryOrdersService {
     return this.tenant.run(user, async (runner, schemaName) => {
       const settings = await historyTracking(runner, user);
       assertHistoryFilters(settings, query);
+      const assigneeColumn = await this.assignments.select(
+        runner,
+        quoteIdentifier(schemaName),
+        user,
+        'o',
+        query.assigneeId,
+      );
       const from = `${orderFrom(quoteIdentifier(schemaName))}
         WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)
           AND ($3::text IS NULL OR o.status=$3) AND ($4::text IS NULL OR o.payment_status=$4)
           AND ($5='%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\'
           OR ($7::text IS NOT NULL AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE $7) OR v.license_plate ILIKE $5 ESCAPE '\\'
-            OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')`;
+            OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')
+        AND ${assigneePredicate('o', 8)}`;
       const params = [
         query.customerId,
         query.vehicleId,
@@ -67,6 +75,7 @@ export class HistoryOrdersService {
         orderSearchPattern(query.search),
         serialSearchPattern(query.search ?? ''),
         phoneSearchPattern(query.search ?? ''),
+        query.assigneeId ?? null,
       ];
       const counts = await runner.manager.query<Array<{ total: number }>>(
         `SELECT count(*)::int AS total ${from}`,
@@ -74,14 +83,8 @@ export class HistoryOrdersService {
       );
       const total = counts[0]!.total;
       const offset = (query.page - 1) * query.limit;
-      const assigneeColumn = await this.assignments.select(
-        runner,
-        quoteIdentifier(schemaName),
-        user,
-        'o',
-      );
       const items = await runner.manager.query<HistoryOrderSummaryDto[]>(
-        `SELECT ${orderColumns}, ${assigneeColumn} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $8 OFFSET $9`,
+        `SELECT ${orderColumns}, ${assigneeColumn} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $9 OFFSET $10`,
         [...params, query.limit, offset],
       );
       return {

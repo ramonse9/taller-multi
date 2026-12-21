@@ -1,3 +1,4 @@
+import type { Collaborator } from "../collaborators/collaborators.service";
 import { CustomerType } from "../clients/client.models";
 
 export type OrderStatus = "in_progress" | "completed" | "cancelled";
@@ -72,6 +73,7 @@ export interface OrderIntake {
 }
 
 export interface HistoryOrder extends OrderIntake {
+  assignee: Collaborator | null;
   mode: "simple";
   id: string;
   folio: string;
@@ -103,6 +105,7 @@ export const HISTORY_PAYMENT_NAMES: Record<HistoryPaymentStatus, string> = {
 };
 
 export interface OrderSummary extends OrderIntake {
+  assignee: Collaborator | null;
   mode: "monetary";
   id: string;
   folio: string;
@@ -164,6 +167,7 @@ export interface OrderItemInput {
 }
 
 export interface OrderInput extends Partial<OrderIntake> {
+  assigneeId?: string | null;
   customerId: string;
   vehicleId: string;
   items: OrderItemInput[];
@@ -215,6 +219,7 @@ export interface CreateOrderInput extends OrderInput {
 }
 
 export interface OrderListOptions {
+  assigneeId?: string;
   page: number;
   limit: number;
   search?: string;

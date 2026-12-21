@@ -1,3 +1,4 @@
+import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
@@ -51,7 +52,7 @@ import { OrderReminderForm, OrderReminderFormComponent } from './order-reminder-
 
 @Component({
   selector: "app-order-wizard-page",
-  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, OrderReminderFormComponent, VehicleEditorComponent],
+  imports: [OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderIntakeFieldsComponent, OrderReminderFormComponent, VehicleEditorComponent],
   templateUrl: "./order-wizard.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,11 +67,16 @@ export class OrderWizardPage implements OnInit {
   private readonly conceptCatalog = inject(ConceptCatalogService);
   private readonly destroyRef = inject(DestroyRef);
   readonly auth = inject(AuthService);
+  readonly assignment = workshopAssignment(this.auth);
   readonly theme = inject(ThemeService);
 
   readonly orderId = this.route.snapshot.paramMap.get("id") ?? "";
   readonly editing = !!this.orderId;
   readonly simple = !this.editing && this.auth.hasFeature("history_orders");
+  readonly assigneeId = signal("");
+  readonly canAssign = computed(() => !this.editing && !!this.assignment() && this.auth.hasPermission("orders.edit"));
+  readonly missingAssignee = computed(() => !this.editing && !!this.assignment()?.assigneeRequired &&
+    (!this.canAssign() || !this.assigneeId()));
   readonly work = signal("");
   readonly validWork = computed(() => validHistoryWork(this.work()));
   readonly step = signal(1);
@@ -731,7 +737,7 @@ export class OrderWizardPage implements OnInit {
       this.saving()
     )
       return;
-    if (!this.reminderIsValid()) return;
+    if (this.missingAssignee() || !this.reminderIsValid()) return;
     this.error.set("");
     this.saving.set(true);
     this.orders
@@ -741,6 +747,7 @@ export class OrderWizardPage implements OnInit {
         this.work(),
         this.intake.changes(),
         this.canAddReminder() ? this.reminder.changes() : undefined,
+        this.canAssign() ? this.assigneeId() || undefined : undefined,
       )
       .pipe(
         finalize(() => this.saving.set(false)),
@@ -763,9 +770,10 @@ export class OrderWizardPage implements OnInit {
       this.orderForm.markAllAsTouched();
       return;
     }
-    if (!this.reminderIsValid()) return;
+    if (this.missingAssignee() || !this.reminderIsValid()) return;
     const raw = this.orderForm.getRawValue();
     const input: OrderInput = {
+      ...(this.canAssign() && this.assigneeId() ? { assigneeId: this.assigneeId() } : {}),
       ...this.intake.changes(),
       customerId: raw.customerId,
       vehicleId: raw.vehicleId,

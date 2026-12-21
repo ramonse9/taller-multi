@@ -7,12 +7,16 @@
   <a class="client-action" routerLink=".">Ver todas las órdenes</a>
 </div>
 }
-<form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:flex"
+<form class="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap"
   (submit)="$event.preventDefault(); find(term.value, status(), paymentStatus())">
   <label class="min-w-0 flex-1">Cliente, teléfono, placa o número de serie
     <input class="field-control" [value]="draft()" (input)="onSearchInput(term.value)" [attr.aria-invalid]="searchError() ? true : null" [attr.aria-describedby]="searchError() ? 'history-search-error' : null" #term type="search" maxlength="100" placeholder="Buscar por cliente, teléfono, placa o número de serie" />
     @if (searchError()) { <p id="history-search-error" class="field-error" role="alert">{{ searchError() }}</p> }
   </label>
+  @if (assignment()) {
+    <app-order-assignee-select class="max-w-full lg:max-w-64" [filter]="true" [value]="filters().get('assigneeId') ?? ''"
+      (selected)="filterByAssignee($event)" />
+  }
   @if (showStatus()) {
   <label>Estatus
     <select class="field-control" #statusSelect [value]="status()"
@@ -49,6 +53,7 @@
     <thead class="sr-only bg-[#e1e9f1] font-[var(--mono)] text-xs uppercase dark:bg-[#22364d] lg:not-sr-only lg:table-header-group">
       <tr>
         <th class="px-2 py-4 lg:w-[14%]">Folios / fecha</th><th class="px-2 py-4 lg:w-[10%]">Cliente</th><th class="px-2 py-4 lg:w-[15%]">Vehículo</th>
+        @if (assignment()) { <th class="px-2 py-4 lg:w-[15%]">Responsable</th> }
         <th class="px-3 py-4">Trabajo realizado</th>
         @if (showStatus()) { <th class="px-2 py-4 lg:w-[12%]">ESTATUS</th> }
         @if (showPayment()) { <th class="px-2 py-4 lg:w-[9%]">Pago</th> }
@@ -79,6 +84,11 @@
           <span class="detail-label lg:hidden">Vehículo</span>
           <app-order-list-vehicle [order]="visit" [visitsPath]="canViewVehicles ? '.' : null" />
         </td>
+        @if (assignment()) {
+        <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
+          <span class="detail-label lg:hidden">Responsable</span>{{ visit.assignee?.fullName ?? 'Sin asignar' }}
+        </td>
+        }
         <td class="min-w-0 align-top lg:px-3 lg:py-4">
           <span class="detail-label lg:hidden">Trabajo realizado</span>
           <app-work-preview [text]="visit.workPerformed" [contentId]="'work-' + visit.id" />
@@ -117,7 +127,7 @@
   </table>
 </div>
 } @else {
-<p class="border p-8 text-center">{{ !search() && !status() && !paymentStatus() && filters().get('vehicleId') ? 'Este vehículo aún no tiene visitas.' : 'No hay órdenes que coincidan con la búsqueda.' }}</p>
+<p class="border p-8 text-center">{{ !search() && !status() && !paymentStatus() && !filters().get('assigneeId') && filters().get('vehicleId') ? 'Este vehículo aún no tiene visitas.' : 'No hay órdenes que coincidan con la búsqueda.' }}</p>
 }
 @if (page() > 1 || result.hasNextPage) {
 <nav class="mt-4 flex gap-3" aria-label="Páginas de órdenes">

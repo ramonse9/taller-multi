@@ -254,6 +254,11 @@ export class CreateOrderNoteDto {
 }
 
 export class OrderQueryDto {
+  @ApiPropertyOptional({ description: 'UUID del responsable o unassigned para órdenes sin asignar' })
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== 'unassigned')
+  @IsUUID('4')
+  assigneeId?: string;
+
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @Type(() => Number)
   @IsInt()

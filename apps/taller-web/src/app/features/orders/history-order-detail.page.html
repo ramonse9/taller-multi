@@ -16,6 +16,17 @@
     </div>
     <app-order-print class="ml-auto shrink-0" [order]="visit" [disabled]="saving() || editing()" />
   </header>
+    @if (assignment(); as settings) {
+      <section class="form-card-tw min-w-0 p-5">
+        @if (canEdit()) {
+          <app-order-assignee-select [value]="visit.assignee?.id ?? ''" [confirm]="true"
+            [required]="settings.assigneeRequired && !!visit.assignee" [busy]="saving() || editing()" (selected)="setAssignee($event)" />
+        } @else {
+          <span class="detail-label">Responsable</span>
+          <strong class="break-words">{{ visit.assignee?.fullName ?? 'Sin asignar' }}</strong>
+        }
+      </section>
+    }
 
   <section aria-label="Cliente y vehículo" class="form-card-tw grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
     <dl class="min-w-0">

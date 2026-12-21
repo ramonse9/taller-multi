@@ -2170,3 +2170,52 @@ test("la X del selector de cliente vuelve a mostrar los clientes activos", (t) =
   page.onClientSearchInput("");
   f.http.expectNone(() => true);
 });
+
+test("el alta respeta responsable obligatorio y permiso de edición en ambos planes", t => {
+  for (const feature of ["service_orders", "history_orders"]) {
+    for (const canEdit of [false, true]) {
+      const f = fixture(t, canEdit ? ["orders.create", "orders.edit"] : ["orders.create"], feature);
+      f.auth.user = () => ({ subscription: { usable: true, orderAssignment: { enabled: true, assigneeRequired: true } } });
+      const page = f.component(OrderWizardPage);
+      page.orderForm.controls.customerId.setValue("cliente");
+      page.selectVehicle({ id: "vehiculo" });
+      page.goTo(3);
+      page.work.set("Revisión");
+      if (!page.simple) page.items.at(0).patchValue({ description: "Revisión", unitPrice: 100 });
+      const save = () => page.simple ? page.saveHistory() : page.saveOrder();
+      assert.equal(page.canAssign(), canEdit);
+      assert.equal(page.missingAssignee(), true);
+      save();
+      f.http.expectNone(() => true);
+      page.assigneeId.set("rosa");
+      save();
+      if (canEdit) {
+        const call = f.http.expectOne(r => r.method === "POST" && r.url.endsWith(page.simple ? "/history-orders" : "/orders"));
+        assert.equal(call.request.body.assigneeId, "rosa");
+        call.flush(order);
+      } else {
+        f.http.expectNone(() => true);
+      }
+    }
+  }
+});
+
+test("filtrar por responsable reinicia la página y conserva la búsqueda en ambas listas", async t => {
+  const { OrdersPage } = await import("../src/app/features/orders/orders.page.ts");
+  const { HistoryPage } = await import("../src/app/features/history/history.page.ts");
+  for (const Type of [OrdersPage, HistoryPage]) {
+    const { page, http } = await searchPageFixture(t, Type, { search: "Martín", page: "2", vehicleId: "auto" },
+      { usable: true, orderAssignment: { enabled: true } });
+    const request = () => http.expectOne(r => r.url.endsWith(Type === OrdersPage ? "/orders" : "/service-history"));
+    request().flush({ items: [], page: 2 });
+    for (const value of ["rosa", "unassigned", ""]) {
+      page.filterByAssignee(value);
+      const call = request();
+      assert.equal(call.request.params.get("assigneeId"), value || null);
+      assert.equal(call.request.params.get("page"), "1");
+      assert.equal(call.request.params.get("search"), "Martín");
+      assert.equal(call.request.params.get("vehicleId"), "auto");
+      call.flush({ items: [], page: 1 });
+    }
+  }
+});

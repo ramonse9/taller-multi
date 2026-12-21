@@ -60,6 +60,7 @@ export class OrdersService {
     workPerformed: string,
     intake: Partial<OrderIntake>,
     reminder?: OrderReminderInput,
+    assigneeId?: string,
   ) {
     return this.http
       .post<HistoryOrder>(this.historyUrl, {
@@ -67,6 +68,7 @@ export class OrdersService {
         customerId,
         vehicleId,
         workPerformed: workPerformed.trim(),
+        ...(assigneeId ? { assigneeId } : {}),
         ...(reminder ? { reminder } : {}),
       })
       .pipe(
@@ -78,7 +80,7 @@ export class OrdersService {
 
   updateHistoryOrder(
     id: string,
-    changes: Partial<OrderIntake> & { workPerformed?: string },
+    changes: Partial<OrderIntake> & { workPerformed?: string; assigneeId?: string | null },
   ) {
     return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, changes);
   }
@@ -103,6 +105,7 @@ export class OrdersService {
       .set("limit", options.limit);
     if (options.search?.trim())
       params = params.set("search", options.search.trim());
+    if (options.assigneeId) params = params.set("assigneeId", options.assigneeId);
     if (options.status) params = params.set("status", options.status);
     if (options.customerId)
       params = params.set("customerId", options.customerId);
@@ -202,7 +205,7 @@ export class OrdersService {
     );
   }
 
-  update(id: string, input: OrderInput): Observable<Order> {
+  update(id: string, input: Partial<OrderInput>): Observable<Order> {
     return this.http.patch<Order>(`${this.url}/${id}`, input);
   }
 

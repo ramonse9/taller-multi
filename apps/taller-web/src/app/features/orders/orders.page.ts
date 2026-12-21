@@ -1,3 +1,4 @@
+import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "./order-list-customer.component";
@@ -45,7 +46,7 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
 
 @Component({
   selector: "app-orders-page",
-  imports: [VehicleHistoryPrintComponent,OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
+  imports: [OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
   templateUrl: "./orders.page.html",
   host: {
     class: "block min-h-screen",
@@ -63,6 +64,7 @@ export class OrdersPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
+  readonly assignment = workshopAssignment(this.auth);
   readonly historyPlan = this.auth.hasFeature("history_orders");
   readonly serviceHistory = this.historyPlan || this.route.snapshot.routeConfig?.path === "history";
   readonly formatShortDate = formatShortDate;
@@ -70,6 +72,7 @@ export class OrdersPage implements OnInit {
   readonly customerId =
     this.route.snapshot.queryParamMap.get("customerId") ?? "";
   readonly vehicleId = this.route.snapshot.queryParamMap.get("vehicleId") ?? "";
+  readonly assigneeFilter = signal(this.route.snapshot.queryParamMap.get("assigneeId") ?? "");
   readonly appliedSearch = signal(this.initialSearch.trim());
   readonly search = new FormControl(this.initialSearch, { nonNullable: true });
   readonly status = new FormControl<OrderStatus | "">(
@@ -126,20 +129,27 @@ export class OrdersPage implements OnInit {
     this.load(1);
   }
 
+  filterByAssignee(id: string) {
+    this.assigneeFilter.set(id);
+    this.load(1);
+  }
+
   load(page = this.data().page): void {
     this.activeRequest?.unsubscribe();
     this.error.set("");
     const validation = searchValidationMessage(this.appliedSearch());
     if (validation) { this.searchError.set(validation); this.loading.set(false); return; }
     this.loading.set(true);
+    const assigneeId = this.assignment() ? this.assigneeFilter() || undefined : undefined;
     void this.router.navigate([], { relativeTo: this.route, queryParamsHandling: "merge", replaceUrl: true,
-      queryParams: { search: this.appliedSearch() || null, page: page === 1 ? null : page,
+      queryParams: { assigneeId: assigneeId ?? null, search: this.appliedSearch() || null, page: page === 1 ? null : page,
         status: this.status.value || null, isPaid: this.isPaid.value === "" ? null : String(this.isPaid.value),
         pendingInvoicing: this.pendingInvoicing.value || null } });
     this.activeRequest = this.orders
       .list({
         page,
         limit: 20,
+        assigneeId,
         search: this.appliedSearch(),
         status: this.status.value,
         customerId: this.customerId || undefined,

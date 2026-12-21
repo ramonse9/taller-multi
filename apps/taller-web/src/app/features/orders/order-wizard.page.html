@@ -468,6 +468,14 @@
       </section>
       }
     }
+    @if (!loading() && step() === (simple ? 3 : 4) && !editing) {
+      @if (canAssign()) {
+        <app-order-assignee-select class="form-card-tw mb-4 p-5" [value]="assigneeId()"
+          [required]="!!assignment()?.assigneeRequired" [busy]="saving()" (selected)="assigneeId.set($event)" />
+      } @else if (missingAssignee()) {
+        <p role="alert" class="form-error">Este taller exige un responsable. Necesitas permiso de edición de órdenes para asignarlo.</p>
+      }
+    }
     @if (simple && !loading() && step() === 3) {
     <section class="form-card-tw grid gap-3 p-5 sm:p-7">
       <p class="eyebrow">PASO 3</p>
@@ -487,7 +495,7 @@
     }
     <div class="mt-6 flex justify-between gap-2">
       <button class="secondary-tw" type="button" (click)="goTo(2)" [disabled]="saving()">← Vehículo</button>
-      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || (canAddReminder() && reminder.loadingDate()) || intake.invalid || !validWork()">
+      <button class="primary" type="button" (click)="saveHistory()" [disabled]="saving() || missingAssignee() || (canAddReminder() && reminder.loadingDate()) || intake.invalid || !validWork()">
         {{ saving() ? 'Guardando…' : 'Guardar orden' }}
       </button>
     </div>
@@ -927,7 +935,7 @@
       ><button
         class="primary"
         type="button"
-        [disabled]="saving() || (canAddReminder() && reminder.loadingDate())"
+        [disabled]="saving() || missingAssignee() || (canAddReminder() && reminder.loadingDate())"
         (click)="saveOrder()"
       >
         {{ saving() ? 'Guardando…' : (editing ? 'Guardar cambios' : 'Crear

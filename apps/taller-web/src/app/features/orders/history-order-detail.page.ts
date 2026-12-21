@@ -1,3 +1,4 @@
+import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { Client } from "../clients/client.models";
@@ -35,7 +36,7 @@ import { validHistoryWork } from "./history-work";
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
-  imports: [OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -45,6 +46,7 @@ export class HistoryOrderDetailPage {
   private readonly route = inject(ActivatedRoute);
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
+  readonly assignment = workshopAssignment(this.auth);
   private readonly destroyRef = inject(DestroyRef);
   readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
   readonly error = signal("");
@@ -133,6 +135,13 @@ export class HistoryOrderDetailPage {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((order) => this.order.set(order));
+  }
+
+  setAssignee(value: string) {
+    const order = this.order();
+    if (!order || !this.assignment() || !this.canEdit() || this.editing() || value === (order.assignee?.id ?? "") ||
+        (!value && this.assignment()?.assigneeRequired)) return;
+    this.update(order, this.orders.updateHistoryOrder(order.id, { assigneeId: value || null }));
   }
 
   edit() {

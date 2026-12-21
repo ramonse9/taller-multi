@@ -21,6 +21,10 @@ export class CollaboratorsService {
     return this.http.get<Collaborator[]>(this.url);
   }
 
+  orderOptions() {
+    return this.http.get<Collaborator[]>(`${this.url}/order-options`);
+  }
+
   create(fullName: string) {
     return this.http.post<Collaborator>(this.url, { fullName });
   }

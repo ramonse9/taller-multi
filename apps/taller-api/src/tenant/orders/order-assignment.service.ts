@@ -9,6 +9,11 @@ import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionsService } from '../../permissions/permissions.service';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 
+export function assigneePredicate(alias: 'o' | 'service_order', parameter: number): string {
+  const value = '$' + parameter;
+  return `(${value}::text IS NULL OR ${alias}.assignee_id IS NOT DISTINCT FROM NULLIF(${value}, 'unassigned')::uuid)`;
+}
+
 @Injectable()
 export class OrderAssignmentService {
   constructor(
@@ -53,9 +58,14 @@ export class OrderAssignmentService {
     schema: string,
     user: AuthenticatedUser,
     alias: 'o' | 'service_order',
+    assigneeFilter?: string,
   ): Promise<string> {
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
-    if (!settings.enabled) return 'NULL::json AS assignee';
+    if (!settings.enabled) {
+      if (assigneeFilter !== undefined)
+        throw new ForbiddenException('La asignación de órdenes está deshabilitada');
+      return 'NULL::json AS assignee';
+    }
     return `(SELECT json_build_object('id', e.id, 'fullName', e.full_name, 'isActive', e.is_active)
       FROM ${schema}.employees e WHERE e.id = ${alias}.assignee_id) AS assignee`;
   }

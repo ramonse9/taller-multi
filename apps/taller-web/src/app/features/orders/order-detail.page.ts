@@ -1,3 +1,4 @@
+import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { Client } from "../clients/client.models";
@@ -45,7 +46,7 @@ import { OrderRemindersPanelComponent } from './order-reminders-panel.component'
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -58,6 +59,7 @@ export class OrderDetailPage implements OnInit {
   private noticeTimer?: ReturnType<typeof setTimeout>;
   readonly theme = inject(ThemeService);
   readonly auth = inject(AuthService);
+  readonly assignment = workshopAssignment(this.auth);
   readonly formatShortDate = formatShortDate;
   readonly formatCustomerPhone = formatCustomerPhone;
   updateCustomer(client: Client): void {
@@ -155,6 +157,23 @@ export class OrderDetailPage implements OnInit {
         error: (error: unknown) =>
           this.error.set(apiErrorMessage(error, "No pudimos cargar la orden.")),
       });
+  }
+
+  readonly canAssign = computed(() => !!this.assignment() && this.auth.hasPermission("orders.edit") &&
+    this.order()?.status === "in_progress" && !this.order()?.isPaid);
+
+  setAssignee(value: string) {
+    const order = this.order();
+    if (!order || !this.canAssign() || this.saving() || value === (order.assignee?.id ?? "") ||
+        (!value && this.assignment()?.assigneeRequired)) return;
+    this.saving.set(true);
+    this.error.set("");
+    this.orders.update(order.id, { assigneeId: value || null }).pipe(
+      finalize(() => this.saving.set(false)), takeUntil(this.orderChanged), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: updated => { this.order.set(updated); this.showNotice("Responsable actualizado."); },
+      error: err => this.error.set(apiErrorMessage(err, "No pudimos actualizar el responsable.")),
+    });
   }
 
   changeStatus(): void {

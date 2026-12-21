@@ -1,3 +1,4 @@
+import { OrderAssigneeSelectComponent, workshopAssignment } from "../orders/order-assignee-select.component";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
 import { OrderListCustomerComponent } from "../orders/order-list-customer.component";
@@ -24,13 +25,14 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
 
 @Component({
   selector: "app-service-history-list",
-  imports: [VehicleHistoryPrintComponent,OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
+  imports: [OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class HistoryPage implements OnInit {
   readonly searchError = signal("");
   private readonly auth = inject(AuthService);
+  readonly assignment = workshopAssignment(this.auth);
   readonly canViewVehicles = this.auth.hasPermission("vehicles.view");
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
@@ -100,6 +102,7 @@ export class HistoryPage implements OnInit {
     this.activeRequest?.unsubscribe();
     this.visits.error.set(false);
     const removed: Record<string, null> = {};
+    if (!this.assignment() && this.filters().has("assigneeId")) removed["assigneeId"] = null;
     if (!this.showStatus() && this.filters().has("status")) removed["status"] = null;
     if (!this.showPayment() && this.filters().has("paymentStatus")) removed["paymentStatus"] = null;
     if (Object.keys(removed).length) {
@@ -114,19 +117,25 @@ export class HistoryPage implements OnInit {
     const params: Record<string, string> = { search: this.search().trim(), page: String(this.page()) };
     if (this.showStatus() && this.status()) params["status"] = this.status();
     if (this.showPayment() && this.paymentStatus()) params["paymentStatus"] = this.paymentStatus();
-    for (const key of ["customerId", "vehicleId"]) {
+    for (const key of ["customerId", "vehicleId", "assigneeId"]) {
       const value = this.filters().get(key);
       if (value) params[key] = value;
     }
     this.visits.isLoading.set(true);
     const vehicleId = this.filters().get("vehicleId");
     // The vehicle endpoint accepts pagination only; combined filters use the general endpoint with the same exact ID.
-    const vehicleOnly = vehicleId && !params["search"] && !params["customerId"] && !params["status"] && !params["paymentStatus"];
+    const vehicleOnly = vehicleId && !params["assigneeId"] && !params["search"] && !params["customerId"] && !params["status"] && !params["paymentStatus"];
     const endpoint = vehicleOnly ? `/vehicles/${encodeURIComponent(vehicleId)}/service-history` : "/service-history";
     const requestParams = vehicleOnly ? { page: params["page"] } : params;
     this.activeRequest = this.http.get<{ items: ServiceVisit[]; hasNextPage: boolean }>(environment.apiUrl + endpoint, { params: requestParams })
       .pipe(finalize(() => this.visits.isLoading.set(false)), takeUntilDestroyed(this.destroyRef))
       .subscribe({ next: (result) => this.visits.value.set(result), error: () => this.visits.error.set(true) });
+  }
+
+  filterByAssignee(id: string) {
+    void this.router.navigate([], {
+      relativeTo: this.route, queryParamsHandling: "merge", queryParams: { assigneeId: id || null, page: null },
+    });
   }
 
   changePage(page: number) {

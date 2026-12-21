@@ -1,4 +1,4 @@
-import { OrderAssignmentService } from './order-assignment.service';
+import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
   BadRequestException,
@@ -199,7 +199,9 @@ export class OrdersService {
         query.pendingInvoicing ?? null,
         serialSearchPattern(query.search),
         phoneSearchPattern(query.search ?? ''),
+        query.assigneeId ?? null,
       ];
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order', query.assigneeId);
       const where = `($1::text IS NULL OR service_order.status = $1)
         AND ($2::uuid IS NULL OR service_order.customer_id = $2)
         AND ($3::uuid IS NULL OR service_order.vehicle_id = $3)
@@ -222,7 +224,8 @@ export class OrdersService {
             WHERE pending_invoice.order_id = service_order.id
               AND pending_invoice.status IN ('draft', 'issued')
           )
-        ))`;
+        ))
+        AND ${assigneePredicate('service_order', 9)}`;
       const countRows = (await runner.query(
         `SELECT COUNT(*) AS total
          FROM ${schema}.orders service_order
@@ -234,10 +237,9 @@ export class OrdersService {
         parameters,
       )) as Array<{ total: string }>;
       const totalItems = Number(countRows[0]?.total ?? 0);
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order');
       const rows = (await runner.query(
         `${this.orderSelect(schema, assigneeColumn)} WHERE ${where}
-         ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $9 OFFSET $10`,
+         ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $10 OFFSET $11`,
         [...parameters, query.limit, offset],
       )) as OrderRow[];
       return {
