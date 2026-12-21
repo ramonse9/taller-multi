@@ -290,7 +290,7 @@ export function isTenantAccessAllowed(
   rule: TenantAccessRule,
   context: TenantAccessContext,
 ): boolean {
-  if (context.role === "platform_admin") return false;
+  if (context.role === "platform_admin" || context.role === "worker") return false;
   if (rule.roles && !rule.roles.includes(context.role)) return false;
   if (rule.requiresOrderAssignment && !(context.subscriptionUsable && context.orderAssignmentEnabled))
     return false;

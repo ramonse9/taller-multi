@@ -329,6 +329,7 @@ export class PlatformCompanyUsersPage implements OnInit {
   }
 
   openEdit(user: TenantUser): void {
+    if (user.role === "worker") return;
     if (this.saving() || this.editorLoading() || this.permissionsLoading())
       return;
     this.editorOpen.set(true);
@@ -429,6 +430,7 @@ export class PlatformCompanyUsersPage implements OnInit {
   }
 
   requestStatusChange(user = this.editingProfile()?.user): void {
+    if (user?.role === "worker") return;
     if (!user || this.saving() || this.changingStatus()) return;
     this.error.set("");
     this.statusConfirmation.set(user);
@@ -621,6 +623,7 @@ export class PlatformCompanyUsersPage implements OnInit {
   }
 
   roleLabel(role: TenantRole): string {
+    if (role === "worker") return "Trabajador";
     if (role === "company_admin") return "Administrador principal";
     return role === "admin" ? "Administrador" : "Usuario";
   }
@@ -634,6 +637,7 @@ export class PlatformCompanyUsersPage implements OnInit {
   }
 
   managementScope(role: TenantRole): string {
+    if (role === "worker") return "Acceso gestionado desde Colaboradores";
     if (role === "company_admin")
       return "Administra Administradores y Usuarios";
     if (role === "admin") return "Administra únicamente Usuarios";

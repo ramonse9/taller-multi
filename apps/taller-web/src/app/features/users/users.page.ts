@@ -544,6 +544,7 @@ export class UsersPage implements OnInit {
   }
 
   roleLabel(role: TenantRole): string {
+    if (role === "worker") return "Trabajador";
     if (role === "company_admin") return "Administrador principal";
     return role === "admin" ? "Administrador" : "Usuario";
   }
@@ -553,6 +554,7 @@ export class UsersPage implements OnInit {
   }
 
   canManage(user: TenantUser): boolean {
+    if (user.role === "worker") return false;
     const role = this.auth.user()?.role;
     return (
       this.auth.hasPermission("users.manage") &&
@@ -583,6 +585,7 @@ export class UsersPage implements OnInit {
   }
 
   managementScope(user: TenantUser): string {
+    if (user.role === "worker") return "Acceso gestionado desde Colaboradores";
     if (user.role === "company_admin")
       return "Administra Administradores y Usuarios";
     if (user.role === "admin") return "Administra únicamente Usuarios";

@@ -1,14 +1,32 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { JwtAuthGuard } from '../../auth/roles';
-import { PermissionGuard, RequiresAnyPermission } from '../../permissions/permission.guard';
+import {
+  PermissionGuard,
+  RequiresAnyPermission,
+  RequiresPermissions,
+} from '../../permissions/permission.guard';
 import { RequiresAnyFeature, SubscriptionGuard } from '../../subscriptions/subscription.guard';
 import { WorkshopAdministration } from '../workshop-administration.decorator';
 import { CollaboratorsService } from './collaborators.service';
 import {
   CollaboratorResponseDto,
+  CollaboratorDirectoryDto,
+  CreateWorkerAccountDto,
+  WorkerAccountStatusDto,
+  WorkerAccountDto,
   CreateCollaboratorDto,
   UpdateCollaboratorDto,
 } from './dto/collaborator.dto';
@@ -32,9 +50,35 @@ export class CollaboratorsController {
   @Get()
   @WorkshopAdministration()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOkResponse({ type: CollaboratorResponseDto, isArray: true })
+  @ApiOkResponse({ type: CollaboratorDirectoryDto, isArray: true })
   list(@CurrentUser() user: AuthenticatedUser) {
-    return this.collaborators.list(user);
+    return this.collaborators.list(user, true);
+  }
+
+  @Post(':id/account')
+  @UseGuards(PermissionGuard)
+  @WorkshopAdministration()
+  @RequiresPermissions('users.manage')
+  @ApiCreatedResponse({ type: WorkerAccountDto })
+  createAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: CreateWorkerAccountDto,
+  ) {
+    return this.collaborators.account(user, id, input);
+  }
+
+  @Patch(':id/account')
+  @UseGuards(PermissionGuard)
+  @WorkshopAdministration()
+  @RequiresPermissions('users.manage')
+  @ApiOkResponse({ type: WorkerAccountDto })
+  changeAccess(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: WorkerAccountStatusDto,
+  ) {
+    return this.collaborators.account(user, id, input);
   }
 
   @Post()

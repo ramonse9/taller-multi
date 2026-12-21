@@ -16,6 +16,7 @@ import { WorkshopLogoSize1700000058000 } from '../../src/database/migrations/pub
 import { OrderAssignmentSettings1700000059000 } from '../../src/database/migrations/public/1700000059000-order-assignment-settings';
 import { CollaboratorRegistry1700000060000 } from '../../src/database/migrations/public/1700000060000-collaborator-registry';
 import { OrderAssignee1700000061000 } from '../../src/database/migrations/public/1700000061000-order-assignee';
+import { WorkerAccounts1700000062000 } from '../../src/database/migrations/public/1700000062000-worker-accounts';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -906,6 +907,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         OrderAssignmentSettings1700000059000,
         CollaboratorRegistry1700000060000,
         OrderAssignee1700000061000,
+        WorkerAccounts1700000062000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1464,6 +1466,256 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         expect((await list(foreign.id)).body).toMatchObject({ totalItems: 0, items: [] });
         expect((await list('otro')).status).toBe(400);
       }
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
+    'restringe el acceso individual y revoca las sesiones del trabajador en %s',
+    async (planCode) => {
+      const tenant = await provisionAndLogin(
+        'Equipo ' + planCode,
+        planCode + '.worker@test.local',
+        planCode,
+      );
+      const token = tenant.accessToken;
+      const configure = async (enabled: boolean) => {
+        const response = await request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
+          token: platformToken,
+          body: {
+            planCode,
+            status: 'active',
+            orderAssignmentOverrides: { enabled: true, workerAccessEnabled: enabled },
+          },
+        });
+        expect(response.status).toBe(200);
+      };
+      await configure(false);
+      const employee = async (fullName: string) =>
+        (
+          await request<CollaboratorResponseDto>('POST', '/collaborators', {
+            token,
+            body: { fullName },
+          })
+        ).body.id;
+      const first = await employee('Ana');
+      const second = await employee('Eva');
+      const third = await employee('Sara');
+      const account = (id: string) => '/collaborators/' + id + '/account';
+      const create = (id: string, username: string, actor = token) =>
+        request<{ loginName: string }>('POST', account(id), {
+          token: actor,
+          body: { username, password: USER_PASSWORD },
+        });
+      const activate = (id: string, isActive: boolean) =>
+        request('PATCH', account(id), { token, body: { isActive } });
+      expect((await create(first, 'ana')).status).toBe(403);
+      await configure(true);
+      const created = await create(first, 'ana');
+      expect(created.status).toBe(201);
+      expect((await create(first, 'otra')).status).toBe(409);
+      expect((await create(second, 'ana')).status).toBe(409);
+      expect(
+        (
+          await request('POST', account(second), {
+            token,
+            body: { username: 'eva', password: USER_PASSWORD, role: 'company_admin' },
+          })
+        ).status,
+      ).toBe(400);
+      const attempts = await Promise.all([create(second, 'eva'), create(third, 'sara')]);
+      expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
+      const last = attempts[0].status === 201 ? second : third;
+      expect((await activate(last, false)).status).toBe(200);
+      const other = await provisionAndLogin(
+        'Ajenos ' + planCode,
+        planCode + '.otherworker@test.local',
+        planCode,
+      );
+      const otherAdmin = other.accessToken;
+      expect(
+        (
+          await request('PATCH', '/subscriptions/companies/' + other.company.id, {
+            token: platformToken,
+            body: {
+              planCode,
+              status: 'active',
+              orderAssignmentOverrides: { enabled: true, workerAccessEnabled: true },
+            },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await create(first, 'ana', otherAdmin)).status).toBe(404);
+      const loginName = created.body.loginName;
+      const temporary = await login(loginName, USER_PASSWORD);
+      expect(temporary.body.user).toMatchObject({
+        role: 'worker',
+        permissions: [],
+        mustChangePassword: true,
+      });
+      expect(
+        (await request('GET', '/worker-orders', { token: temporary.body.accessToken })).status,
+      ).toBe(403);
+      expect(
+        (
+          await request('PATCH', '/users/me/password', {
+            token: temporary.body.accessToken,
+            body: { currentPassword: USER_PASSWORD, newPassword: PERMANENT_PASSWORD },
+          })
+        ).status,
+      ).toBe(204);
+      const session = await login(loginName, PERMANENT_PASSWORD);
+      const worker = session.body.accessToken;
+      expect((await request('GET', '/auth/me', { token: worker })).status).toBe(200);
+      expect((await request('GET', '/worker-orders', { token })).status).toBe(403);
+      for (const path of [
+        '/users',
+        '/orders',
+        '/service-history',
+        '/history-orders',
+        '/clients',
+        '/collaborators',
+        '/collaborators/order-options',
+        '/order-reminders/notifications',
+      ]) {
+        expect((await request('GET', path, { token: worker })).status).toBe(403);
+      }
+      expect((await create(second, 'otra', worker)).status).toBe(403);
+      const workerId = session.body.user.id;
+      expect(
+        (
+          await request('PUT', '/permissions/users/' + workerId, {
+            token,
+            body: { permissionCodes: ['orders.view'] },
+          })
+        ).status,
+      ).toBe(403);
+      const directory = await request<Array<{ id: string; account?: { loginName: string } }>>(
+        'GET',
+        '/collaborators',
+        { token },
+      );
+      expect(directory.body.find((row) => row.id === first)?.account).toEqual({
+        loginName,
+        isActive: true,
+      });
+      const options = await request<CollaboratorResponseDto[]>(
+        'GET',
+        '/collaborators/order-options',
+        { token },
+      );
+      expect(options.body.find((row) => row.id === first)).not.toHaveProperty('account');
+      expect(
+        (await request('PATCH', '/users/' + workerId, { token, body: { role: 'admin' } })).status,
+      ).toBe(403);
+      expect(
+        (
+          await request('PATCH', '/companies/' + tenant.company.id + '/users/' + workerId, {
+            token: platformToken,
+            body: { permissionCodes: ['orders.view'] },
+          })
+        ).status,
+      ).toBe(403);
+      const brand = (
+        await request<VehicleBrandResponse>('POST', '/catalogs/vehicle-brands', {
+          token: platformToken,
+          body: { name: 'Marca equipo ' + planCode },
+        })
+      ).body;
+      const model = (
+        await request<VehicleModelResponse>('POST', '/catalogs/vehicle-models', {
+          token: platformToken,
+          body: { brandId: brand.id, name: 'Modelo equipo' },
+        })
+      ).body;
+      const client = (
+        await request<ClientResponse>('POST', '/clients', {
+          token,
+          body: { type: 'person', displayName: 'Cliente privado' },
+        })
+      ).body;
+      const vehicle = (
+        await request<VehicleResponse>('POST', '/clients/' + client.id + '/vehicles', {
+          token,
+          body: {
+            brandId: brand.id,
+            modelId: model.id,
+            year: 2024,
+            color: 'Azul',
+            licensePlate: 'XYZ-123',
+          },
+        })
+      ).body;
+      const path = planCode === 'history' ? '/history-orders' : '/orders';
+      const order = async (assigneeId?: string) =>
+        (
+          await request<{ id: string }>('POST', path, {
+            token,
+            body: {
+              customerId: client.id,
+              vehicleId: vehicle.id,
+              assigneeId,
+              ...(planCode === 'history'
+                ? { workPerformed: 'Cambio' }
+                : { items: [{ description: 'Cambio', quantity: 1, unitPrice: 100 }] }),
+            },
+          })
+        ).body;
+      const assigned = await order(first);
+      await order(last);
+      await order();
+      const list = (accessToken: string) =>
+        request<{ items: Array<{ id: string }> }>('GET', '/worker-orders', { token: accessToken });
+      const result = await list(worker);
+      expect(result.body.items).toEqual([
+        {
+          id: assigned.id,
+          folio: '1',
+          vehicle: brand.name + ' ' + model.name + ' 2024',
+          licensePlate: 'XYZ-123',
+        },
+      ]);
+      expect((await request('GET', path + '/' + assigned.id, { token: worker })).status).toBe(403);
+      expect(
+        (await request('GET', '/worker-orders?assigneeId=' + last, { token: worker })).status,
+      ).toBe(400);
+      expect(
+        (await request('PATCH', path + '/' + assigned.id, { token, body: { assigneeId: last } }))
+          .status,
+      ).toBe(200);
+      expect((await list(worker)).body.items).toEqual([]);
+      const revoked = async (current: HttpResult<LoginResponse>) => {
+        expect((await list(current.body.accessToken)).status).toBe(401);
+        expect(
+          (await request('POST', '/auth/refresh', { cookie: cookiePair(current.setCookie!) }))
+            .status,
+        ).toBe(401);
+        expect((await login(loginName, PERMANENT_PASSWORD)).status).toBe(401);
+      };
+      expect(
+        (await request('PATCH', '/collaborators/' + first, { token, body: { isActive: false } }))
+          .status,
+      ).toBe(200);
+      await revoked(session);
+      expect((await activate(first, true)).status).toBe(409);
+      await request('PATCH', '/collaborators/' + first, { token, body: { isActive: true } });
+      expect((await activate(first, true)).status).toBe(200);
+      expect((await list(worker)).status).toBe(401);
+      const enabledSession = await login(loginName, PERMANENT_PASSWORD);
+      const rotated = await request<{ accessToken: string }>('POST', '/auth/refresh', {
+        cookie: cookiePair(enabledSession.setCookie!),
+      });
+      expect(rotated.status).toBe(200);
+      expect((await list(rotated.body.accessToken)).status).toBe(200);
+      expect((await activate(first, false)).status).toBe(200);
+      expect((await list(rotated.body.accessToken)).status).toBe(401);
+      expect((await activate(first, true)).status).toBe(200);
+      const next = await login(loginName, PERMANENT_PASSWORD);
+      expect(next.status).toBe(200);
+      await configure(false);
+      await revoked(next);
+      await configure(true);
+      expect((await activate(first, true)).status).toBe(200);
+      expect((await list(next.body.accessToken)).status).toBe(401);
     },
   );
 

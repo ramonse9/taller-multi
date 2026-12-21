@@ -1,3 +1,4 @@
+import { activeWorkerEmployee } from './worker-access';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
@@ -87,6 +88,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!company?.isActive) throw new UnauthorizedException('Compañía inactiva');
     const subscription = await this.subscriptions.getByCompanyId(company.id);
     if (!subscription.usable) throw new UnauthorizedException('Compañía inactiva');
+    if (
+      user.role === PlatformRole.Worker &&
+      (!subscription.orderAssignment.workerAccessEnabled ||
+        !(await activeWorkerEmployee(
+          this.dataSource.manager,
+          user.id,
+          company.id,
+          company.schemaName,
+        )))
+    )
+      throw new UnauthorizedException('Acceso de trabajador inactivo');
     return {
       id: user.id,
       email: user.email,

@@ -11,6 +11,9 @@ import { isObservable, lastValueFrom } from 'rxjs';
 import { PlatformRole } from '../platform-users/entities/platform-user.entity';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 
+const WORKER_ACCESS = 'workerAccess';
+export const AllowWorker = () => SetMetadata(WORKER_ACCESS, true);
+
 export const ROLES_KEY = 'roles';
 export const ALLOW_PENDING_PASSWORD_CHANGE_KEY = 'allowPendingPasswordChange';
 export const Roles = (...roles: PlatformRole[]) => SetMetadata(ROLES_KEY, roles);
@@ -32,6 +35,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       [context.getHandler(), context.getClass()],
     );
     const request = context.switchToHttp().getRequest<{ user: AuthenticatedUser }>();
+    if (
+      request.user.role === PlatformRole.Worker &&
+      !this.reflector.get<boolean>(WORKER_ACCESS, context.getHandler())
+    ) {
+      throw new ForbiddenException('Acceso restringido a trabajadores');
+    }
     if (request.user.mustChangePassword && !allowPending) {
       throw new ForbiddenException('Debes cambiar tu contraseña temporal antes de continuar');
     }

@@ -72,6 +72,7 @@ export class AuthService {
       return "/subscription-required";
     }
     if (user?.role === "platform_admin") return "/companies";
+    if (user?.role === "worker") return "/worker-orders";
     return user ? "/home" : "/login";
   }
 

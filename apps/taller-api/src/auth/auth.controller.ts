@@ -39,7 +39,7 @@ import {
   RefreshCookieConfiguration,
 } from './refresh-cookie.config';
 import { readCookie } from './refresh-cookie';
-import { AllowPendingPasswordChange, JwtAuthGuard } from './roles';
+import { AllowWorker, AllowPendingPasswordChange, JwtAuthGuard } from './roles';
 import { tokenDurationMilliseconds } from './token-duration';
 
 @ApiTags('auth')
@@ -131,6 +131,7 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
+  @AllowWorker()
   @AllowPendingPasswordChange()
   @ApiBearerAuth()
   @ApiOkResponse({ type: LoginUserResponseDto })

@@ -1,4 +1,4 @@
-export type TenantRole = "company_admin" | "admin" | "user";
+export type TenantRole = "company_admin" | "admin" | "user" | "worker";
 
 export type PermissionTemplateCode =
   | "reception"

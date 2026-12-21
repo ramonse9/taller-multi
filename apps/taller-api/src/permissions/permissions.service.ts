@@ -123,6 +123,7 @@ export class PermissionsService {
   }
 
   async forUser(userId: string, role: PlatformRole): Promise<PermissionCode[]> {
+    if (role === PlatformRole.Worker) return [];
     if (role === PlatformRole.CompanyAdmin) {
       const rows = await this.dataSource.query<Array<{ code: PermissionCode }>>(
         'SELECT code FROM public.permissions ORDER BY sort_order',
@@ -556,6 +557,7 @@ export class PermissionsService {
   }
 
   private assertCanManageTarget(actor: AuthenticatedUser, target: TargetRow): void {
+    if (target.role === PlatformRole.Worker) throw new ForbiddenException('Perfil de trabajador restringido');
     if (actor.role === PlatformRole.CompanyAdmin) return;
     if (actor.role !== PlatformRole.Admin || target.role !== PlatformRole.User) {
       throw new ForbiddenException('No puedes administrar los permisos de este usuario');

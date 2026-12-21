@@ -25,7 +25,7 @@
           @if (editing()) {
             <div>
               <label class="flex items-center gap-2 font-semibold"><input type="checkbox" [formControl]="isActive" /> Colaborador activo</label>
-              <p class="mt-1 text-sm text-[#63717d] dark:text-[#afbed0]">Al desactivarlo, se conserva su historial.</p>
+              <p class="mt-1 text-sm text-[#63717d] dark:text-[#afbed0]">Al desactivarlo, se conserva su historial. @if (workerAccess() && editing()?.account?.isActive) { Se cerrarán sus sesiones y tendrás que habilitar su acceso de nuevo. }</p>
             </div>
           }
           <div class="flex flex-wrap gap-2">
@@ -46,8 +46,44 @@
                 <strong class="block break-words">{{ row.fullName }}</strong>
                 <span class="text-sm text-[#63717d] dark:text-[#afbed0]">{{ row.isActive ? 'Activo' : 'Inactivo' }}</span>
               </div>
-              <button type="button" class="small-action-tw" [disabled]="saving()" [attr.aria-label]="'Editar a ' + row.fullName"
+              <div class="flex flex-wrap items-center gap-2">
+                @if (workerAccess()) {
+                  @if (row.account; as account) {
+                    <span class="break-all text-sm">{{ account.loginName }} · {{ account.isActive ? 'Acceso activo' : 'Acceso inactivo' }}</span>
+                  }
+                  @if (row.isActive && accountTarget() !== row.id) {
+                    <button class="secondary-tw" type="button" [disabled]="saving()" (click)="row.account ? saveAccess(row) : openAccount(row)">
+                      {{ row.account?.isActive ? 'Desactivar acceso' : 'Habilitar acceso' }}
+                    </button>
+                  }
+                }
+                <button type="button" class="small-action-tw" [disabled]="saving()" [attr.aria-label]="'Editar a ' + row.fullName"
                 (click)="edit(row); nameInput.focus()">Editar</button>
+              </div>
+              @if (workerAccess() && row.isActive && !row.account && accountTarget() === row.id) {
+                <form class="w-full border-t border-[#d5dce3] pt-4 dark:border-[#38516d]" [formGroup]="credentials" (ngSubmit)="saveAccess(row)">
+                  <fieldset class="grid min-w-0 gap-3 sm:grid-cols-2" [disabled]="saving()">
+                    <legend class="section-title mb-2">Cuenta de {{ row.fullName }}</legend>
+                    <label class="field-label">Usuario
+                      <input class="field-control" formControlName="username" autocomplete="off" maxlength="30" />
+                      @if (credentials.controls.username.touched && credentials.controls.username.invalid) {
+                        <span role="alert" class="field-error">Usa de 2 a 30 caracteres. Empieza con una letra y usa letras sin acentos, números, punto, guion o guion bajo.</span>
+                      }
+                    </label>
+                    <label class="field-label">Contraseña temporal
+                      <input class="field-control" formControlName="password" type="password" autocomplete="new-password" />
+                      <span class="block text-sm font-normal normal-case tracking-normal" [class.field-error]="credentials.controls.password.touched && credentials.controls.password.invalid">
+                        De 7 a 14 caracteres, con una mayúscula y un número.
+                      </span>
+                    </label>
+                    <p class="text-sm sm:col-span-2">La cuenta ocupa un lugar del paquete. Al entrar deberá cambiar su contraseña y solo verá sus órdenes asignadas.</p>
+                    <div class="flex flex-wrap gap-2 sm:col-span-2">
+                      <button class="primary" type="submit">Crear cuenta</button>
+                      <button class="secondary-tw" type="button" (click)="openAccount(null)">Cancelar</button>
+                    </div>
+                  </fieldset>
+                </form>
+              }
             </li>
           } @empty {
             <li class="p-6 text-sm text-[#63717d] dark:text-[#afbed0]">Todavía no hay colaboradores registrados.</li>

@@ -20,7 +20,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { AllowPendingPasswordChange, JwtAuthGuard, Roles, RolesGuard } from '../auth/roles';
+import { AllowWorker, AllowPendingPasswordChange, JwtAuthGuard, Roles, RolesGuard } from '../auth/roles';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import {
@@ -86,6 +86,7 @@ export class UsersController {
   }
 
   @Patch('me/password')
+  @AllowWorker()
   @AllowPendingPasswordChange()
   @AllowInactiveSubscription()
   @HttpCode(HttpStatus.NO_CONTENT)

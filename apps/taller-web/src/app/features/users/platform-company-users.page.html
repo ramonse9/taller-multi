@@ -104,7 +104,8 @@
             <dd>{{ managementScope(user.role) }}</dd>
           </div>
         </dl>
-        <div class="user-card-actions platform-card-actions">
+        @if (user.role !== 'worker') {
+          <div class="user-card-actions platform-card-actions">
           <button type="button" [disabled]="permissionsLoading()" (click)="openEdit(user)">Editar</button>
           <button
             type="button"
@@ -116,6 +117,7 @@
             {{ user.isActive ? 'Desactivar' : 'Reactivar' }}
           </button>
         </div>
+          }
       </article>
       } @empty { @if (!loading()) {
       <div class="empty users-card-empty">
@@ -142,8 +144,8 @@
         <tbody>
           @for (user of data().items; track user.id) {
           <tr
-            class="interactive-row"
-            tabindex="0"
+            [class.interactive-row]="user.role !== 'worker'"
+            [attr.tabindex]="user.role === 'worker' ? null : 0"
             (click)="openEdit(user)"
             (keydown.enter)="openEdit(user)"
             (keydown.space)="$event.preventDefault(); openEdit(user)"
@@ -172,7 +174,8 @@
             <td><span class="timezone">{{ user.timezoneCode }}</span></td>
             <td>{{ formatShortDate(user.createdAt) }}</td>
             <td>
-              <div class="actions platform-actions">
+              @if (user.role !== 'worker') {
+          <div class="actions platform-actions">
                 <button
                   type="button"
                   [disabled]="permissionsLoading()"
@@ -190,6 +193,7 @@
                   {{ user.isActive ? 'Desactivar' : 'Reactivar' }}
                 </button>
               </div>
+          }
             </td>
           </tr>
           } @empty { @if (!loading()) {

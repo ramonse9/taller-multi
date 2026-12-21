@@ -1,14 +1,22 @@
+import { AuthService } from "../../core/auth/auth.service";
+import { newPasswordValidators } from "../../core/auth/new-password.validators";
 import { HttpErrorResponse } from "@angular/common/http";
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   OnInit,
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { FormControl, ReactiveFormsModule } from "@angular/forms";
+import {
+  FormControl,
+  FormGroup,
+  ReactiveFormsModule,
+  Validators,
+} from "@angular/forms";
 import { finalize } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
@@ -26,6 +34,29 @@ import {
 export class CollaboratorsPage implements OnInit {
   private readonly service = inject(CollaboratorsService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  readonly workerAccess = computed(() => {
+    const subscription = this.auth.user()?.subscription;
+    return (
+      subscription?.usable &&
+      subscription.orderAssignment?.workerAccessEnabled &&
+      this.auth.hasPermission("users.manage")
+    );
+  });
+  readonly accountTarget = signal<string | null>(null);
+  readonly credentials = new FormGroup({
+    username: new FormControl("", {
+      nonNullable: true,
+      validators: [
+        Validators.required,
+        Validators.pattern(/^[a-zA-Z][a-zA-Z0-9._-]{1,29}$/),
+      ],
+    }),
+    password: new FormControl("", {
+      nonNullable: true,
+      validators: newPasswordValidators,
+    }),
+  });
   readonly rows = signal<Collaborator[] | null>(null);
   readonly editing = signal<Collaborator | null>(null);
   readonly saving = signal(false);
@@ -53,7 +84,60 @@ export class CollaboratorsPage implements OnInit {
       });
   }
 
+  openAccount(row: Collaborator | null) {
+    this.accountTarget.set(row?.id ?? null);
+    this.credentials.reset();
+    this.error.set("");
+    this.notice.set("");
+  }
+
+  saveAccess(row: Collaborator) {
+    if (!this.workerAccess() || !row.isActive || this.saving()) return;
+    if (
+      !row.account &&
+      (this.accountTarget() !== row.id || this.credentials.invalid)
+    ) {
+      this.credentials.markAllAsTouched();
+      return;
+    }
+    const request = row.account
+      ? this.service.changeAccess(row.id, !row.account.isActive)
+      : this.service.createAccount(row.id, this.credentials.getRawValue());
+    this.saving.set(true);
+    this.error.set("");
+    this.notice.set("");
+    request
+      .pipe(
+        finalize(() => this.saving.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (account) => {
+          this.rows.update(
+            (rows) =>
+              rows?.map((item) =>
+                item.id === row.id ? { ...item, account } : item,
+              ) ?? null,
+          );
+          this.editing.update((item) =>
+            item?.id === row.id ? { ...item, account } : item,
+          );
+          this.openAccount(null);
+          this.notice.set(
+            account.isActive
+              ? "Acceso habilitado para " + account.loginName + "."
+              : "Acceso desactivado y sesiones cerradas.",
+          );
+        },
+        error: (err) =>
+          this.error.set(
+            apiErrorMessage(err, "No pudimos actualizar el acceso."),
+          ),
+      });
+  }
+
   edit(row: Collaborator | null): void {
+    this.openAccount(null);
     this.editing.set(row);
     this.fullName.setValue(row?.fullName ?? "");
     this.isActive.setValue(row?.isActive ?? true);
@@ -93,6 +177,12 @@ export class CollaboratorsPage implements OnInit {
       )
       .subscribe({
         next: (saved) => {
+          if (row?.account) {
+            saved.account = {
+              ...row.account,
+              isActive: saved.isActive && row.account.isActive,
+            };
+          }
           this.rows.update((rows) =>
             [
               ...(rows ?? []).filter((item) => item.id !== saved.id),

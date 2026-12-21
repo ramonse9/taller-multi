@@ -100,10 +100,10 @@ export class UsersService {
     if (!this.subscriptions) throw new Error('SubscriptionsService no disponible');
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
-    await runner.startTransaction('SERIALIZABLE');
+    await runner.startTransaction(input.isActive ? 'READ COMMITTED' : 'SERIALIZABLE');
     try {
       const companies = (await runner.query(
-        'SELECT id FROM public.companies WHERE id = $1 FOR SHARE',
+        'SELECT id FROM public.companies WHERE id = $1 FOR UPDATE',
         [companyId],
       )) as Array<{ id: string }>;
       if (!companies[0]) throw new NotFoundException('Compañía no encontrada');
@@ -133,7 +133,7 @@ export class UsersService {
         await this.validateTimezone(runner, input.timezoneCode);
       }
       if (!target.is_active && nextActive) {
-        await this.subscriptions.assertCanCreateUser(companyId);
+        await this.subscriptions.assertCanCreateUser(companyId, runner);
       }
       await this.ensureAdminRemains(runner, companyId, target, input.role, input.isActive);
 
@@ -261,21 +261,21 @@ export class UsersService {
     if (!this.subscriptions) throw new Error('SubscriptionsService no disponible');
     if (!this.permissions) throw new Error('PermissionsService no disponible');
     await this.assertCompanyExists(companyId);
-    await this.subscriptions.assertCanCreateUser(companyId);
 
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
-    await runner.startTransaction('SERIALIZABLE');
+    await runner.startTransaction();
     try {
       const companies = (await runner.query(
-        'SELECT id, is_active FROM public.companies WHERE id = $1 FOR SHARE',
+        'SELECT id, is_active FROM public.companies WHERE id = $1 FOR UPDATE',
         [companyId],
       )) as Array<{ id: string; is_active: boolean }>;
       if (!companies[0]) throw new NotFoundException('Compañía no encontrada');
       if (!companies[0].is_active) {
         throw new ForbiddenException('La compañía está desactivada');
       }
+      await this.subscriptions?.assertCanCreateUser(companyId, runner);
       await this.validateTimezone(runner, input.timezoneCode);
       const rows = (await runner.query(
         `INSERT INTO public.users(
@@ -405,12 +405,12 @@ export class UsersService {
   async create(user: AuthenticatedUser, input: CreateUserDto): Promise<UserResponseDto> {
     const companyId = this.companyIdForManager(user);
     this.assertCanAssignRole(user, input.role);
-    await this.subscriptions?.assertCanCreateUser(companyId);
     const passwordHash = await argon2.hash(input.password, { type: argon2.argon2id });
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     await runner.startTransaction();
     try {
+      await this.subscriptions?.assertCanCreateUser(companyId, runner);
       await this.validateTimezone(runner, input.timezoneCode);
       const rows = (await runner.query(
         `INSERT INTO public.users(
@@ -454,8 +454,9 @@ export class UsersService {
     const companyId = this.companyIdForManager(user);
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
-    await runner.startTransaction('SERIALIZABLE');
+    await runner.startTransaction(input.isActive ? 'READ COMMITTED' : 'SERIALIZABLE');
     try {
+      if (input.isActive) await runner.query('SELECT id FROM public.companies WHERE id = $1 FOR UPDATE', [companyId]);
       const target = await this.lockUser(runner, companyId, id);
       this.assertCanManageTarget(user, target);
       if (
@@ -472,7 +473,7 @@ export class UsersService {
         await this.validateTimezone(runner, input.timezoneCode);
       }
       if (!target.is_active && input.isActive === true) {
-        await this.subscriptions?.assertCanCreateUser(companyId);
+        await this.subscriptions?.assertCanCreateUser(companyId, runner);
       }
       await this.ensureAdminRemains(runner, companyId, target, input.role, input.isActive);
 
@@ -720,6 +721,9 @@ export class UsersService {
       [id, companyId],
     )) as UserRow[];
     if (!rows[0]) throw new NotFoundException('Usuario no encontrado');
+    if (rows[0].role === PlatformRole.Worker) {
+      throw new ForbiddenException('Gestiona el acceso del trabajador desde Colaboradores');
+    }
     return rows[0];
   }
 

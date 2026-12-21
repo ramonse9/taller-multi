@@ -2,7 +2,13 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import { environment } from "../../../environments/environment";
 
+export interface WorkerAccount {
+  loginName: string;
+  isActive: boolean;
+}
+
 export interface Collaborator {
+  account?: WorkerAccount;
   id: string;
   fullName: string;
   isActive: boolean;
@@ -19,6 +25,22 @@ export class CollaboratorsService {
 
   list() {
     return this.http.get<Collaborator[]>(this.url);
+  }
+
+  createAccount(
+    id: string,
+    credentials: { username: string; password: string },
+  ) {
+    return this.http.post<WorkerAccount>(
+      `${this.url}/${id}/account`,
+      credentials,
+    );
+  }
+
+  changeAccess(id: string, isActive: boolean) {
+    return this.http.patch<WorkerAccount>(`${this.url}/${id}/account`, {
+      isActive,
+    });
   }
 
   orderOptions() {

@@ -55,6 +55,8 @@ export class AppShellComponent {
         return "Plataforma";
       case "company_admin":
         return "Administrador principal";
+      case "worker":
+        return "Trabajador";
       case "admin":
         return "Administrador";
       default:

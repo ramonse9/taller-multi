@@ -238,7 +238,7 @@ export class UserResponseDto {
   @ApiProperty({ nullable: true, type: String }) phone!: string | null;
   @ApiProperty({ nullable: true, type: Date }) phoneVerifiedAt!: Date | null;
   @ApiProperty() fullName!: string;
-  @ApiProperty({ enum: TENANT_ROLES }) role!: PlatformRole;
+  @ApiProperty({ enum: [...TENANT_ROLES, PlatformRole.Worker] }) role!: PlatformRole;
   @ApiProperty({ format: 'uuid' }) companyId!: string;
   @ApiProperty() timezoneCode!: string;
   @ApiProperty() isActive!: boolean;

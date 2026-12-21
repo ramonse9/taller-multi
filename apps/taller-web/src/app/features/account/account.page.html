@@ -93,7 +93,7 @@
               [class.admin]="auth.user()?.role === 'admin'"
               [class.company-admin]="auth.user()?.role === 'company_admin'"
             >
-              {{ auth.user()?.role === 'company_admin' ? 'Administrador
+              {{ auth.user()?.role === 'worker' ? 'Trabajador' : auth.user()?.role === 'company_admin' ? 'Administrador
               principal' : auth.user()?.role === 'admin' ? 'Administrador' :
               'Usuario' }}
             </dd>

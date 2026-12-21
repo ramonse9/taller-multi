@@ -652,3 +652,13 @@ test("Inicio y sus servicios de navegación no dependen de módulos financieros"
     );
   }
 });
+
+test("el perfil de trabajador queda fuera de los módulos generales incluso con permisos heredados", () => {
+  const worker = {
+    ...context("control", controlFeatures),
+    role: "worker",
+    orderAssignmentEnabled: true,
+  };
+  assert.deepEqual(TENANT_NAVIGATION.filter(rule => isTenantAccessAllowed(rule, worker)), []);
+  assert.deepEqual(visibleActions(worker), []);
+});

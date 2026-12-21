@@ -2219,3 +2219,21 @@ test("filtrar por responsable reinicia la página y conserva la búsqueda en amb
     }
   }
 });
+
+test("Mis órdenes limpia los datos al volver a consultar y descarta respuestas anteriores", async t => {
+  const { WorkerOrdersPage } = await import("../src/app/features/orders/worker-orders.page.ts");
+  const f = fixture(t, []);
+  const page = f.component(WorkerOrdersPage);
+  const initial = f.request("GET", "worker-orders");
+  assert.deepEqual(initial.request.params.keys(), ["page"]);
+  initial.flush({ items: [{ id: "propia" }], hasNextPage: true });
+  assert.equal(page.result().items[0].id, "propia");
+  page.load(2);
+  const late = f.request("GET", "worker-orders");
+  assert.equal(page.result(), null);
+  page.load(1);
+  assert.equal(late.cancelled, true);
+  f.request("GET", "worker-orders").flush(null, { status: 401, statusText: "Unauthorized" });
+  assert.equal(page.result(), null);
+  assert.equal(page.loading(), false);
+});

@@ -427,9 +427,16 @@ export const routes: Routes = [
           ),
       },
       {
+        path: "worker-orders",
+        canActivate: [roleGuard],
+        data: { roles: ["worker"] },
+        loadComponent: () =>
+          import("./features/orders/worker-orders.page").then((m) => m.WorkerOrdersPage),
+      },
+      {
         path: "account",
         canActivate: [roleGuard],
-        data: { roles: ["company_admin", "admin", "user"] },
+        data: { roles: ["company_admin", "admin", "user", "worker"] },
         loadComponent: () =>
           import("./features/account/account.page").then((m) => m.AccountPage),
       },

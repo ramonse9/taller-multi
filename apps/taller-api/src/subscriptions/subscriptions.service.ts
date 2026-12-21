@@ -1,3 +1,4 @@
+import { disableWorkerAccounts } from '../auth/worker-access';
 import {
   BadRequestException,
   ConflictException,
@@ -206,6 +207,10 @@ export class SubscriptionsService {
           actor.id,
         ],
       );
+      const effective = effectiveOrderAssignment(plan.orderAssignment, {
+        enabled, assigneeRequired, workerAccessEnabled,
+      });
+      if (!effective.workerAccessEnabled) await disableWorkerAccounts(runner, companyId);
       if (input.status !== 'active') {
         await runner.query(
           `UPDATE public.auth_refresh_tokens refresh
@@ -251,34 +256,44 @@ export class SubscriptionsService {
   async orderAssignmentSettings(
     runner: QueryRunner,
     companyId: string | null,
+    lock = true,
   ): Promise<OrderAssignmentSettings> {
     const [row] = await runner.manager.query<SubscriptionRow[]>(
       `${this.subscriptionSelect()} WHERE subscription.company_id = $1 AND subscription.status = 'active'
-       FOR SHARE OF subscription, plan`,
+       ${lock ? 'FOR SHARE OF subscription, plan' : ''}`,
       [companyId],
     );
     if (!row) throw new ForbiddenException('Se requiere una suscripción activa');
     return effectiveOrderAssignment(row.orderAssignment, row.orderAssignmentOverrides);
   }
 
-  async assertOrderAssignmentEnabled(runner: QueryRunner, companyId: string | null): Promise<void> {
-    if (!(await this.orderAssignmentSettings(runner, companyId)).enabled) {
+  async assertOrderAssignmentEnabled(runner: QueryRunner, companyId: string | null): Promise<OrderAssignmentSettings> {
+    const settings = await this.orderAssignmentSettings(runner, companyId);
+    if (!settings.enabled) {
       throw new ForbiddenException('La asignación de órdenes está deshabilitada para este taller');
     }
+    return settings;
   }
 
-  async assertCanCreateUser(companyId: string): Promise<void> {
-    const subscription = await this.getByCompanyId(companyId);
-    this.assertUsable(subscription);
-    const limit = subscription.limits.max_users;
-    if (limit === null) return;
-    const rows = await this.dataSource.query<Array<{ total: string }>>(
+  async assertCanCreateUser(companyId: string, runner: QueryRunner): Promise<void> {
+    // Serialize all account creations and reactivations before counting active seats.
+    await runner.query('SELECT id FROM public.companies WHERE id = $1 FOR UPDATE', [companyId]);
+    const [plan] = await runner.manager.query<Array<{ name: string; limit_value: number | null }>>(
+      `SELECT p.name, l.limit_value FROM public.company_subscriptions s
+       JOIN public.subscription_plans p ON p.code = s.plan_code
+       LEFT JOIN public.subscription_plan_limits l ON l.plan_code = p.code AND l.limit_code = 'max_users'
+       WHERE s.company_id = $1 AND s.status = 'active'`,
+      [companyId],
+    );
+    if (!plan) throw new ForbiddenException('La suscripción de la compañía no está disponible');
+    if (plan.limit_value === null) return;
+    const [count] = await runner.manager.query<Array<{ total: string }>>(
       'SELECT COUNT(*) AS total FROM public.users WHERE company_id = $1 AND is_active = TRUE',
       [companyId],
     );
-    if (Number(rows[0]?.total ?? 0) >= limit) {
+    if (Number(count!.total) >= plan.limit_value) {
       throw new ConflictException(
-        `El plan ${subscription.planName} permite hasta ${limit} usuarios activos`,
+        `El plan ${plan.name} permite hasta ${plan.limit_value} usuarios activos`,
       );
     }
   }

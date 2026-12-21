@@ -1,3 +1,5 @@
+import { WorkerOrdersService } from './orders/worker-orders.service';
+import { WorkerOrdersController } from './orders/worker-orders.controller';
 import { Global, Module } from '@nestjs/common';
 import { TenantSessionService } from './tenant-session.service';
 import { AuthModule } from '../auth/auth.module';
@@ -57,6 +59,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
     ClientsController,
     VehiclesController,
     VehicleHistoryController,
+    WorkerOrdersController,
     OrdersController,
     HistoryOrdersController,
     OrderRemindersController,
@@ -81,6 +84,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
     TenantSessionService,
     ClientsService,
     VehiclesService,
+    WorkerOrdersService,
     OrdersService,
     OrderAssignmentService,
     HistoryOrdersService,

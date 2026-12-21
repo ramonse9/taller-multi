@@ -12,6 +12,7 @@ export enum PlatformRole {
   CompanyAdmin = 'company_admin',
   Admin = 'admin',
   User = 'user',
+  Worker = 'worker',
 }
 
 @Entity({ schema: 'public', name: 'users' })

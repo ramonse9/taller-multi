@@ -1,3 +1,4 @@
+import { activeWorkerEmployee } from './worker-access';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -41,6 +42,7 @@ interface RefreshTokenRow {
   user_role: PlatformRole;
   company_id: string | null;
   company_is_active: boolean | null;
+  schema_name: string | null;
   subscription_status: string | null;
 }
 
@@ -96,7 +98,7 @@ export class AuthService {
 
     await this.users.update(user.id, { failedLoginAttempts: 0, lockedUntil: null });
     const permissions = await this.permissions.forUser(user.id, user.role);
-    const tokens = await this.createSession(user.id, metadata);
+    const tokens = await this.createSession(user, company, metadata);
     return {
       refreshToken: tokens.refreshToken,
       response: {
@@ -144,7 +146,7 @@ export class AuthService {
                 user_account.is_active AS user_is_active,
                 user_account.role AS user_role,
                 user_account.company_id,
-                company.is_active AS company_is_active,
+                company.is_active AS company_is_active, company.schema_name,
                 subscription.status AS subscription_status
          FROM public.auth_refresh_tokens refresh
          JOIN public.auth_sessions session ON session.id = refresh.session_id
@@ -178,7 +180,26 @@ export class AuthService {
         stored.last_used_at >= idleCutoff &&
         stored.user_is_active &&
         membershipIsValid;
-      if (!sessionIsValid) {
+      let workerValid = true;
+      if (sessionIsValid && stored.user_role === PlatformRole.Worker) {
+        // Refresh already locks the session. Avoid taking subscription locks in reverse order.
+        const settings = await this.subscriptions.orderAssignmentSettings(
+          runner,
+          stored.company_id,
+          false,
+        );
+        workerValid =
+          settings.workerAccessEnabled &&
+          !!stored.schema_name &&
+          !!stored.company_id &&
+          !!(await activeWorkerEmployee(
+            runner.manager,
+            stored.user_id,
+            stored.company_id,
+            stored.schema_name,
+          ));
+      }
+      if (!sessionIsValid || !workerValid) {
         await this.revokeSession(runner, stored.session_id);
         await runner.commitTransaction();
         throw new UnauthorizedException('Sesión expirada');
@@ -239,7 +260,8 @@ export class AuthService {
   }
 
   private async createSession(
-    userId: string,
+    user: PlatformUser,
+    company: Company | null,
     metadata: AuthRequestMetadata,
   ): Promise<RefreshResult> {
     const refreshToken = this.generateRefreshToken();
@@ -248,6 +270,18 @@ export class AuthService {
     await runner.connect();
     await runner.startTransaction();
     try {
+      const userId = user.id;
+      if (user.role === PlatformRole.Worker) {
+        if (!company) throw new UnauthorizedException('Credenciales inválidas');
+        await runner.query('SELECT id FROM public.companies WHERE id = $1 FOR SHARE', [company.id]);
+        const settings = await this.subscriptions.orderAssignmentSettings(runner, company.id);
+        if (
+          !settings.workerAccessEnabled ||
+          !(await activeWorkerEmployee(runner.manager, userId, company.id, company.schemaName))
+        ) {
+          throw new UnauthorizedException('Credenciales inválidas');
+        }
+      }
       const sessions = (await runner.query(
         `INSERT INTO public.auth_sessions(user_id, user_agent, ip_address)
          VALUES ($1, $2, $3)

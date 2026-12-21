@@ -9,11 +9,17 @@
         <span>{{ companyInitials() }}</span
         ><strong>{{ companyName() }}</strong>
       </a>
-      <app-order-reminder-notifications />
+      @if (auth.user()?.role !== "worker") { <app-order-reminder-notifications /> }
     </div>
 
     <nav aria-label="Navegación principal">
       @switch (auth.user()?.role) {
+        @case ("worker") {
+          @if (!auth.user()?.mustChangePassword) {
+            <a class="nav-item" routerLink="/worker-orders" routerLinkActive="active">Mis órdenes</a>
+          }
+          <a class="nav-item" routerLink="/account" routerLinkActive="active">Seguridad</a>
+        }
         @case ("platform_admin") {
           <a class="nav-item" routerLink="/companies" routerLinkActive="active">
             <span>01</span> Compañías
