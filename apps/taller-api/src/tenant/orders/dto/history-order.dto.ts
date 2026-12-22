@@ -133,6 +133,8 @@ export class HistoryOrderEventDto {
   @ApiProperty() changedAt!: Date;
 }
 export class HistoryOrderDetailDto extends HistoryOrderSummaryDto {
+  @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
+  workshopTime?: string;
   @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
   requestedSupplies?: AdminRequestedSupplyDto[];
   @ApiProperty({ type: [HistoryOrderEventDto] }) events!: HistoryOrderEventDto[];
@@ -155,6 +157,8 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'vehicle',
   'workPerformed',
 ] as const) {
+  @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
+  workshopTime?: string;
   @ApiPropertyOptional({ type: HistoryTrackingDto, description: 'Solo órdenes simples.' })
   tracking?: HistoryTrackingDto;
   @ApiPropertyOptional({

@@ -1,3 +1,4 @@
+import { workshopClock } from '../workshop-clock';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
@@ -126,6 +127,7 @@ export class ServiceHistoryService {
         [id],
       );
       if (!visit) throw new NotFoundException('Orden no encontrada');
+      visit.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
       return visit.mode === 'simple'
         ? { ...visit, tracking: settings, actions: historyActions(user, settings, visit.status) }
         : visit;

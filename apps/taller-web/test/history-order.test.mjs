@@ -537,10 +537,31 @@ for (const [Page, path, mode] of [
     f.auth.user = user;
     const page = f.component(Page);
     page.ngOnInit?.();
-    const initial = { ...order, mode };
+    const initial = { ...order, mode, workshopTime: "10:35" };
     f.request("GET", path).flush(initial);
     return { ...f, page, initial, user };
   }
+
+  test(path + " cambia la hora local solo tras consultar con éxito y la borra al cambiar de taller", t => {
+    const { page, request, initial, user, auth } = detail(t);
+    assert.equal(page.updatedAt(), "10:35 a. m.");
+    page.refresh();
+    assert.equal(page.refreshing(), true);
+    request("GET", path).flush(null, { status: 503, statusText: "Unavailable" });
+    assert.equal(page.updatedAt(), "10:35 a. m.");
+    assert.equal(page.refreshing(), false);
+    for (const [workshopTime, label] of [["12:01", "12:01 p. m."], ["22:35", "10:35 p. m."], ["00:09", "12:09 a. m."]]) {
+      page.refresh();
+      request("GET", path).flush({ ...initial, workshopTime });
+      assert.equal(page.updatedAt(), label);
+      assert.equal(page.error(), "");
+    }
+    user.set({ ...user(), companyId: "otro" });
+    auth.contextUpdated.next();
+    assert.equal(page.updatedAt(), "");
+    request("GET", path).flush(null, { status: 403, statusText: "Forbidden" });
+    assert.equal(page.updatedAt(), "");
+  });
 
   test(path + " actualiza todo el detalle y los recordatorios sin duplicar consultas", async t => {
     const { page, request, auth, component, initial } = detail(t);
@@ -585,7 +606,8 @@ for (const [Page, path, mode] of [
       page.draft.set("Trabajo pendiente");
       page.intake.controls.mileageKm.setValue("43210");
     } else page.note.setValue("Nota pendiente");
-    late.flush({ ...initial, status: "completed" });
+    late.flush({ ...initial, status: "completed", workshopTime: "11:45" });
+    assert.equal(page.updatedAt(), "10:35 a. m.");
     auth.contextUpdated.next();
     page.refresh();
     assert.equal(page.order(), initial);

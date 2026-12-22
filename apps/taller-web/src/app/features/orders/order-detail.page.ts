@@ -1,3 +1,4 @@
+import { OrderRefreshComponent } from "./order-refresh.component";
 import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
@@ -45,7 +46,7 @@ import { OrderRemindersPanelComponent } from './order-reminders-panel.component'
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderRefreshComponent, RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,

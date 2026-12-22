@@ -110,6 +110,7 @@ export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
 );
 
 export interface HistoryOrder extends OrderIntake {
+  workshopTime?: string;
   requestedSupplies?: RequestedSupply[];
   assignee: Collaborator | null;
   mode: "simple";
@@ -179,6 +180,7 @@ export interface OrderListItem extends OrderSummary {
 }
 
 export interface Order extends OrderSummary {
+  workshopTime?: string;
   requestedSupplies?: RequestedSupply[];
   items: OrderItem[];
   notes: OrderNote[];

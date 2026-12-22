@@ -1,3 +1,4 @@
+import { workshopClock } from '../../src/tenant/workshop-clock';
 import type {
   AdminRequestedSupplyDto,
   RequestedSupplyDto,
@@ -101,6 +102,8 @@ import { changePlatformAdminPassword } from '../../src/platform-users/change-pla
 const PLATFORM_EMAIL = 'platform.integration@test.local';
 const PLATFORM_PASSWORD = 'PlatformIntegration-2026!';
 const TENANT_PASSWORD = 'Temp26a';
+// Two reads of an otherwise unchanged order can straddle a minute boundary.
+const workshopTime: unknown = expect.stringMatching(/^([01]\d|2[0-3]):[0-5]\d$/);
 const USER_PASSWORD = 'User26a';
 const PERMANENT_PASSWORD = 'Clave27b';
 
@@ -1725,6 +1728,20 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     },
   );
 
+  it('usa el reloj del taller, incluso al cambiar la fecha respecto de UTC', async () => {
+    const local = await provisionAndLogin('Reloj', 'reloj@test.local', 'history');
+    const runner = control.createQueryRunner();
+    await runner.connect();
+    try {
+      const instant = new Date('2026-12-22T05:35:00Z');
+      expect(await workshopClock(runner, local.company.id, instant)).toEqual({
+        localTime: '22:35', localDate: '2026-12-21', upcomingFrom: '2026-12-28',
+      });
+    } finally {
+      await runner.release();
+    }
+  });
+
   async function workerOrderSetup(planCode: 'history' | 'essential', prefix: string) {
     const simple = planCode === 'history';
     const path = simple ? '/history-orders' : '/orders';
@@ -2197,6 +2214,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           [item.description],
         );
       const before = (await admin()).body;
+      expect(before).toHaveProperty('workshopTime', workshopTime);
       expect(before.requestedSupplies).toEqual([]);
       const initial = await balances();
       expect(initial).toMatchObject([{ stock: '15.000', movements: '0', invoices: '0' }]);
@@ -2228,7 +2246,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         createdByUserId: ana.userId,
         createdByEmployeeId: ana.id,
       }));
-      expect((await admin()).body).toEqual({ ...before, requestedSupplies: saved });
+      expect((await admin()).body).toEqual({ ...before, workshopTime, requestedSupplies: saved });
       expect(await balances()).toEqual(initial);
       expect((await request('GET', path + '/' + own.id, { token: other.token })).status).toBe(404);
       for (const route of [
@@ -5828,7 +5846,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         `/history-orders/${untracked.body.id}`,
         { token },
       );
-      expect(simpleVisit.body).toEqual(untrackedSnapshot.body);
+      expect(simpleVisit.body).toEqual({ ...untrackedSnapshot.body, workshopTime });
       expect(
         (
           await request('POST', '/history-orders', {
@@ -6004,8 +6022,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       workPerformed: 'Cambio de aceite',
       paymentStatus: null,
     };
+    const detailProjection = { ...projection, workshopTime };
     const safePath = `/service-history/${order.body.id}`;
-    expect((await request('GET', safePath, { token: viewer })).body).toEqual(projection);
+    expect((await request('GET', safePath, { token: viewer })).body).toEqual(detailProjection);
     for (const lookup of [
       '/service-history?search=B3-111',
       '/service-history?search=Cliente%20B3',
@@ -6023,7 +6042,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     );
     expect(filtered.body.items.map((o) => o.id)).toEqual([paidId]);
     await configureTracking(false, false);
-    expect((await request('GET', safePath, { token })).body).toEqual(projection);
+    expect((await request('GET', safePath, { token })).body).toEqual(detailProjection);
     expect((await request('GET', '/service-history?paymentStatus=paid', { token })).status).toBe(
       400,
     );
@@ -6152,7 +6171,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       (await request('GET', '/service-history?search=B3-111', { token: foreign.accessToken })).body,
     ).toMatchObject({ items: [], totalItems: 0 });
     await change('invoicing');
-    expect((await request('GET', path, { token })).body).toEqual(original.body);
+    expect((await request('GET', path, { token })).body).toEqual({ ...original.body, workshopTime });
     expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
     const restoredReport = await request<ProfitabilityReportResponse>('GET', '/profitability', {
       token: viewer,
@@ -6177,10 +6196,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       historyTrackOperationalStatus: false,
       historyTrackPayment: false,
     });
-    expect((await request('GET', safePath, { token })).body).toEqual(projection);
+    expect((await request('GET', safePath, { token })).body).toEqual(detailProjection);
     await configureTracking(true, true);
     expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual(
-      untrackedSnapshot.body,
+      { ...untrackedSnapshot.body, workshopTime },
     );
     await change('history', 'suspended');
     for (const route of [safePath, '/service-history', '/history-orders', invoicePath]) {

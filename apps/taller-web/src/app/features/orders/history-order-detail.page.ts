@@ -1,3 +1,4 @@
+import { OrderRefreshComponent } from "./order-refresh.component";
 import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
@@ -34,7 +35,7 @@ import { adminSupplies, RequestedSuppliesComponent } from "./requested-supplies.
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
-  imports: [RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderRefreshComponent, RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

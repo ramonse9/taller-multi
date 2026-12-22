@@ -1,3 +1,4 @@
+import { workshopClock } from '../workshop-clock';
 import { adminSupplyDetails } from './order-supply-requests';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
@@ -255,9 +256,11 @@ export class OrdersService {
   }
 
   getOne(user: AuthenticatedUser, id: string): Promise<OrderResponseDto> {
-    return this.tenant.run(user, (runner, schemaName) =>
-      this.getOrder(user, runner, quoteIdentifier(schemaName), id),
-    );
+    return this.tenant.run(user, async (runner, schemaName) => {
+      const order = await this.getOrder(user, runner, quoteIdentifier(schemaName), id);
+      order.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
+      return order;
+    });
   }
 
   create(user: AuthenticatedUser, input: CreateOrderDto): Promise<OrderResponseDto> {

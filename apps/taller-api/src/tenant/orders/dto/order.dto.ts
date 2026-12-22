@@ -488,6 +488,8 @@ export class OrderSummaryResponseDto {
 }
 
 export class OrderResponseDto extends OrderSummaryResponseDto {
+  @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
+  workshopTime?: string;
   @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
   requestedSupplies?: AdminRequestedSupplyDto[];
   @ApiProperty({ type: OrderItemResponseDto, isArray: true }) items!: OrderItemResponseDto[];

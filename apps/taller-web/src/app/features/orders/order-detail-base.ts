@@ -1,3 +1,4 @@
+import { formatWorkshopTime } from "./order-refresh.component";
 import { HttpErrorResponse } from "@angular/common/http";
 import {
   computed,
@@ -28,7 +29,7 @@ import { OrderRemindersPanelComponent } from "./order-reminders-panel.component"
 import { OrdersService } from "./orders.service";
 
 @Directive()
-export abstract class OrderDetailBase<T extends { id: string }> {
+export abstract class OrderDetailBase<T extends { id: string; workshopTime?: string }> {
   protected readonly route = inject(ActivatedRoute);
   protected readonly orders = inject(OrdersService);
   protected readonly destroyRef = inject(DestroyRef);
@@ -38,6 +39,7 @@ export abstract class OrderDetailBase<T extends { id: string }> {
   readonly order = signal<T | null>(null);
   readonly error = signal("");
   readonly saving = signal(false);
+  readonly updatedAt = signal("");
   readonly refreshing = signal(false);
   readonly loading = computed(() => this.refreshing() && !this.order());
   orderId = "";
@@ -92,12 +94,13 @@ export abstract class OrderDetailBase<T extends { id: string }> {
   private clearDetail(): void {
     this.orderChanged.next();
     this.order.set(null);
+    this.updatedAt.set("");
     this.error.set("");
     this.saving.set(false);
     this.resetDetail();
   }
 
-  private busy(): boolean {
+  protected busy(): boolean {
     return !!(
       this.saving() ||
       this.hasDraft() ||
@@ -132,6 +135,7 @@ export abstract class OrderDetailBase<T extends { id: string }> {
           // A local edit or save may have started while the GET was in flight.
           if (this.order() !== previous || (previous && this.busy())) return;
           this.order.set(order);
+          this.updatedAt.set(formatWorkshopTime(order.workshopTime));
           this.onLoaded(order);
           // On first render these children load themselves.
           if (previous) {

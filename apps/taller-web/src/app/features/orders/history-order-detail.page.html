@@ -1,7 +1,10 @@
 <main class="mx-auto grid max-w-5xl gap-4 px-4 py-6 sm:px-8 sm:py-8">
   <a class="client-action w-fit" [routerLink]="resultsPath" queryParamsHandling="preserve">← Volver a resultados</a>
   @if (error()) {
-  <p class="form-error" role="alert">{{ error() }}</p>
+  <p class="form-error" role="alert">
+    {{ error() }}
+    <button class="ml-2 underline" type="button" [disabled]="refreshing() || busy()" (click)="refresh()">Reintentar</button>
+  </p>
   }
   @if (order(); as visit) {
   <header class="flex flex-wrap items-end gap-3 border-b border-[#d5dce3] pb-5 dark:border-[#38516d]">
@@ -14,7 +17,9 @@
         <time [attr.datetime]="visit.openedAt">{{ formatShortDate(visit.openedAt) }}</time>
       </div>
     </div>
-    <app-order-print class="ml-auto shrink-0" [order]="visit" [disabled]="saving() || editing()" />
+    <app-order-refresh [refreshing]="refreshing()" [blocked]="busy()" [updatedAt]="updatedAt()" (refresh)="refresh()">
+      <app-order-print class="shrink-0" [order]="visit" [disabled]="saving() || editing()" />
+    </app-order-refresh>
   </header>
     @if (assignment(); as settings) {
       <section class="form-card-tw min-w-0 p-5">
