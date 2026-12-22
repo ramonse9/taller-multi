@@ -15,11 +15,12 @@ import { AuthService } from "../../core/auth/auth.service";
 import { canAccessWorkerOrders } from "../../core/auth/auth.models";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { WorkerOrders } from "./order.models";
+import { OrderRefreshComponent } from "./order-refresh.component";
 import { OrdersService } from "./orders.service";
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, OrderRefreshComponent],
   templateUrl: "./worker-orders.page.html",
 })
 export class WorkerOrdersPage {

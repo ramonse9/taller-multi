@@ -1,7 +1,8 @@
 <main class="mx-auto max-w-3xl px-4 py-6 sm:px-8 sm:py-10">
   <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <h1 class="font-[var(--display)] text-4xl font-semibold tracking-tight">Mis órdenes</h1>
-    <button class="secondary-tw min-h-11 text-sm" type="button" (click)="load(page())" [disabled]="loading()">Actualizar</button>
+    <app-order-refresh class="w-full sm:w-auto" [primary]="true"
+      [refreshing]="loading()" (refresh)="load(page())" />
   </header>
   <form class="mb-6" role="search" (submit)="$event.preventDefault(); find()">
     <label class="field-label" for="worker-search">Buscar por folio, placa o vehículo</label>

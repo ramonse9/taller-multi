@@ -13,7 +13,8 @@ export function formatWorkshopTime(value?: string): string {
   template: `
     <div class="flex flex-wrap items-start justify-end gap-2">
       <button type="button"
-        class="secondary-tw inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 font-semibold enabled:hover:border-[#8999a9] disabled:cursor-not-allowed disabled:opacity-60"
+        class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 font-semibold disabled:cursor-not-allowed disabled:opacity-60"
+        [class]="primary() ? 'primary w-full sm:w-auto' : 'secondary-tw enabled:hover:border-[#8999a9]'"
         [disabled]="refreshing() || blocked()" [attr.aria-busy]="refreshing()"
         (click)="refresh.emit()">
         <svg aria-hidden="true" class="h-5 w-5 motion-reduce:animate-none" [class.animate-spin]="refreshing()"
@@ -34,7 +35,8 @@ export function formatWorkshopTime(value?: string): string {
 })
 export class OrderRefreshComponent {
   readonly refreshing = input.required<boolean>();
-  readonly blocked = input.required<boolean>();
-  readonly updatedAt = input.required<string>();
+  readonly primary = input(false);
+  readonly blocked = input(false);
+  readonly updatedAt = input("");
   readonly refresh = output<void>();
 }
