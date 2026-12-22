@@ -892,6 +892,10 @@ textarea {
   }
 }
 
+@utility order-unassigned {
+  @apply order-status reminder-cancelled rounded-full whitespace-nowrap;
+}
+
 @utility order-payment-pending {
   background-color: #ffe3ab;
   color: #805719;

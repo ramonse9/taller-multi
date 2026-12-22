@@ -86,7 +86,8 @@
         </td>
         @if (assignment()) {
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
-          <span class="detail-label lg:hidden">Responsable</span>{{ visit.assignee?.fullName ?? 'Sin asignar' }}
+          <span class="detail-label lg:hidden">Responsable</span>
+          <span [class.order-unassigned]="!visit.assignee">{{ visit.assignee?.fullName ?? 'Sin asignar' }}</span>
         </td>
         }
         <td class="min-w-0 align-top lg:px-3 lg:py-4">
