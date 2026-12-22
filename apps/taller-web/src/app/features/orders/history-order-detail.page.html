@@ -17,7 +17,7 @@
         <time [attr.datetime]="visit.openedAt">{{ formatShortDate(visit.openedAt) }}</time>
       </div>
     </div>
-    <app-order-refresh [refreshing]="refreshing()" [blocked]="busy()" [updatedAt]="updatedAt()" (refresh)="refresh()">
+    <app-order-refresh [refreshing]="showSpinner()" [blocked]="busy() || refreshing()" [updatedAt]="updatedAt()" (refresh)="refresh()">
       <app-order-print class="shrink-0" [order]="visit" [disabled]="saving() || editing()" />
     </app-order-refresh>
   </header>

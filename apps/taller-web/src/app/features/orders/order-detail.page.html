@@ -54,7 +54,7 @@
         </a>
         } }
         @if (!loading() && order(); as printableOrder) {
-        <app-order-refresh [refreshing]="refreshing()" [blocked]="busy()" [updatedAt]="updatedAt()" (refresh)="refresh()">
+        <app-order-refresh [refreshing]="showSpinner()" [blocked]="busy() || refreshing()" [updatedAt]="updatedAt()" (refresh)="refresh()">
           <app-order-print class="shrink-0" [order]="printableOrder" [disabled]="saving()" />
         </app-order-refresh>
         }

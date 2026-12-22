@@ -157,11 +157,14 @@ export class OrderRemindersPanelComponent implements OnChanges, AfterViewInit {
     this.highlightedReminder.set(null);
   }
 
-  reload(): void {
+  reload(background = false): void {
     if (!this.canView() || !this.orderId || !this.mode) return;
+    if (background && this.listRequest && !this.listRequest.closed) return;
     this.listRequest?.unsubscribe();
-    this.listError.set("");
-    this.loading.set(true);
+    if (!background) {
+      this.listError.set("");
+      this.loading.set(true);
+    }
     this.listRequest = this.orders
       .orderReminders(this.mode, this.orderId)
       .pipe(
@@ -169,11 +172,19 @@ export class OrderRemindersPanelComponent implements OnChanges, AfterViewInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        next: (reminders) => this.reminders.set(reminders),
-        error: (error: unknown) =>
+        next: (reminders) => {
+          if (background && (this.editor() || this.cancelTarget())) return;
+          this.listError.set("");
+          this.reminders.set(reminders);
+        },
+        error: (error: unknown) => {
+          if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
+            this.reminders.set([]);
+          } else if (background) return;
           this.listError.set(
             apiErrorMessage(error, "No pudimos cargar los recordatorios."),
-          ),
+          );
+        },
       });
   }
 
@@ -255,6 +266,7 @@ export class OrderRemindersPanelComponent implements OnChanges, AfterViewInit {
   }
 
   private apply(request: Observable<OrderReminder>, message: string): void {
+    this.listRequest?.unsubscribe();
     this.clearFeedback();
     this.saving.set(true);
     this.mutation = request

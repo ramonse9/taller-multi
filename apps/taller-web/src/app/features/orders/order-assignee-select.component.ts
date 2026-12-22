@@ -4,7 +4,7 @@ import {
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
-import { finalize } from "rxjs";
+import { finalize, Subscription } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { Collaborator, CollaboratorsService } from "../collaborators/collaborators.service";
 
@@ -75,15 +75,25 @@ export class OrderAssigneeSelectComponent implements OnInit {
 
   ngOnInit() { this.load(); }
 
-  load() {
-    if (this.loading()) return;
-    this.loading.set(true);
-    this.failed.set(false);
-    this.collaborators.orderOptions().pipe(
+  private request?: Subscription;
+
+  load(background = false) {
+    if (this.request && !this.request.closed) return;
+    if (!background) {
+      this.loading.set(true);
+      this.failed.set(false);
+    }
+    this.request = this.collaborators.orderOptions().pipe(
       finalize(() => this.loading.set(false)), takeUntilDestroyed(this.destroyRef),
     ).subscribe({
-      next: people => this.people.set(people),
-      error: () => this.failed.set(true),
+      next: people => {
+        if (background && this.draft() !== this.value()) return;
+        this.people.set(people);
+        this.failed.set(false);
+      },
+      error: () => {
+        if (!background) this.failed.set(true);
+      },
     });
   }
 

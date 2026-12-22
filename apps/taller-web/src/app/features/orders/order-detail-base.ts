@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   Directive,
+  DOCUMENT,
   inject,
   QueryList,
   signal,
@@ -14,12 +15,16 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute } from "@angular/router";
 import {
   distinctUntilChanged,
+  filter,
   finalize,
+  fromEvent,
   map,
+  merge,
   Observable,
   Subject,
   Subscription,
   takeUntil,
+  throttleTime,
 } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
@@ -29,18 +34,26 @@ import { OrderRemindersPanelComponent } from "./order-reminders-panel.component"
 import { OrdersService } from "./orders.service";
 
 @Directive()
-export abstract class OrderDetailBase<T extends { id: string; workshopTime?: string }> {
+export abstract class OrderDetailBase<
+  T extends { id: string; workshopTime?: string },
+> {
   protected readonly route = inject(ActivatedRoute);
   protected readonly orders = inject(OrdersService);
   protected readonly destroyRef = inject(DestroyRef);
   protected readonly orderChanged = new Subject<void>();
+  private readonly document = inject(DOCUMENT);
   private read?: Subscription;
+  private readFailed = false;
   readonly auth = inject(AuthService);
   readonly order = signal<T | null>(null);
   readonly error = signal("");
   readonly saving = signal(false);
   readonly updatedAt = signal("");
   readonly refreshing = signal(false);
+  private readonly backgroundRead = signal(false);
+  protected readonly showSpinner = computed(
+    () => this.refreshing() && !this.backgroundRead(),
+  );
   readonly loading = computed(() => this.refreshing() && !this.order());
   orderId = "";
 
@@ -57,6 +70,7 @@ export abstract class OrderDetailBase<T extends { id: string; workshopTime?: str
   protected onLoaded(_order: T): void {}
 
   protected watchOrder(): void {
+    this.watchReturn();
     let context = this.accessContext();
     this.route.paramMap
       .pipe(
@@ -79,6 +93,27 @@ export abstract class OrderDetailBase<T extends { id: string; workshopTime?: str
       });
   }
 
+  private watchReturn(): void {
+    const view = this.document.defaultView;
+    if (!view) return;
+    merge(
+      fromEvent(this.document, "visibilitychange"),
+      fromEvent(view, "focus"),
+      fromEvent<PageTransitionEvent>(view, "pageshow").pipe(
+        filter((event) => event.persisted),
+      ),
+    )
+      .pipe(
+        filter(
+          () => this.document.visibilityState === "visible" && !!this.order(),
+        ),
+        // A single return can emit visibilitychange, pageshow and focus.
+        throttleTime(500),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.refresh(true));
+  }
+
   private accessContext(): string {
     const user = this.auth.user();
     return JSON.stringify([
@@ -93,6 +128,7 @@ export abstract class OrderDetailBase<T extends { id: string; workshopTime?: str
 
   private clearDetail(): void {
     this.orderChanged.next();
+    this.readFailed = false;
     this.order.set(null);
     this.updatedAt.set("");
     this.error.set("");
@@ -116,31 +152,39 @@ export abstract class OrderDetailBase<T extends { id: string; workshopTime?: str
 
   protected beginSaving(): void {
     this.read?.unsubscribe();
+    this.readFailed = false;
     this.saving.set(true);
   }
 
-  refresh(): void {
+  refresh(background = false): void {
     const previous = this.order();
     if (!this.orderId || this.refreshing() || (previous && this.busy())) return;
+    this.backgroundRead.set(background);
     this.refreshing.set(true);
-    this.error.set("");
+    if (!background) this.error.set("");
     this.read = this.fetchOrder(this.orderId)
       .pipe(
         takeUntil(this.orderChanged),
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.refreshing.set(false)),
+        finalize(() => {
+          this.refreshing.set(false);
+          this.backgroundRead.set(false);
+        }),
       )
       .subscribe({
         next: (order) => {
           // A local edit or save may have started while the GET was in flight.
           if (this.order() !== previous || (previous && this.busy())) return;
+          // A successful background read resolves a connection error, not a failed save.
+          if (this.readFailed) this.error.set("");
+          this.readFailed = false;
           this.order.set(order);
           this.updatedAt.set(formatWorkshopTime(order.workshopTime));
           this.onLoaded(order);
           // On first render these children load themselves.
           if (previous) {
-            if (!this.reminders?.loading()) this.reminders?.reload();
-            this.assignee?.load();
+            if (!this.reminders?.loading()) this.reminders?.reload(background);
+            this.assignee?.load(background);
           }
         },
         error: (err: unknown) => {
@@ -149,8 +193,13 @@ export abstract class OrderDetailBase<T extends { id: string; workshopTime?: str
             [401, 403, 404].includes(err.status)
           ) {
             this.clearDetail();
-          } else if (this.order() !== previous || (previous && this.busy()))
+          } else if (
+            background ||
+            this.order() !== previous ||
+            (previous && this.busy())
+          )
             return;
+          this.readFailed = true;
           this.error.set(
             apiErrorMessage(err, "No pudimos consultar la orden."),
           );

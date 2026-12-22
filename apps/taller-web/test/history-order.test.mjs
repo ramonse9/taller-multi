@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
@@ -99,7 +100,10 @@ function fixture(
     },
     paramMap: of(convertToParamMap({ id: "visit" })),
   };
-  const document = { visibilityState: "visible" };
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: "visible",
+    defaultView: new EventTarget(),
+  });
   const injector = createEnvironmentInjector(
     [
       ...provideHttpClientTesting(),
@@ -532,7 +536,7 @@ for (const [Page, path, mode] of [
       mode === "simple" ? "history_orders" : "service_orders");
     const user = signal({
       id: "admin", role: "company_admin", companyId: "taller-a",
-      subscription: { usable: true, orderAssignment: { workerAccessEnabled: true } },
+      subscription: { usable: true, orderAssignment: { enabled: true, workerAccessEnabled: true } },
     });
     f.auth.user = user;
     const page = f.component(Page);
@@ -541,6 +545,106 @@ for (const [Page, path, mode] of [
     f.request("GET", path).flush(initial);
     return { ...f, page, initial, user };
   }
+
+  test(path + " actualiza al volver una sola vez, sin carga visible ni consultas periódicas", t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const { document, page, http, request, initial } = detail(t);
+    const focus = () => document.defaultView.dispatchEvent(new Event("focus"));
+    const visibility = () => document.dispatchEvent(new Event("visibilitychange"));
+    const show = persisted => document.defaultView.dispatchEvent(
+      Object.assign(new Event("pageshow"), { persisted }),
+    );
+    show(false);
+    document.visibilityState = "hidden";
+    visibility();
+    focus();
+    http.expectNone(() => true);
+    document.visibilityState = "visible";
+    visibility();
+    assert.equal(page.showSpinner(), false);
+    assert.equal(page.loading(), false);
+    assert.equal(page.order(), initial);
+    request("GET", path).flush({ ...initial, workshopTime: "11:15" });
+    focus();
+    show(true);
+    assert.equal(page.updatedAt(), "11:15 a. m.");
+    t.mock.timers.tick(60000);
+    http.expectNone(() => true);
+    focus();
+    const pending = request("GET", path);
+    t.mock.timers.tick(1000);
+    visibility();
+    pending.flush(null, { status: 503, statusText: "Unavailable" });
+    assert.equal(page.error(), "");
+    assert.equal(page.updatedAt(), "11:15 a. m.");
+    t.mock.timers.tick(1000);
+    show(true);
+    request("GET", path).flush(null, { status: 403, statusText: "Forbidden" });
+    assert.equal(page.order(), null);
+    assert.ok(page.error());
+  });
+
+  test(path + " retira el error de consulta al recuperar conexión en segundo plano", t => {
+    const { document, page, request, initial } = detail(t);
+    page.refresh();
+    request("GET", path).flush(null, { status: 0, statusText: "Offline" });
+    assert.ok(page.error());
+    document.defaultView.dispatchEvent(new Event("focus"));
+    assert.ok(page.error());
+    request("GET", path).flush({ ...initial, workshopTime: "11:35" });
+    assert.equal(page.error(), "");
+    assert.equal(page.updatedAt(), "11:35 a. m.");
+  });
+
+  test(path + " una lectura automática no oculta un fallo al guardar el responsable", t => {
+    const { document, page, request, initial } = detail(t);
+    page.setAssignee("eva");
+    request("PATCH", path, { assigneeId: "eva" }).flush(
+      { message: "No se pudo asignar al responsable." },
+      { status: 409, statusText: "Conflict" },
+    );
+    document.defaultView.dispatchEvent(new Event("focus"));
+    request("GET", path).flush({ ...initial, workshopTime: "12:10" });
+    assert.equal(page.updatedAt(), "12:10 p. m.");
+    assert.equal(page.error(), "No se pudo asignar al responsable.");
+  });
+
+  test(path + " no interrumpe ediciones y elimina los listeners al salir", t => {
+    const { document, page, http, initial } = detail(t);
+    if (mode === "simple") page.edit();
+    else page.note.setValue("Borrador");
+    document.defaultView.dispatchEvent(new Event("focus"));
+    http.expectNone(() => true);
+    assert.equal(page.order(), initial);
+    for (const [target, name] of [
+      [document, "visibilitychange"],
+      [document.defaultView, "focus"],
+      [document.defaultView, "pageshow"],
+    ]) {
+      assert.equal(getEventListeners(target, name).length, 1);
+      t.after(() => assert.equal(getEventListeners(target, name).length, 0));
+    }
+  });
+
+  test(path + " actualiza recordatorios en silencio y respeta la edición iniciada durante la espera", async t => {
+    const { OrderRemindersPanelComponent } =
+      await import("../src/app/features/orders/order-reminders-panel.component.ts");
+    const { page, component, request, initial, document } = detail(t);
+    const panel = component(OrderRemindersPanelComponent);
+    page.reminders = panel;
+    panel.orderId = "visit";
+    panel.mode = mode;
+    panel.ngOnChanges();
+    const list = () => request("GET", "order-reminders/" + mode + "/visit");
+    list().flush([pendingReminder]);
+    document.defaultView.dispatchEvent(new Event("focus"));
+    request("GET", path).flush(initial);
+    assert.equal(panel.loading(), false);
+    panel.openEditor(pendingReminder);
+    list().flush([]);
+    assert.ok(panel.editor());
+    assert.deepEqual(panel.reminders(), [pendingReminder]);
+  });
 
   test(path + " cambia la hora local solo tras consultar con éxito y la borra al cambiar de taller", t => {
     const { page, request, initial, user, auth } = detail(t);
