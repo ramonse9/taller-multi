@@ -523,6 +523,124 @@ test("el detalle de servicio carga la nueva orden al navegar desde un aviso y ca
   assert.equal(page.loading(), false);
 });
 
+for (const [Page, path, mode] of [
+  [OrderDetailPage, "orders/visit", "monetary"],
+  [HistoryOrderDetailPage, "history-orders/visit", "simple"],
+]) {
+  function detail(t) {
+    const f = fixture(t, ["orders.view", "orders.edit", "orders.change_status"],
+      mode === "simple" ? "history_orders" : "service_orders");
+    const user = signal({
+      id: "admin", role: "company_admin", companyId: "taller-a",
+      subscription: { usable: true, orderAssignment: { workerAccessEnabled: true } },
+    });
+    f.auth.user = user;
+    const page = f.component(Page);
+    page.ngOnInit?.();
+    const initial = { ...order, mode };
+    f.request("GET", path).flush(initial);
+    return { ...f, page, initial, user };
+  }
+
+  test(path + " actualiza todo el detalle y los recordatorios sin duplicar consultas", async t => {
+    const { page, request, auth, component, initial } = detail(t);
+    const { OrderRemindersPanelComponent } =
+      await import("../src/app/features/orders/order-reminders-panel.component.ts");
+    const panel = component(OrderRemindersPanelComponent);
+    panel.orderId = "visit";
+    panel.mode = mode;
+    page.reminders = panel;
+    panel.ngOnChanges();
+    const reminders = () => request("GET", "order-reminders/" + mode + "/visit");
+    reminders().flush([]);
+    page.refresh();
+    page.refresh();
+    auth.contextUpdated.next();
+    assert.equal(page.refreshing(), true);
+    assert.equal(page.loading(), false);
+    assert.equal(page.order(), initial);
+    const updated = {
+      ...initial, status: "completed", paymentStatus: "paid", isPaid: true,
+      assignee: { id: "a", fullName: "Ana" },
+      requestedSupplies: [{ description: "Filtro", quantity: "2", unit: "pza" }],
+    };
+    request("GET", path).flush(updated);
+    reminders().flush([pendingReminder]);
+    assert.deepEqual(page.order(), updated);
+    assert.deepEqual(page.supplies(), updated.requestedSupplies);
+    assert.deepEqual(panel.reminders(), [pendingReminder]);
+    if (mode === "monetary") assert.equal(page.statusSelection.value, "completed");
+    panel.openEditor(pendingReminder);
+    page.refresh();
+    assert.ok(panel.editor());
+    assert.equal(page.refreshing(), false);
+  });
+
+  test(path + " conserva borradores iniciados durante la consulta y al renovar sesión", t => {
+    const { page, auth, request, initial } = detail(t);
+    page.refresh();
+    const late = request("GET", path);
+    if (mode === "simple") {
+      page.edit();
+      page.draft.set("Trabajo pendiente");
+      page.intake.controls.mileageKm.setValue("43210");
+    } else page.note.setValue("Nota pendiente");
+    late.flush({ ...initial, status: "completed" });
+    auth.contextUpdated.next();
+    page.refresh();
+    assert.equal(page.order(), initial);
+    if (mode === "simple") {
+      assert.equal(page.editing(), true);
+      assert.equal(page.draft(), "Trabajo pendiente");
+      assert.equal(page.intake.controls.mileageKm.value, "43210");
+    } else assert.equal(page.note.value, "Nota pendiente");
+  });
+
+  test(path + " respeta la selección del responsable y la edición de contactos", t => {
+    const { page, http } = detail(t);
+    page.assignee = { draft: () => "ana", value: () => "" };
+    page.refresh();
+    page.assignee = undefined;
+    page.contacts = [{ loading: () => false, editingClient: () => ({ id: "c" }) }];
+    page.refresh();
+    http.expectNone(() => true);
+  });
+
+  test(path + " prioriza guardar y cancela operaciones al cambiar de taller", t => {
+    const { page, auth, request, initial, user } = detail(t);
+    page.refresh();
+    const stale = request("GET", path);
+    if (mode === "simple") page.pay("paid");
+    else page.changePaymentStatus();
+    assert.equal(stale.cancelled, true);
+    page.refresh();
+    auth.contextUpdated.next();
+    assert.equal(page.saving(), true);
+    const save = request("PATCH", path + "/payment-status",
+      mode === "simple" ? { paymentStatus: "paid" } : { isPaid: true });
+    user.set({ ...user(), companyId: "taller-b" });
+    auth.contextUpdated.next();
+    assert.equal(save.cancelled, true);
+    assert.equal(page.order(), null);
+    assert.equal(page.saving(), false);
+    request("GET", path).flush({ ...initial, folio: "Otro taller" });
+    assert.equal(page.order().folio, "Otro taller");
+  });
+
+  test(path + " conserva el detalle ante fallos de red y lo descarta al perder acceso", t => {
+    const { page, request, initial } = detail(t);
+    page.refresh();
+    request("GET", path).flush(null, { status: 503, statusText: "Unavailable" });
+    assert.equal(page.order(), initial);
+    assert.equal(page.refreshing(), false);
+    assert.ok(page.error());
+    page.refresh();
+    request("GET", path).flush(null, { status: 403, statusText: "Forbidden" });
+    assert.equal(page.order(), null);
+    assert.ok(page.error());
+  });
+}
+
 async function reminderBellFixture(t, permissions = ["orders.view"]) {
   const { OrderReminderNotificationsComponent } =
     await import("../src/app/features/orders/order-reminder-notifications.component.ts");
@@ -843,6 +961,8 @@ test("una visita monetaria anterior usa únicamente la proyección de servicio",
     paymentStatus: null,
     workPerformed: "Cambio de bomba\nRevisión de mangueras",
   };
+  f.request("GET", "service-history/visit").flush(visit);
+  page.refresh();
   f.request("GET", "service-history/visit").flush(visit);
   assert.deepEqual(page.order(), visit);
   assert.equal(page.canEdit(), false);

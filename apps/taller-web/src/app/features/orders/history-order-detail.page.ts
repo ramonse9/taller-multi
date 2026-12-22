@@ -7,18 +7,15 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   ElementRef,
-  inject,
   signal,
   ViewChild,
 } from "@angular/core";
 import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
-import { ActivatedRoute, RouterLink } from "@angular/router";
+import { RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { catchError, EMPTY, Observable, switchMap, merge, map } from "rxjs";
-import { AuthService } from "../../core/auth/auth.service";
+import { Observable, takeUntil } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   HistoryOrder,
@@ -28,7 +25,7 @@ import {
   HistoryPaymentStatus,
   OrderStatus,
 } from "./order.models";
-import { OrdersService } from "./orders.service";
+import { OrderDetailBase } from "./order-detail-base";
 import { OrderPrintComponent } from "./order-print.component";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
@@ -41,20 +38,13 @@ import { OrderRemindersPanelComponent } from './order-reminders-panel.component'
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class HistoryOrderDetailPage {
+export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | ServiceVisit> {
   @ViewChild("cancelDialog") private cancelDialog?: ElementRef<HTMLDialogElement>;
   readonly confirmingCancellation = signal(false);
-  private readonly route = inject(ActivatedRoute);
-  private readonly orders = inject(OrdersService);
-  private readonly auth = inject(AuthService);
   readonly assignment = workshopAssignment(this.auth);
   readonly supplies = computed(() => adminSupplies(this.auth, this.order()?.requestedSupplies));
-  private readonly destroyRef = inject(DestroyRef);
-  readonly order = signal<HistoryOrder | ServiceVisit | null>(null);
-  readonly error = signal("");
   readonly paymentError = signal("");
   readonly statusError = signal("");
-  readonly saving = signal(false);
   readonly intake = new OrderIntakeForm();
   readonly editing = signal(false);
   readonly draft = signal("");
@@ -101,42 +91,27 @@ export class HistoryOrderDetailPage {
   });
 
   constructor() {
-    let context = JSON.stringify(this.auth.user());
-    merge(
-      this.route.paramMap.pipe(map(params => ({ params, refresh: false }))),
-      this.auth.contextUpdated.pipe(map(() => ({ params: this.route.snapshot.paramMap, refresh: true }))),
-    )
-      .pipe(
-        switchMap(({ params, refresh }) => {
-          const nextContext = JSON.stringify(this.auth.user());
-          // Keep the PDF dialog mounted during a routine token refresh. A changed
-          // tenant, plan or permission context still discards the previous detail.
-          if (!refresh || context !== nextContext) this.order.set(null);
-          context = nextContext;
-          this.dismissCancellation();
-          this.editing.set(false);
-          this.saving.set(false);
-          this.error.set("");
-          this.paymentError.set("");
-          this.statusError.set("");
-          const id = params.get("id")!;
-          const request: Observable<HistoryOrder | ServiceVisit> = this.route
-            .snapshot.data?.["serviceProjection"]
-            ? this.orders.serviceVisit(id)
-            : this.orders.historyOrder(id);
-          return request.pipe(
-            catchError((err: unknown) => {
-              this.order.set(null);
-              this.error.set(
-                apiErrorMessage(err, "No pudimos consultar la orden."),
-              );
-              return EMPTY;
-            }),
-          );
-        }),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((order) => this.order.set(order));
+    super();
+    this.watchOrder();
+  }
+
+  protected fetchOrder(id: string) {
+    return this.route.snapshot.data?.["serviceProjection"]
+      ? this.orders.serviceVisit(id)
+      : this.orders.historyOrder(id);
+  }
+
+  protected hasDraft() {
+    return this.editing() || this.confirmingCancellation();
+  }
+
+  protected resetDetail() {
+    this.dismissCancellation();
+    this.editing.set(false);
+    this.draft.set("");
+    this.intake.load({ externalFolio: null, mileageKm: null });
+    this.paymentError.set("");
+    this.statusError.set("");
   }
 
   setAssignee(value: string) {
@@ -211,9 +186,9 @@ export class HistoryOrderDetailPage {
     errorTarget = this.error,
   ) {
     if (this.saving() || current.mode !== "simple") return;
-    this.saving.set(true);
+    this.beginSaving();
     errorTarget.set("");
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    request.pipe(takeUntil(this.orderChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (order) => {
         if (this.order() !== current) return;
         this.order.set(order);
