@@ -58,6 +58,10 @@ const { AuthService } = await import("../src/app/core/auth/auth.service.ts");
 const { ThemeService } = await import("../src/app/core/theme/theme.service.ts");
 const { ClientsService } =
   await import("../src/app/features/clients/clients.service.ts");
+const { CollaboratorsService } =
+  await import("../src/app/features/collaborators/collaborators.service.ts");
+const { CollaboratorsPage } =
+  await import("../src/app/features/collaborators/collaborators.page.ts");
 const { VehiclesService } =
   await import("../src/app/features/vehicles/vehicles.service.ts");
 const { VehicleCatalogService } =
@@ -124,6 +128,7 @@ function fixture(
       },
       { provide: VehiclesService, useValue: vehiclesService },
       { provide: ClientsService, useFactory: () => new ClientsService() },
+      { provide: CollaboratorsService, useFactory: () => new CollaboratorsService() },
       ...[
         ThemeService,
 
@@ -2237,6 +2242,102 @@ test("Mis órdenes limpia los datos al volver a consultar y descarta respuestas 
   f.request("GET", "worker-orders").flush(null, { status: 401, statusText: "Unauthorized" });
   assert.equal(page.result(), null);
   assert.equal(page.loading(), false);
+});
+
+function collaboratorReset(t, permissions = ["users.manage"]) {
+  const f = fixture(t, permissions);
+  const user = signal({ ...workerUser(), role: "admin" });
+  f.auth.user = user;
+  const page = f.component(CollaboratorsPage);
+  const row = {
+    id: "ana", fullName: "Ana López", isActive: true,
+    account: { loginName: "ana@taller", isActive: true },
+  };
+  page.ngOnInit();
+  f.request("GET", "collaborators").flush([row]);
+  const password = "Temporal81";
+  const valid = { password, confirmation: password, acknowledged: true };
+  const empty = { password: "", confirmation: "", acknowledged: false };
+  const patch = () => f.request("PATCH", "collaborators/ana/account/password", { password });
+  return { ...f, page, row, user, valid, empty, patch };
+}
+
+test("Colaboradores exige administrador, permiso, suscripción y cuenta activa para restablecer", t => {
+  const { page, row, user, auth, valid, empty } = collaboratorReset(t);
+  const admin = user();
+  const disabled = { ...row, account: { ...row.account, isActive: false } };
+  for (const denied of [disabled, { ...row, isActive: false }, { ...row, account: undefined }]) {
+    page.openPasswordReset(denied);
+    assert.equal(page.passwordTarget(), null);
+  }
+  for (const role of ["worker", "user", "platform_admin"]) {
+    user.set({ ...admin, role });
+    assert.equal(page.canResetPassword(row), false);
+  }
+  for (const role of ["admin", "company_admin"]) {
+    user.set({ ...admin, role });
+    assert.equal(page.canResetPassword(row), true);
+  }
+  page.openPasswordReset(row);
+  page.passwordForm.setValue(valid);
+  user.set({ ...admin, subscription: { usable: true, orderAssignment: { workerAccessEnabled: false } } });
+  page.resetPassword();
+  auth.contextUpdated.next();
+  assert.equal(page.passwordTarget(), null);
+  assert.deepEqual(page.passwordForm.getRawValue(), empty);
+  user.set({ ...admin, subscription: { ...admin.subscription, usable: false } });
+  assert.equal(page.canResetPassword(row), false);
+  assert.equal(collaboratorReset(t, []).page.canResetPassword(row), false);
+});
+
+test("Colaboradores valida y confirma la contraseña, evita envíos dobles y limpia al guardar", t => {
+  const { page, row, valid, empty, patch } = collaboratorReset(t);
+  page.openPasswordReset(row);
+  for (const invalid of [
+    { ...valid, password: "corta", confirmation: "corta" },
+    { ...valid, confirmation: "Distinta82" },
+    { ...valid, acknowledged: false },
+  ]) {
+    page.passwordForm.setValue(invalid);
+    assert.equal(page.passwordForm.invalid, true);
+    page.resetPassword();
+    assert.equal(page.resetting(), false);
+  }
+  page.passwordForm.setValue(valid);
+  page.resetPassword();
+  page.resetPassword();
+  page.closePasswordReset();
+  assert.equal(page.resetting(), true);
+  assert.equal(page.passwordTarget(), row);
+  patch().flush(null, { status: 204, statusText: "No Content" });
+  assert.equal(page.resetting(), false);
+  assert.equal(page.passwordTarget(), null);
+  assert.deepEqual(page.passwordForm.getRawValue(), empty);
+  assert.match(page.notice(), /Ana López/);
+  assert.ok(!page.notice().includes(valid.password));
+  assert.deepEqual(page.rows(), [row]);
+});
+
+test("Colaboradores descarta la contraseña al cancelar o fallar y permite reintentar", t => {
+  const { page, row, valid, empty, patch } = collaboratorReset(t);
+  page.openPasswordReset(row);
+  page.passwordForm.setValue(valid);
+  page.closePasswordReset();
+  assert.deepEqual(page.passwordForm.getRawValue(), empty);
+  page.openPasswordReset(row);
+  page.passwordForm.setValue(valid);
+  page.resetPassword();
+  patch().flush(null, { status: 500, statusText: "Internal Server Error" });
+  assert.equal(page.resetting(), false);
+  assert.equal(page.passwordTarget(), row);
+  assert.match(page.resetError(), /No pudimos/);
+  assert.equal(page.notice(), "");
+  assert.deepEqual(page.passwordForm.getRawValue(), empty);
+  page.passwordForm.setValue(valid);
+  page.resetPassword();
+  patch().flush(null, { status: 204, statusText: "No Content" });
+  assert.equal(page.resetError(), "");
+  assert.equal(page.passwordTarget(), null);
 });
 
 function workerUser() {

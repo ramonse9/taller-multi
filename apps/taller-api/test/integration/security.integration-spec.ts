@@ -1793,7 +1793,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           ).status,
         ).toBe(204);
         const session = await login(account.body.loginName, PERMANENT_PASSWORD);
-        return { id, userId: session.body.user.id, token: session.body.accessToken };
+        return {
+          id,
+          userId: session.body.user.id,
+          token: session.body.accessToken,
+          loginName: account.body.loginName,
+          cookie: cookiePair(session.setCookie!),
+        };
       };
       const order = async (assigneeId?: string) => {
         const created = await request<{ id: string; openedAt: string; folio: string }>(
@@ -1838,6 +1844,145 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     };
     return { simple, path, brand, model, workshop };
   }
+
+  it.each(['history', 'essential'] as const)(
+    'Contraseña de colaborador en %s cierra sesiones, exige el cambio y conserva la orden e insumos',
+    async (planCode) => {
+      const { workshop } = await workerOrderSetup(planCode, 'Restablecimiento');
+      const local = await workshop('clave' + planCode);
+      const ana = await local.worker('ana');
+      const eva = await local.worker('eva');
+      const second = await login(ana.loginName, PERMANENT_PASSWORD);
+      const order = await local.order(ana.id);
+      const path = '/worker-orders/' + order.id;
+      const detail = (token: string) => request('GET', path, { token });
+      const item = { description: 'Filtro', quantity: 2, unit: 'pza' };
+      const supplies = await request('POST', path + '/supply-requests', {
+        token: ana.token,
+        body: { items: [item] },
+      });
+      expect(supplies.status).toBe(201);
+      const before = await detail(ana.token);
+      expect(before.status).toBe(200);
+      const password = 'Temporal81';
+      const reset = await request('PATCH', '/collaborators/' + ana.id + '/account/password', {
+        token: local.token,
+        body: { password },
+      });
+      expect(reset.status).toBe(204);
+      expect(reset.body).toBeUndefined();
+      expect((await detail(ana.token)).status).toBe(401);
+      expect((await detail(second.body.accessToken)).status).toBe(401);
+      for (const cookie of [ana.cookie, cookiePair(second.setCookie!)]) {
+        expect((await request('POST', '/auth/refresh', { cookie })).status).toBe(401);
+      }
+      expect((await request('GET', '/worker-orders', { token: eva.token })).status).toBe(200);
+      expect((await login(ana.loginName, PERMANENT_PASSWORD)).status).toBe(401);
+      const temp = await login(ana.loginName, password);
+      expect(temp.body.user).toMatchObject({
+        id: ana.userId,
+        role: 'worker',
+        mustChangePassword: true,
+      });
+      expect((await detail(temp.body.accessToken)).status).toBe(403);
+      const newPassword = 'Definitiva82';
+      const changed = await request('PATCH', '/users/me/password', {
+        token: temp.body.accessToken,
+        body: { currentPassword: password, newPassword },
+      });
+      expect(changed.status).toBe(204);
+      expect((await login(ana.loginName, password)).status).toBe(401);
+      const current = await login(ana.loginName, newPassword);
+      expect(current.body.user.mustChangePassword).toBe(false);
+      expect((await detail(current.body.accessToken)).body).toEqual(before.body);
+      const audit = await control.query<Record<string, string>[]>(
+        'SELECT * FROM public.password_reset_events WHERE company_id = $1',
+        [local.companyId],
+      );
+      expect(audit).toMatchObject([
+        {
+          target_user_id: ana.userId,
+          target_role: 'worker',
+          reset_by_user_id: local.adminId,
+          reset_by_role: 'company_admin',
+          source: 'tenant_admin',
+        },
+      ]);
+      expect(JSON.stringify(audit)).not.toContain(password);
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
+    'Contraseña de colaborador en %s exige permisos, taller, acceso contratado y cuenta activa',
+    async (planCode) => {
+      const { workshop } = await workerOrderSetup(planCode, 'Permisos clave');
+      const local = await workshop('seguridad' + planCode);
+      const other = await workshop('ajeno' + planCode);
+      const ana = await local.worker('ana');
+      const foreign = await other.worker('ana');
+      const viewer = await createViewer(local.companyId, ['orders.view']);
+      const password = 'Temporal81';
+      const reset = (token?: string, id = ana.id, body: unknown = { password }) =>
+        request('PATCH', '/collaborators/' + id + '/account/password', { token, body });
+      expect((await reset()).status).toBe(401);
+      for (const token of [ana.token, platformToken, viewer]) {
+        expect((await reset(token)).status).toBe(403);
+      }
+      expect((await reset(other.token)).status).toBe(404);
+      expect((await reset(local.token, foreign.id)).status).toBe(404);
+      expect((await reset(local.token, local.adminId)).status).toBe(404);
+      expect((await reset(local.token, ana.userId)).status).toBe(404);
+      const generic = await request('PATCH', '/users/' + ana.userId + '/password', {
+        token: local.token,
+        body: { password },
+      });
+      expect(generic.status).toBe(403);
+      for (const body of [
+        {},
+        { password: 'Ab1' },
+        { password: 'sinmayuscula1' },
+        { password: 'SinNumero' },
+        { password: 'DemasiadoLarga123' },
+        { password, userId: local.adminId },
+        { password, companyId: other.companyId },
+      ]) {
+        expect((await reset(local.token, ana.id, body)).status).toBe(400);
+      }
+      const unlinked = await request<CollaboratorResponseDto>('POST', '/collaborators', {
+        token: local.token,
+        body: { fullName: 'Sin acceso' },
+      });
+      expect((await reset(local.token, unlinked.body.id)).status).toBe(404);
+      for (const token of [ana.token, foreign.token]) {
+        expect((await request('GET', '/worker-orders', { token })).status).toBe(200);
+      }
+      const deactivate = (suffix: string) =>
+        request('PATCH', '/collaborators/' + ana.id + suffix, {
+          token: local.token,
+          body: { isActive: false },
+        });
+      expect((await deactivate('/account')).status).toBe(200);
+      expect((await reset(local.token)).status).toBe(400);
+      expect((await deactivate('')).status).toBe(200);
+      expect((await reset(local.token)).status).toBe(409);
+      const disabled = await request('PATCH', '/subscriptions/companies/' + other.companyId, {
+        token: platformToken,
+        body: {
+          planCode,
+          status: 'active',
+          orderAssignmentOverrides: { enabled: true, workerAccessEnabled: false },
+        },
+      });
+      expect(disabled.status).toBe(200);
+      expect((await reset(other.token, foreign.id)).status).toBe(403);
+      expect(
+        await control.query(
+          'SELECT id FROM public.password_reset_events WHERE company_id IN ($1, $2)',
+          [local.companyId, other.companyId],
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it.each(['history', 'essential'] as const)(
     'Mis órdenes aísla búsqueda, detalle, PDF y reasignaciones en %s',

@@ -43,6 +43,12 @@ export class CollaboratorsService {
     });
   }
 
+  resetPassword(id: string, password: string) {
+    return this.http.patch<void>(`${this.url}/${id}/account/password`, {
+      password,
+    });
+  }
+
   orderOptions() {
     return this.http.get<Collaborator[]>(`${this.url}/order-options`);
   }

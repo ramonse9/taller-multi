@@ -11,6 +11,7 @@ import { disableWorkerAccounts } from '../../auth/worker-access';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
+import { PasswordResetService } from '../../platform-users/password-reset.service';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 import { TenantSessionService } from '../tenant-session.service';
 import {
@@ -30,6 +31,7 @@ export class CollaboratorsService {
   constructor(
     private readonly tenants: TenantSessionService,
     private readonly subscriptions: SubscriptionsService,
+    private readonly passwordResets: PasswordResetService,
   ) {}
 
   private run<T>(
@@ -73,6 +75,22 @@ export class CollaboratorsService {
           };
       }
       return rows;
+    });
+  }
+
+  async resetPassword(user: AuthenticatedUser, id: string, password: string): Promise<void> {
+    if (!user.companyId || !user.subscription?.orderAssignment.workerAccessEnabled)
+      throw new ForbiddenException('Acceso de trabajadores deshabilitado');
+    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    return this.run(user, async (runner, table, workerAccess) => {
+      if (!workerAccess) throw new ForbiddenException('Acceso de trabajadores deshabilitado');
+      const [employee] = await runner.manager.query<Array<{ is_active: boolean }>>(
+        `SELECT is_active FROM ${table} WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      if (!employee) throw new NotFoundException('Colaborador no encontrado');
+      if (!employee.is_active) throw new ConflictException('Activa primero al colaborador');
+      await this.passwordResets.resetForWorker(runner, user, id, passwordHash);
     });
   }
 

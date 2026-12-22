@@ -6,9 +6,11 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   OnInit,
   signal,
+  ViewChild,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
@@ -35,15 +37,44 @@ export class CollaboratorsPage implements OnInit {
   private readonly service = inject(CollaboratorsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
+  @ViewChild("passwordDialog")
+  private passwordDialog?: ElementRef<HTMLDialogElement>;
   readonly workerAccess = computed(() => {
-    const subscription = this.auth.user()?.subscription;
+    const user = this.auth.user();
+    const subscription = user?.subscription;
     return (
+      (user?.role === "company_admin" || user?.role === "admin") &&
       subscription?.usable &&
       subscription.orderAssignment?.workerAccessEnabled &&
       this.auth.hasPermission("users.manage")
     );
   });
   readonly accountTarget = signal<string | null>(null);
+  readonly passwordTarget = signal<Collaborator | null>(null);
+  readonly resetting = signal(false);
+  readonly resetError = signal("");
+  readonly passwordForm = new FormGroup(
+    {
+      password: new FormControl("", {
+        nonNullable: true,
+        validators: newPasswordValidators,
+      }),
+      confirmation: new FormControl("", {
+        nonNullable: true,
+        validators: Validators.required,
+      }),
+      acknowledged: new FormControl(false, {
+        nonNullable: true,
+        validators: Validators.requiredTrue,
+      }),
+    },
+    {
+      validators: (form) =>
+        form.get("password")?.value === form.get("confirmation")?.value
+          ? null
+          : { mismatch: true },
+    },
+  );
   readonly credentials = new FormGroup({
     username: new FormControl("", {
       nonNullable: true,
@@ -68,6 +99,11 @@ export class CollaboratorsPage implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    this.auth.contextUpdated
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.workerAccess() && this.passwordTarget()) this.clearReset();
+      });
   }
 
   load(): void {
@@ -89,6 +125,61 @@ export class CollaboratorsPage implements OnInit {
     this.credentials.reset();
     this.error.set("");
     this.notice.set("");
+  }
+
+  canResetPassword(row: Collaborator): boolean {
+    return !!(this.workerAccess() && row.isActive && row.account?.isActive);
+  }
+
+  openPasswordReset(row: Collaborator): void {
+    if (!this.canResetPassword(row) || this.saving() || this.resetting()) return;
+    this.openAccount(null);
+    this.resetError.set("");
+    this.passwordForm.reset();
+    this.passwordTarget.set(row);
+    this.passwordDialog?.nativeElement.showModal();
+  }
+
+  closePasswordReset(): void {
+    if (!this.resetting()) this.clearReset();
+  }
+
+  private clearReset(): void {
+    this.passwordDialog?.nativeElement.close();
+    this.passwordForm.reset();
+    this.passwordTarget.set(null);
+    this.resetError.set("");
+  }
+
+  resetPassword(): void {
+    const target = this.passwordTarget();
+    if (!target || !this.canResetPassword(target) || this.resetting()) return;
+    if (this.passwordForm.invalid) {
+      this.passwordForm.markAllAsTouched();
+      return;
+    }
+    this.resetError.set("");
+    this.resetting.set(true);
+    this.service
+      .resetPassword(target.id, this.passwordForm.controls.password.value)
+      .pipe(
+        finalize(() => this.resetting.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          this.clearReset();
+          this.notice.set(
+            `Contraseña temporal asignada a ${target.fullName}. Se cerraron sus sesiones. Deberá cambiarla al ingresar.`,
+          );
+        },
+        error: (err: unknown) => {
+          this.passwordForm.reset();
+          this.resetError.set(
+            apiErrorMessage(err, "No pudimos asignar la contraseña temporal."),
+          );
+        },
+      });
   }
 
   saveAccess(row: Collaborator) {

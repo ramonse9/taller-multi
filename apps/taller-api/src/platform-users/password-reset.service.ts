@@ -22,17 +22,40 @@ type PasswordResetSource = 'tenant_admin' | 'platform_admin';
 export class PasswordResetService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async resetForTenant(
-    actor: AuthenticatedUser,
-    targetUserId: string,
-    password: string,
-  ): Promise<void> {
+  private tenantCompanyId(actor: AuthenticatedUser): string {
     if (
       !actor.companyId ||
       (actor.role !== PlatformRole.CompanyAdmin && actor.role !== PlatformRole.Admin)
     ) {
       throw new ForbiddenException('Se requiere un administrador de la compañía');
     }
+    return actor.companyId;
+  }
+
+  async resetForWorker(
+    runner: QueryRunner,
+    actor: AuthenticatedUser,
+    employeeId: string,
+    passwordHash: string,
+  ): Promise<void> {
+    const companyId = this.tenantCompanyId(actor);
+    const [target] = await runner.manager.query<PasswordResetTargetRow[]>(
+      `SELECT id, company_id, role, is_active FROM public.users
+       WHERE company_id = $1 AND worker_employee_id = $2 AND role = $3
+       FOR UPDATE`,
+      [companyId, employeeId, PlatformRole.Worker],
+    );
+    if (!target) throw new NotFoundException('Cuenta de trabajador no encontrada');
+    this.assertActive(target);
+    await this.applyReset(runner, actor, target, passwordHash, 'tenant_admin');
+  }
+
+  async resetForTenant(
+    actor: AuthenticatedUser,
+    targetUserId: string,
+    password: string,
+  ): Promise<void> {
+    const companyId = this.tenantCompanyId(actor);
     if (actor.id === targetUserId) {
       throw new BadRequestException('Usa el cambio de contraseña personal para tu cuenta');
     }
@@ -42,7 +65,7 @@ export class PasswordResetService {
     await runner.connect();
     await runner.startTransaction('SERIALIZABLE');
     try {
-      const target = await this.lockTenantTarget(runner, actor.companyId, targetUserId);
+      const target = await this.lockTenantTarget(runner, companyId, targetUserId);
       this.assertTenantHierarchy(actor.role, target.role);
       this.assertActive(target);
       await this.applyReset(runner, actor, target, passwordHash, 'tenant_admin');

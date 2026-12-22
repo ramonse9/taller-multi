@@ -3,6 +3,7 @@ import { WorkerOrdersController } from './orders/worker-orders.controller';
 import { Global, Module } from '@nestjs/common';
 import { TenantSessionService } from './tenant-session.service';
 import { AuthModule } from '../auth/auth.module';
+import { PlatformUsersModule } from '../platform-users/platform-users.module';
 import { ClientsController } from './clients/clients.controller';
 import { CollaboratorsController } from './collaborators/collaborators.controller';
 import { CollaboratorsService } from './collaborators/collaborators.service';
@@ -51,7 +52,7 @@ import { OrderRemindersService } from './order-reminders/order-reminders.service
 
 @Global()
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, PlatformUsersModule],
   controllers: [
     CompanyLogoController,
     WorkshopInformationController,

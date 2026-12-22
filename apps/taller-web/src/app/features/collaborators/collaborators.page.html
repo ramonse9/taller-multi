@@ -52,6 +52,12 @@
                     <span class="break-all text-sm">{{ account.loginName }} · {{ account.isActive ? 'Acceso activo' : 'Acceso inactivo' }}</span>
                   }
                   @if (row.isActive && accountTarget() !== row.id) {
+                    @if (canResetPassword(row)) {
+                      <button class="secondary-tw" type="button" [disabled]="saving()" aria-haspopup="dialog"
+                        [attr.aria-label]="'Contraseña temporal de ' + row.fullName" (click)="openPasswordReset(row)">
+                        Contraseña temporal
+                      </button>
+                    }
                     <button class="secondary-tw" type="button" [disabled]="saving()" (click)="row.account ? saveAccess(row) : openAccount(row)">
                       {{ row.account?.isActive ? 'Desactivar acceso' : 'Habilitar acceso' }}
                     </button>
@@ -97,3 +103,47 @@
     }
   </div>
 </main>
+
+<dialog #passwordDialog class="dialog-tw m-auto max-h-[90dvh] overflow-y-auto border-0 backdrop:bg-black/50"
+  aria-labelledby="password-title" aria-describedby="password-description"
+  (cancel)="$event.preventDefault(); closePasswordReset()">
+  <h2 id="password-title">Contraseña temporal</h2>
+  <p id="password-description" class="break-words">
+    <strong>{{ passwordTarget()?.fullName }}</strong> ({{ passwordTarget()?.account?.loginName }})
+    deberá cambiar esta contraseña al ingresar para volver a consultar sus órdenes.
+  </p>
+  @if (resetError()) {
+    <div class="dialog-error-tw" role="alert">{{ resetError() }}</div>
+  }
+  <form [formGroup]="passwordForm" (ngSubmit)="resetPassword()">
+    <fieldset class="grid min-w-0 gap-4" [disabled]="resetting()">
+      <div>
+        <label class="field-label" for="reset-password">Nueva contraseña temporal</label>
+        <input class="field-control w-full" id="reset-password" type="password" formControlName="password"
+          autocomplete="new-password" autofocus required aria-describedby="reset-password-hint" />
+        <span id="reset-password-hint" class="mt-1 block text-sm"
+          [class.field-error]="passwordForm.controls.password.touched && passwordForm.controls.password.invalid">
+          De 7 a 14 caracteres, con una mayúscula y un número.
+        </span>
+      </div>
+      <div>
+        <label class="field-label" for="reset-confirmation">Confirmar contraseña</label>
+        <input class="field-control w-full" id="reset-confirmation" type="password" formControlName="confirmation"
+          autocomplete="new-password" required />
+        @if (passwordForm.controls.confirmation.touched && passwordForm.hasError('mismatch')) {
+          <span class="field-error" role="alert">Las contraseñas no coinciden.</span>
+        }
+      </div>
+      <label class="flex items-start gap-2 text-sm">
+        <input type="checkbox" class="mt-1" formControlName="acknowledged" />
+        Confirmo que quiero cerrar todas sus sesiones y asignar esta contraseña temporal.
+      </label>
+    </fieldset>
+    <footer class="dialog-footer flex-wrap">
+      <button class="ghost-tw" type="button" [disabled]="resetting()" (click)="closePasswordReset()">Cancelar</button>
+      <button class="primary" type="submit" [disabled]="resetting() || passwordForm.invalid || !workerAccess()">
+        {{ resetting() ? 'Asignando…' : 'Asignar contraseña temporal' }}
+      </button>
+    </footer>
+  </form>
+</dialog>

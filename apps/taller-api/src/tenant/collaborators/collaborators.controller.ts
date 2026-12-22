@@ -3,14 +3,24 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { SensitiveRateLimit } from '../../common/decorators/sensitive-rate-limit.decorator';
+import { ResetPasswordDto } from '../../platform-users/dto/user.dto';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { JwtAuthGuard } from '../../auth/roles';
 import {
@@ -79,6 +89,21 @@ export class CollaboratorsController {
     @Body() input: WorkerAccountStatusDto,
   ) {
     return this.collaborators.account(user, id, input);
+  }
+
+  @Patch(':id/account/password')
+  @UseGuards(PermissionGuard)
+  @WorkshopAdministration()
+  @RequiresPermissions('users.manage')
+  @SensitiveRateLimit()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  resetPassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() input: ResetPasswordDto,
+  ) {
+    return this.collaborators.resetPassword(user, id, input.password);
   }
 
   @Post()
