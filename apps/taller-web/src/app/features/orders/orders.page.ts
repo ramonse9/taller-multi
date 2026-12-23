@@ -1,3 +1,5 @@
+import { SupplyDialogComponent } from "./supply-dialog.component";
+import { SupplyBadgeComponent } from "./supply-badge.component";
 import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
@@ -46,7 +48,7 @@ const booleanFromQuery = (value: string | null): boolean => value === "true";
 
 @Component({
   selector: "app-orders-page",
-  imports: [OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
+  imports: [SupplyDialogComponent, SupplyBadgeComponent, OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, ReactiveFormsModule, RouterLink, HistoryPage, OrderListVehicleComponent],
   templateUrl: "./orders.page.html",
   host: {
     class: "block min-h-screen",

@@ -1,0 +1,65 @@
+<dialog #dialog aria-labelledby="supplies-title"
+  class="m-auto max-h-[90dvh] w-[min(38rem,94vw)] overflow-hidden border-0 bg-[#fbfaf7] p-0 text-[#17251e] shadow-xl backdrop:bg-black/50 dark:bg-[#19283b] dark:text-[#edf4fb]"
+  (cancel)="$event.preventDefault(); close()" (click)="$event.target === dialog && close()">
+  <div class="flex max-h-[90dvh] flex-col">
+    <header class="flex items-start justify-between gap-3 border-b border-[var(--line)] p-4 sm:p-5">
+      <div class="min-w-0 [overflow-wrap:anywhere]">
+        <p class="eyebrow">Orden #{{ order()?.folio }}</p>
+        <h2 id="supplies-title" class="font-[var(--display)] text-2xl font-semibold">Insumos solicitados</h2>
+        @if (order(); as row) {
+          <p class="mt-1 text-sm">
+            @if ('mode' in row) {
+              {{ row.vehicle.brandName }} {{ row.vehicle.modelName }} {{ row.vehicle.year }} · {{ row.vehicle.licensePlate || 'Sin placa' }}
+            } @else {
+              {{ row.vehicle }} · {{ row.licensePlate || 'Sin placa' }}
+            }
+          </p>
+        }
+      </div>
+      <button type="button" class="secondary-tw min-h-11" autofocus (click)="close()">Cerrar</button>
+    </header>
+    @if (order(); as row) {
+      <div class="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 [overflow-wrap:anywhere]">
+        @if (error()) {
+          <p role="alert" class="field-error">{{ error() }}</p>
+          <button class="secondary-tw mt-3" type="button" (click)="open(row)">Reintentar</button>
+        } @else if (summary(); as data) {
+          @if ('assignee' in data) {
+            <p class="text-sm">Responsable: <strong>{{ data.assignee?.fullName || 'Sin asignar' }}</strong></p>
+          }
+          @for (group of groups(); track group.id) {
+            <section class="mt-4">
+              <h3 class="flex flex-wrap items-center gap-2 bg-[var(--cream)] px-3 py-2 font-semibold">
+                {{ group.name }} ({{ group.items.length }})
+                @if (group.current) {
+                  <span class="rounded-full bg-[#cfe9da] px-2 py-1 text-xs text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]">Responsable actual</span>
+                }
+              </h3>
+              <ul class="divide-y divide-[var(--line)]">
+                @for (item of group.items; track item.id) {
+                  <li class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-3 text-sm">
+                    <span class="min-w-0">{{ item.description }}</span>
+                    <strong class="min-w-0 font-[var(--mono)]">{{ quantity(item.quantity) }} {{ item.unit }}</strong>
+                  </li>
+                }
+              </ul>
+            </section>
+          } @empty {
+            <p class="mt-4 text-sm">Aún no se han solicitado insumos.</p>
+          }
+        } @else {
+          <p role="status">Cargando insumos…</p>
+        }
+      </div>
+      <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--line)] p-4 sm:p-5">
+        @if (lastCapture()) {
+          <span class="text-xs text-[var(--muted)]">Última captura: {{ lastCapture() }}</span>
+        }
+        <a class="primary ml-auto no-underline" queryParamsHandling="preserve"
+          [routerLink]="[!('mode' in row) ? '/worker-orders' : row.mode === 'simple' ? '/history' : ('view' in row ? '/history/service' : '/orders'), row.id]">
+          Ver orden →
+        </a>
+      </footer>
+    }
+  </div>
+</dialog>

@@ -1,3 +1,4 @@
+import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -68,4 +69,11 @@ export class RequestedSupplyDto {
 export class AdminRequestedSupplyDto extends RequestedSupplyDto {
   @ApiProperty({ format: 'uuid' }) createdByUserId!: string;
   @ApiProperty({ format: 'uuid' }) createdByEmployeeId!: string;
+}
+
+export class OrderSupplySummaryDto {
+  @ApiProperty({ type: CollaboratorResponseDto, nullable: true })
+  assignee!: CollaboratorResponseDto | null;
+  @ApiProperty({ type: [AdminRequestedSupplyDto] })
+  requestedSupplies!: AdminRequestedSupplyDto[];
 }

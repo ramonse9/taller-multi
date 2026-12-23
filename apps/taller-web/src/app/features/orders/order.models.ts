@@ -87,15 +87,30 @@ export interface RequestedSupply {
   createdAt: string;
 }
 
+export interface OrderSupplySummary {
+  assignee: Collaborator | null;
+  requestedSupplies: (RequestedSupply & { createdByEmployeeId: string })[];
+}
+
 export interface WorkerOrderSummary {
   id: string;
   folio: string;
   vehicle: string;
   licensePlate: string | null;
+  numeroSerie: string | null;
+}
+
+export interface WorkerOrderListItem extends WorkerOrderSummary {
+  hasOwnSupplyRequests: boolean;
+  supplyRequestCount: number;
+}
+
+export interface WorkerSupplySummary {
+  requestedSupplies: (RequestedSupply & { authorGroup: string; isCurrent: boolean })[];
 }
 
 export interface WorkerOrders {
-  items: WorkerOrderSummary[];
+  items: WorkerOrderListItem[];
   hasNextPage: boolean;
 }
 
@@ -110,6 +125,8 @@ export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
 );
 
 export interface HistoryOrder extends OrderIntake {
+  assigneeHasSupplyRequests?: boolean;
+  supplyRequestCount?: number;
   workshopTime?: string;
   requestedSupplies?: RequestedSupply[];
   assignee: Collaborator | null;
@@ -176,6 +193,8 @@ export interface OrderSummary extends OrderIntake {
 }
 
 export interface OrderListItem extends OrderSummary {
+  assigneeHasSupplyRequests?: boolean;
+  supplyRequestCount?: number;
   itemCount: number;
 }
 

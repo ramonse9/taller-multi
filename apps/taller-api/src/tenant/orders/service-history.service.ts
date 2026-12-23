@@ -1,8 +1,11 @@
 import { workshopClock } from '../workshop-clock';
-import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
+import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { OrderSupplySummaryDto, AdminRequestedSupplyDto } from './dto/requested-supply.dto';
+import { canViewAdminSupplies, supplyList } from './order-supply-requests';
+import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
@@ -49,6 +52,7 @@ export class ServiceHistoryService {
   constructor(
     private readonly assignments: OrderAssignmentService,
     private readonly tenant: TenantSessionService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   list(
@@ -68,7 +72,7 @@ export class ServiceHistoryService {
         if (!vehicles.length) throw new NotFoundException('Vehículo no encontrado');
       }
       const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o', query.assigneeId);
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o', query.assigneeId, 'mixed');
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
         AND ($4::text IS NULL OR o.payment_status = $4)
@@ -113,6 +117,27 @@ export class ServiceHistoryService {
             : visit,
         ),
       };
+    });
+  }
+
+  supplies(user: AuthenticatedUser, mode: 'simple' | 'monetary', id: string): Promise<OrderSupplySummaryDto> {
+    if (!canViewAdminSupplies(user)) throw new ForbiddenException('Acceso restringido a administradores');
+    return this.tenant.run(user, async (runner, name) => {
+      await this.subscriptions.assertOrderAssignmentEnabled(runner, user.companyId);
+      const schema = quoteIdentifier(name);
+      const simple = mode === 'simple';
+      const table = simple ? 'history_orders' : 'orders';
+      const [order] = await runner.manager.query<Pick<OrderSupplySummaryDto, 'assignee'>[]>(
+        `SELECT ${assigneeSql(schema, 'o')}
+         FROM ${schema}.${table} o WHERE o.id = $1 FOR SHARE OF o`,
+        [id],
+      );
+      if (!order) throw new NotFoundException('Orden no encontrada');
+      const requestedSupplies = await runner.manager.query<AdminRequestedSupplyDto[]>(
+        supplyList(schema, simple, true),
+        [id],
+      );
+      return { ...order, requestedSupplies };
     });
   }
 

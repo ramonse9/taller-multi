@@ -31,6 +31,10 @@
           <span>{{ current.color }}</span>
           @if (current.mileageKm !== null) { <span>{{ mileage(current.mileageKm) }}</span> }
         </div>
+        <p class="mt-2 flex flex-wrap gap-x-2 text-sm">
+          <span class="text-[var(--muted)]">Número de serie:</span>
+          <strong class="font-[var(--mono)]">{{ current.numeroSerie || 'Sin registrar' }}</strong>
+        </p>
       </div>
       <div class="p-4 sm:p-5">
         <h2 class="eyebrow">TRABAJO DE LA ORDEN</h2>

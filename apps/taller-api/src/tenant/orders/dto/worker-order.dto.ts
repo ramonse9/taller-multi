@@ -19,10 +19,26 @@ export class WorkerOrderSummaryDto {
   @ApiProperty() folio!: string;
   @ApiProperty() vehicle!: string;
   @ApiProperty({ type: String, nullable: true }) licensePlate!: string | null;
+  @ApiProperty({ type: String, nullable: true }) numeroSerie!: string | null;
+}
+
+export class WorkerOrderListItemDto extends WorkerOrderSummaryDto {
+  @ApiProperty({ description: 'El colaborador actual ya solicitó insumos en esta orden.' })
+  hasOwnSupplyRequests!: boolean;
+  @ApiProperty() supplyRequestCount!: number;
+}
+
+export class WorkerSupplyItemDto extends RequestedSupplyDto {
+  @ApiProperty({ description: 'Grupo de autor local a esta consulta.' }) authorGroup!: string;
+  @ApiProperty() isCurrent!: boolean;
+}
+
+export class WorkerSupplySummaryDto {
+  @ApiProperty({ type: [WorkerSupplyItemDto] }) requestedSupplies!: WorkerSupplyItemDto[];
 }
 
 export class WorkerOrderPageDto {
-  @ApiProperty({ type: [WorkerOrderSummaryDto] }) items!: WorkerOrderSummaryDto[];
+  @ApiProperty({ type: [WorkerOrderListItemDto] }) items!: WorkerOrderListItemDto[];
   @ApiProperty() hasNextPage!: boolean;
 }
 

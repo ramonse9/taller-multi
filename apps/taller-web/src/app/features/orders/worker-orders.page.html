@@ -17,16 +17,25 @@
   @if (loading()) {
     <p role="status">Cargando órdenes…</p>
   } @else if (result(); as orders) {
+    <app-supply-dialog #supplyDialog />
     <ul class="grid gap-3">
       @for (order of orders.items; track order.id) {
-        <li class="min-w-0">
+        <li class="form-card-tw min-w-0 hover:border-[var(--orange)]">
           <a [routerLink]="['/worker-orders', order.id]" queryParamsHandling="preserve"
-            class="form-card-tw grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 hover:border-[var(--orange)] focus-visible:outline-2 focus-visible:outline-[var(--orange)] sm:p-5">
+            class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 p-4 focus-visible:outline-2 focus-visible:outline-[var(--orange)] sm:p-5">
             <strong class="font-[var(--mono)] text-sm text-[var(--orange-dark)] [overflow-wrap:anywhere]">Orden #{{ order.folio }}</strong>
             <span class="max-w-32 bg-[var(--cream)] px-2 py-1 text-center font-[var(--mono)] text-sm [overflow-wrap:anywhere]">{{ order.licensePlate || 'Sin placa' }}</span>
             <span class="text-lg font-bold [overflow-wrap:anywhere]">{{ order.vehicle }}</span>
             <span class="justify-self-end text-sm font-bold text-[var(--orange-dark)]">Abrir →</span>
+            <span class="col-span-2 flex flex-wrap gap-x-2 text-sm">
+              <span class="text-[var(--muted)]">Número de serie:</span>
+              <strong class="font-[var(--mono)] [overflow-wrap:anywhere]">{{ order.numeroSerie || 'Sin registrar' }}</strong>
+            </span>
           </a>
+          @if (order.supplyRequestCount) {
+            <app-supply-badge class="px-4 pb-4 sm:px-5 sm:pb-5"
+              [order]="order" (inspect)="supplyDialog.open(order)" />
+          }
         </li>
       } @empty {
         <li role="status" class="form-card-tw p-5">{{ page() > 1 ? 'No hay más órdenes.' : (appliedSearch ? 'No hay órdenes asignadas que coincidan con tu búsqueda.' : 'No tienes órdenes asignadas.') }}</li>

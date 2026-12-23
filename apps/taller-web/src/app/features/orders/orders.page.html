@@ -36,6 +36,7 @@
     @if (serviceHistory) {
     <app-service-history-list />
     } @else {
+    <app-supply-dialog #supplyDialog />
     @if (vehicleId) { <div class="mb-4"><app-vehicle-history-print [vehicleId]="vehicleId" /></div> }
     @if (customerId || vehicleId) {
     <div
@@ -214,6 +215,9 @@
             <div class="mt-3 break-words">
               <span class="detail-label">Responsable</span>
               <span [class.order-unassigned]="!order.assignee">{{ order.assignee?.fullName ?? 'Sin asignar' }}</span>
+              @if (order.supplyRequestCount) {
+                <app-supply-badge class="mt-1" [order]="order" (inspect)="supplyDialog.open(order)" />
+              }
             </div>
           }
           <div class="mt-4 flex flex-wrap items-end justify-between gap-4">
@@ -312,6 +316,9 @@
               @if (assignment()) {
               <td class="max-w-56 break-words p-4">
                 <span [class.order-unassigned]="!order.assignee">{{ order.assignee?.fullName ?? 'Sin asignar' }}</span>
+                @if (order.supplyRequestCount) {
+                  <app-supply-badge class="mt-1" [order]="order" (inspect)="supplyDialog.open(order)" />
+                }
               </td>
               }
               <td class="p-4">{{ order.itemCount }}</td>

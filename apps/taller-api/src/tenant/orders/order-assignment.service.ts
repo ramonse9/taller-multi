@@ -1,3 +1,4 @@
+import { assigneeSuppliesSql, canViewAdminSupplies } from './order-supply-requests';
 import {
   BadRequestException,
   ForbiddenException,
@@ -12,6 +13,11 @@ import { SubscriptionsService } from '../../subscriptions/subscriptions.service'
 export function assigneePredicate(alias: 'o' | 'service_order', parameter: number): string {
   const value = '$' + parameter;
   return `(${value}::text IS NULL OR ${alias}.assignee_id IS NOT DISTINCT FROM NULLIF(${value}, 'unassigned')::uuid)`;
+}
+
+export function assigneeSql(schema: string, alias: 'o' | 'service_order'): string {
+  return `(SELECT json_build_object('id', e.id, 'fullName', e.full_name, 'isActive', e.is_active)
+      FROM ${schema}.employees e WHERE e.id = ${alias}.assignee_id) AS assignee`;
 }
 
 @Injectable()
@@ -59,6 +65,7 @@ export class OrderAssignmentService {
     user: AuthenticatedUser,
     alias: 'o' | 'service_order',
     assigneeFilter?: string,
+    listMode?: 'simple' | 'monetary' | 'mixed',
   ): Promise<string> {
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
     if (!settings.enabled) {
@@ -66,7 +73,10 @@ export class OrderAssignmentService {
         throw new ForbiddenException('La asignación de órdenes está deshabilitada');
       return 'NULL::json AS assignee';
     }
-    return `(SELECT json_build_object('id', e.id, 'fullName', e.full_name, 'isActive', e.is_active)
-      FROM ${schema}.employees e WHERE e.id = ${alias}.assignee_id) AS assignee`;
+    const assignee = assigneeSql(schema, alias);
+    if (!listMode || !canViewAdminSupplies(user)) return assignee;
+    return `${assignee},
+      ${assigneeSuppliesSql(schema, alias, listMode)} AS "assigneeHasSupplyRequests",
+      ${assigneeSuppliesSql(schema, alias, listMode, 'count')} AS "supplyRequestCount"`;
   }
 }

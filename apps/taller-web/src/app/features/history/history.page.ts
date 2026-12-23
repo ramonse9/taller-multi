@@ -1,3 +1,5 @@
+import { SupplyDialogComponent } from "../orders/supply-dialog.component";
+import { SupplyBadgeComponent } from "../orders/supply-badge.component";
 import { OrderAssigneeSelectComponent, workshopAssignment } from "../orders/order-assignee-select.component";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { VehicleHistoryPrintComponent } from "../vehicles/vehicle-history-print.component";
@@ -25,7 +27,7 @@ import { HISTORY_PAYMENT_NAMES, ORDER_STATUS_NAMES, ServiceVisit } from "../orde
 
 @Component({
   selector: "app-service-history-list",
-  imports: [OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
+  imports: [SupplyDialogComponent, SupplyBadgeComponent, OrderAssigneeSelectComponent, VehicleHistoryPrintComponent,OrderListCustomerComponent, RouterLink, OrderListVehicleComponent, WorkPreviewComponent],
   templateUrl: "./history.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

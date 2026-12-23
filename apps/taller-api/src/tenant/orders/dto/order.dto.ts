@@ -499,6 +499,10 @@ export class OrderResponseDto extends OrderSummaryResponseDto {
 }
 
 export class OrderListItemResponseDto extends OrderSummaryResponseDto {
+  @ApiPropertyOptional({ description: 'El responsable actual registró insumos en esta orden.' })
+  assigneeHasSupplyRequests?: boolean;
+  @ApiPropertyOptional({ description: 'Total de renglones de insumos de todos los colaboradores.' })
+  supplyRequestCount?: number;
   @ApiProperty() itemCount!: number;
 }
 

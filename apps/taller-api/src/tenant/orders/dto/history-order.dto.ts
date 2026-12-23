@@ -87,6 +87,10 @@ export class HistoryOrderActionsDto {
   @ApiProperty({ enum: OrderStatus, isArray: true }) allowedStatuses!: OrderStatus[];
 }
 export class HistoryOrderSummaryDto {
+  @ApiPropertyOptional({ description: 'El responsable actual registró insumos en esta orden.' })
+  assigneeHasSupplyRequests?: boolean;
+  @ApiPropertyOptional({ description: 'Total de renglones de insumos de todos los colaboradores.' })
+  supplyRequestCount?: number;
   @ApiProperty({ type: CollaboratorResponseDto, nullable: true })
   assignee!: CollaboratorResponseDto | null;
   @ApiProperty({ type: HistoryTrackingDto }) tracking!: HistoryTrackingDto;
@@ -149,6 +153,8 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'folio',
   'externalFolio',
   'assignee',
+  'assigneeHasSupplyRequests',
+  'supplyRequestCount',
   'mileageKm',
   'openedAt',
   'closedAt',

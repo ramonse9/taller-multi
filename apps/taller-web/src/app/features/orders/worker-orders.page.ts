@@ -1,3 +1,5 @@
+import { SupplyDialogComponent } from "./supply-dialog.component";
+import { SupplyBadgeComponent } from "./supply-badge.component";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -20,7 +22,7 @@ import { OrdersService } from "./orders.service";
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, RouterLink, OrderRefreshComponent],
+  imports: [SupplyBadgeComponent, SupplyDialogComponent, ReactiveFormsModule, RouterLink, OrderRefreshComponent],
   templateUrl: "./worker-orders.page.html",
 })
 export class WorkerOrdersPage {

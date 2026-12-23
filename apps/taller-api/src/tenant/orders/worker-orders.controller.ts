@@ -26,6 +26,7 @@ import {
   WorkerOrderDetailDto,
   WorkerOrderPageDto,
   WorkerOrderQueryDto,
+  WorkerSupplySummaryDto,
 } from './dto/worker-order.dto';
 import { WorkerOrdersService } from './worker-orders.service';
 
@@ -55,6 +56,18 @@ export class WorkerOrdersController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.orders.getOne(user, id);
+  }
+
+  @Get(':id/supply-requests')
+  @AllowWorker()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: WorkerSupplySummaryDto })
+  @ApiNotFoundResponse({ description: 'Orden no encontrada' })
+  supplySummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.orders.supplySummary(user, id);
   }
 
   @Post(':id/supply-requests')

@@ -1444,7 +1444,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await create({ assigneeId: first.id })).status).toBe(422);
       expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
       expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
+      const suppliesPath = '/service-history/' + (planCode === 'history' ? 'simple' : 'monetary') + '/' + old.body.id + '/supply-requests';
+      expect((await request('GET', suppliesPath, { token: reader })).status).toBe(403);
       await configure(tenant, false, false);
+      expect((await request('GET', suppliesPath, { token })).status).toBe(403);
       expect((await request('GET', optionsPath, { token })).status).toBe(403);
       for (const route of [path, '/service-history']) {
         expect((await request('GET', route + '?assigneeId=unassigned', { token })).status).toBe(403);
@@ -1456,6 +1459,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       for (const listPath of [path, '/service-history']) {
         const list = await request<{ items: Assigned[] }>('GET', listPath, { token });
         expect(list.body.items.find((order) => order.id === old.body.id)?.assignee).toEqual(second);
+        const restricted = await request<{ items: Assigned[] }>('GET', listPath, { token: reader });
+        expect(restricted.body.items.length).toBeGreaterThan(0);
+        for (const item of restricted.body.items) {
+          expect(item).not.toHaveProperty('assigneeHasSupplyRequests');
+          expect(item).not.toHaveProperty('supplyRequestCount');
+        }
       }
       expect((await edit({ assigneeId: null })).body.assignee).toBeNull();
       expect((await create({})).status).toBe(201);
@@ -1681,6 +1690,9 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           folio: '1',
           vehicle: brand.name + ' ' + model.name + ' 2024',
           licensePlate: 'XYZ-123',
+          numeroSerie: null,
+          hasOwnSupplyRequests: false,
+          supplyRequestCount: 0,
         },
       ]);
       expect((await request('GET', path + '/' + assigned.id, { token: worker })).status).toBe(403);
@@ -1782,6 +1794,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
             year: 2024,
             color: 'Gris',
             licensePlate: 'MIS-789',
+            numeroSerie: '1HGBH41JXMN109186',
           },
         },
       );
@@ -2053,6 +2066,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         externalFolio: null,
         vehicle: brand.body.name + ' ' + model.body.name + ' 2024',
         licensePlate: 'MIS-789',
+        numeroSerie: '1HGBH41JXMN109186',
         color: 'Gris',
         mileageKm: 83000,
         status: 'in_progress',
@@ -2080,6 +2094,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       }
       for (const query of ['mis-789', 'modelo', '2024']) {
         const result = await list(ana.token, '?limit=1&search=' + query);
+        expect(result.body.items[0]).toHaveProperty('numeroSerie', '1HGBH41JXMN109186');
         expect(result.body.items.map((row) => row.id)).toEqual([own.id]);
         expect(result.body.hasNextPage).toBe(false);
       }
@@ -2153,6 +2168,50 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const outside = await other.order();
       if (simple) expect((await local.configure(false)).status).toBe(200);
       const item = { description: 'Filtro interno', quantity: 2, unit: 'pza' };
+      const assigned = async (token: string) => {
+        const result = await request<{ items: { id: string; hasOwnSupplyRequests: boolean }[] }>(
+          'GET', '/worker-orders', { token },
+        );
+        expect(result.status).toBe(200);
+        return result.body.items.find((row) => row.id === own.id);
+      };
+      const suppliesUrl = '/service-history/' + (simple ? 'simple' : 'monetary') + '/' + own.id + '/supply-requests';
+      expect((await request('GET', suppliesUrl, { token: ana.token })).status).toBe(403);
+      expect((await request('GET', suppliesUrl, { token: other.token })).status).toBe(404);
+      const workerSummary = (token: string, id = own.id) =>
+        request<{ requestedSupplies: (RequestedSupplyDto & { authorGroup: string; isCurrent: boolean })[] }>(
+          'GET', '/worker-orders/' + id + '/supply-requests', { token },
+        );
+      expect((await workerSummary(local.token)).status).toBe(403);
+      expect((await workerSummary(eva.token)).status).toBe(404);
+      expect((await workerSummary(ana.token, outside.id)).status).toBe(404);
+      expect((await workerSummary(ana.token, unassigned.id)).status).toBe(404);
+      const checkBadge = async (expected: boolean, count: number, token = ana.token) => {
+        const listing = await assigned(token);
+        expect(listing).toMatchObject({ hasOwnSupplyRequests: expected, supplyRequestCount: count });
+        expect(listing).not.toHaveProperty('requestedSupplies');
+        const worker = await workerSummary(token);
+        expect(worker.status).toBe(200);
+        expect(worker.body.requestedSupplies).toHaveLength(count);
+        const summary = await request<{ requestedSupplies: AdminRequestedSupplyDto[] }>(
+          'GET', suppliesUrl, { token: local.token },
+        );
+        expect(summary.status).toBe(200);
+        expect(summary.body.requestedSupplies).toHaveLength(count);
+        for (const route of [path, '/service-history']) {
+          const result = await request<{ items: { id: string; assigneeHasSupplyRequests: boolean }[] }>(
+            'GET', route, { token: local.token },
+          );
+          expect(result.status).toBe(200);
+          const row = result.body.items.find((order) => order.id === own.id);
+          expect(row?.assigneeHasSupplyRequests).toBe(expected);
+          expect(row).toHaveProperty('supplyRequestCount', count);
+          expect(row).not.toHaveProperty('requestedSupplies');
+          expect(result.body.items.find((order) => order.id === unassigned.id)?.assigneeHasSupplyRequests).toBe(false);
+        }
+      };
+      await checkBadge(false, 0);
+      expect((await assigned(ana.token))?.hasOwnSupplyRequests).toBe(false);
       const submit = (token: string, items: unknown = [item], id = own.id) =>
         request<RequestedSupplyDto[]>('POST', '/worker-orders/' + id + '/supply-requests', {
           token,
@@ -2241,6 +2300,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         },
       ]);
       expect((await detail(ana.token)).body.requestedSupplies).toEqual(first.body);
+      expect((await assigned(ana.token))?.hasOwnSupplyRequests).toBe(true);
+      await checkBadge(true, 2);
       const saved = first.body.map((row) => ({
         ...row,
         createdByUserId: ana.userId,
@@ -2267,8 +2328,29 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ).toBe(200);
       expect((await submit(ana.token)).status).toBe(404);
       expect((await detail(eva.token)).body.requestedSupplies).toEqual(first.body);
+      expect(await assigned(ana.token)).toBeUndefined();
+      expect((await assigned(eva.token))?.hasOwnSupplyRequests).toBe(false);
+      expect((await workerSummary(ana.token)).status).toBe(404);
+      await checkBadge(false, 2, eva.token);
       const second = await submit(eva.token);
       expect(second.status).toBe(201);
+      expect((await assigned(eva.token))?.hasOwnSupplyRequests).toBe(true);
+      await checkBadge(true, 3, eva.token);
+      const captures = (await workerSummary(eva.token)).body.requestedSupplies;
+      expect(captures[0]?.authorGroup).not.toBe(captures[2]?.authorGroup);
+      expect(captures).toEqual([
+        ...first.body.map(row => ({ ...row, authorGroup: expect.any(String), isCurrent: false })),
+        { ...second.body[0], authorGroup: expect.any(String), isCurrent: true },
+      ]);
+      expect(captures[0]?.authorGroup).toBe(captures[1]?.authorGroup);
+      expect((await request('GET', suppliesUrl, { token: local.token })).body).toMatchObject({
+        assignee: { id: eva.id },
+        requestedSupplies: [
+          { createdByEmployeeId: ana.id },
+          { createdByEmployeeId: ana.id },
+          { createdByEmployeeId: eva.id },
+        ],
+      });
       expect(
         (
           await request('PATCH', '/collaborators/' + ana.id, {
@@ -2301,6 +2383,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         ).status,
       ).toBe(200);
       expect((await submit(eva.token)).status).toBe(401);
+      expect((await workerSummary(eva.token)).status).toBe(401);
       expect((await admin()).body.requestedSupplies).toHaveLength(3);
     },
   );

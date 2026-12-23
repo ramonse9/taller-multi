@@ -1,5 +1,5 @@
 import { RequestSuppliesDto, RequestedSupplyDto } from './dto/requested-supply.dto';
-import { supplyColumns, supplyList, supplyOrderColumn } from './order-supply-requests';
+import { assigneeSuppliesSql, supplyColumns, supplyList, supplyOrderColumn } from './order-supply-requests';
 import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { activeWorkerEmployee } from '../../auth/worker-access';
@@ -11,13 +11,16 @@ import {
   WorkerOrderDetailDto,
   WorkerOrderPageDto,
   WorkerOrderQueryDto,
-  WorkerOrderSummaryDto,
+  WorkerOrderListItemDto,
+  WorkerSupplyItemDto,
+  WorkerSupplySummaryDto,
 } from './dto/worker-order.dto';
 import { historyTracking } from './history-tracking';
 import { orderSearchPattern } from './order-rules';
 
 const vehicleName = "concat_ws(' ', b.name, m.name, v.model_year)";
-const summary = `o.id, o.folio::text, ${vehicleName} AS vehicle, v.license_plate AS "licensePlate"`;
+const summary = `o.id, o.folio::text, ${vehicleName} AS vehicle,
+  v.license_plate AS "licensePlate", v.serial_number AS "numeroSerie"`;
 
 @Injectable()
 export class WorkerOrdersService {
@@ -45,9 +48,12 @@ export class WorkerOrdersService {
 
   list(user: AuthenticatedUser, query: WorkerOrderQueryDto): Promise<WorkerOrderPageDto> {
     return this.tenants.run(user, async (runner, schema) => {
-      const { employeeId, from } = await this.assignedOrders(runner, schema, user);
-      const rows = await runner.manager.query<WorkerOrderSummaryDto[]>(
-        `SELECT ${summary} ${from}
+      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+      const rows = await runner.manager.query<WorkerOrderListItemDto[]>(
+        `SELECT ${summary},
+           ${assigneeSuppliesSql(tenant, 'o', simple ? 'simple' : 'monetary')} AS "hasOwnSupplyRequests",
+           ${assigneeSuppliesSql(tenant, 'o', simple ? 'simple' : 'monetary', 'count')} AS "supplyRequestCount"
+         ${from}
          AND ($2 = '%%' OR o.folio::text ILIKE $2 ESCAPE '\\'
            OR v.license_plate ILIKE $2 ESCAPE '\\' OR ${vehicleName} ILIKE $2 ESCAPE '\\')
          ORDER BY o.opened_at DESC, o.id DESC LIMIT $3 OFFSET $4`,
@@ -88,6 +94,28 @@ export class WorkerOrdersService {
         [id],
       );
       return { ...order, requestedSupplies };
+    });
+  }
+
+  supplySummary(user: AuthenticatedUser, id: string): Promise<WorkerSupplySummaryDto> {
+    return this.tenants.run(user, async (runner, schema) => {
+      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+      const [order] = await runner.manager.query<{ id: string }[]>(
+        `SELECT o.id ${from} AND o.id = $2 FOR SHARE OF o`,
+        [employeeId, id],
+      );
+      if (!order) throw new NotFoundException('Orden no encontrada');
+
+      // Separate namesakes without exposing employee or account identifiers.
+      const requestedSupplies = await runner.manager.query<WorkerSupplyItemDto[]>(
+        `SELECT ${supplyColumns},
+                dense_rank() OVER (ORDER BY r.created_by_employee_id)::text AS "authorGroup",
+                r.created_by_employee_id = $2 AS "isCurrent"
+           FROM ${tenant}.order_supply_requests r
+          WHERE r.${supplyOrderColumn(simple)} = $1 ORDER BY r.id`,
+        [id, employeeId],
+      );
+      return { requestedSupplies };
     });
   }
 

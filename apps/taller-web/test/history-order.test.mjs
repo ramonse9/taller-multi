@@ -2755,3 +2755,85 @@ test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con
   assert.equal(adminSupplies(auth("worker"), rows), null);
   assert.equal(adminSupplies(auth("admin", false), rows), null);
 });
+
+const { SupplyDialogComponent, groupSupplies } =
+  await import("../src/app/features/orders/supply-dialog.component.ts");
+
+test("el diálogo agrupa insumos por colaborador aunque coincidan nombres o cambien al capturar", () => {
+  const data = {
+    assignee: { id: "b", fullName: "Alex" },
+    requestedSupplies: [
+      { id: "1", createdByEmployeeId: "a", createdByName: "Alejandro" },
+      { id: "2", createdByEmployeeId: "b", createdByName: "Alex" },
+      { id: "3", createdByEmployeeId: "a", createdByName: "Alex" },
+    ],
+  };
+  const groups = groupSupplies(data);
+  assert.deepEqual(groups.map(g => [g.name, g.current, g.items.map(i => i.id)]), [
+    ["Alex", true, ["2"]],
+    ["Alex", false, ["1", "3"]],
+  ]);
+  assert.equal(groupSupplies({ ...data, assignee: null }).some(g => g.current), false);
+  assert.deepEqual(groupSupplies({ ...data, requestedSupplies: [] }), []);
+});
+
+test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al cambiar de taller", t => {
+  const f = fixture(t, ["orders.view"]);
+  const user = signal({ id: "a", role: "admin", companyId: "taller-a" });
+  f.auth.user = user;
+  const dialog = f.component(SupplyDialogComponent);
+  f.http.expectNone(() => true);
+  dialog.open(order);
+  const pending = f.request("GET", "service-history/simple/visit/supply-requests");
+  dialog.close();
+  assert.equal(pending.cancelled, true);
+  const other = { id: "otra", mode: "monetary" };
+  const query = () => f.request("GET", "service-history/monetary/otra/supply-requests");
+  dialog.open(other);
+  query().flush(null, { status: 503, statusText: "Unavailable" });
+  assert.ok(dialog.error());
+  assert.equal(dialog.summary(), null);
+  dialog.open(other);
+  query().flush({
+    assignee: null,
+    requestedSupplies: [
+      { id: "1", createdByEmployeeId: "b", createdByName: "Eva", createdAt: "2026-12-21T15:00:00Z" },
+    ],
+  });
+  assert.equal(dialog.error(), "");
+  assert.equal(dialog.groups().length, 1);
+  assert.ok(dialog.lastCapture());
+  user.update(u => ({ ...u, companyId: "taller-b" }));
+  f.auth.contextUpdated.next();
+  assert.equal(dialog.order(), null);
+  assert.deepEqual(dialog.groups(), []);
+  assert.equal(dialog.lastCapture(), "");
+});
+
+test("Mis órdenes consulta insumos como trabajador y separa autores homónimos sin identificadores personales", t => {
+  const f = fixture(t, []);
+  f.auth.user = workerUser;
+  const dialog = f.component(SupplyDialogComponent);
+  const row = { id: "visit", hasOwnSupplyRequests: true, supplyRequestCount: 3 };
+  const query = () => f.request("GET", "worker-orders/visit/supply-requests");
+  dialog.open(row);
+  query().flush({
+    requestedSupplies: [
+      { id: "1", createdByName: "Alex", authorGroup: "1", isCurrent: false },
+      { id: "2", createdByName: "Alex", authorGroup: "2", isCurrent: true },
+      { id: "3", createdByName: "Alex", authorGroup: "1", isCurrent: false },
+    ],
+  });
+  assert.deepEqual(dialog.groups().map(g => [g.current, g.items.map(i => i.id)]), [
+    [true, ["2"]], [false, ["1", "3"]],
+  ]);
+  dialog.close();
+  dialog.open(row);
+  query().flush(null, { status: 404, statusText: "Not found" });
+  assert.ok(dialog.error());
+  assert.deepEqual(dialog.groups(), []);
+  dialog.open(row);
+  const pending = query();
+  dialog.close();
+  assert.ok(pending.cancelled);
+});

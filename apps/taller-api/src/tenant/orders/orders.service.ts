@@ -44,6 +44,8 @@ import {
 import { unknownOrderItemCostSql } from './order-cost-rules';
 
 interface OrderRow {
+  assigneeHasSupplyRequests?: boolean;
+  supplyRequestCount?: number;
   assignee: OrderSummaryResponseDto['assignee'];
   id: string;
   folio: string;
@@ -203,7 +205,7 @@ export class OrdersService {
         phoneSearchPattern(query.search ?? ''),
         query.assigneeId ?? null,
       ];
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order', query.assigneeId);
+      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order', query.assigneeId, 'monetary');
       const where = `($1::text IS NULL OR service_order.status = $1)
         AND ($2::uuid IS NULL OR service_order.customer_id = $2)
         AND ($3::uuid IS NULL OR service_order.vehicle_id = $3)
@@ -1198,6 +1200,8 @@ export class OrdersService {
   private toListResponse(row: OrderRow): OrderListItemResponseDto {
     return {
       ...this.toBaseResponse(row),
+      assigneeHasSupplyRequests: row.assigneeHasSupplyRequests,
+      supplyRequestCount: row.supplyRequestCount,
       itemCount: Number(row.item_count),
     };
   }

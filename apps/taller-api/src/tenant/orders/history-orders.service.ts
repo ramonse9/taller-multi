@@ -61,6 +61,7 @@ export class HistoryOrdersService {
         user,
         'o',
         query.assigneeId,
+        'simple',
       );
       const from = `${orderFrom(quoteIdentifier(schemaName))}
         WHERE ($1::uuid IS NULL OR c.id=$1) AND ($2::uuid IS NULL OR v.id=$2)

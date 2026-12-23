@@ -1,3 +1,4 @@
+<app-supply-dialog #supplyDialog />
 @if (filters().get('vehicleId'); as vehicleId) {
   <div class="mb-4"><app-vehicle-history-print [vehicleId]="vehicleId" /></div>
 }
@@ -88,6 +89,9 @@
         <td class="min-w-0 align-top [overflow-wrap:anywhere] lg:px-2 lg:py-4">
           <span class="detail-label lg:hidden">Responsable</span>
           <span [class.order-unassigned]="!visit.assignee">{{ visit.assignee?.fullName ?? 'Sin asignar' }}</span>
+          @if (visit.supplyRequestCount) {
+            <app-supply-badge class="mt-1" [order]="visit" (inspect)="supplyDialog.open(visit)" />
+          }
         </td>
         }
         <td class="min-w-0 align-top lg:px-3 lg:py-4">

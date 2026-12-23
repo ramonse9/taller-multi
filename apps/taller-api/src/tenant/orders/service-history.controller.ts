@@ -1,4 +1,13 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseEnumPipe,
+  ParseUUIDPipe,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiForbiddenResponse,
   ApiBadRequestResponse,
@@ -19,6 +28,8 @@ import {
   VehicleServiceHistoryDto,
   VehicleServiceVisitDto,
 } from './dto/history-order.dto';
+import { OrderSupplySummaryDto } from './dto/requested-supply.dto';
+import { OrderReminderMode } from '../order-reminders/order-reminder.model';
 import { ServiceHistoryService } from './service-history.service';
 
 @ApiTags('service-history')
@@ -45,6 +56,17 @@ export class ServiceHistoryController {
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryOrderQueryDto) {
     return this.visits.list(user, query);
+  }
+
+  @Get(':mode/:id/supply-requests')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: OrderSupplySummaryDto })
+  supplies(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('mode', new ParseEnumPipe(OrderReminderMode)) mode: OrderReminderMode,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.visits.supplies(user, mode, id);
   }
 
   @Get(':id')
