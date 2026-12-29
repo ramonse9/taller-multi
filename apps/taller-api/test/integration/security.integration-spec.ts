@@ -1871,6 +1871,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         worker,
         order,
         configure,
+        clientId: client.body.id,
         vehicleId: vehicle.body.id,
         companyId: tenant.company.id,
         schema: tenant.company.schemaName,
@@ -2313,14 +2314,6 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await admin()).body).toEqual({ ...before, workshopTime, observations: saved });
       expect(await balances()).toEqual(initial);
       expect((await request('GET', path + '/' + own.id, { token: other.token })).status).toBe(404);
-      for (const route of [
-        path + '/' + own.id + '/pdf',
-        '/vehicles/' + local.vehicleId + '/orders/pdf',
-      ]) {
-        const pdf = await requestBinary(route, local.token);
-        expect(pdf.status).toBe(200);
-        expect(pdfText(pdf.body)).not.toMatch(/Filtro interno|Aceite interno/);
-      }
       expect(
         (
           await request('PATCH', path + '/' + own.id, {
@@ -2335,7 +2328,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await assigned(eva.token))?.hasOwnObservations).toBe(false);
       expect((await workerSummary(ana.token)).status).toBe(404);
       await checkBadge(false, 2, eva.token);
-      const maxText = '🚙'.repeat(500);
+      const maxText = 'Seguimiento privado ' + '🚙'.repeat(480);
       const second = await submit(eva.token, [{ observation: maxText }]);
       expect(second.status).toBe(201);
       expect(second.body[0]?.observation).toBe(maxText);
@@ -2378,13 +2371,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         `INSERT INTO ${schema}.order_supply_requests
            (${simple ? 'history_order_id' : 'service_order_id'}, description, quantity, unit,
             created_by_user_id, created_by_employee_id, created_by_name)
-         VALUES ($1, 'Aceite', 1.500, 'L', $2, $3, 'Ana')`,
+         VALUES ($1, 'Aceite reservado', 1.500, 'L', $2, $3, 'Ana')`,
         [own.id, ana.userId, ana.id],
       );
       const legacy = (await detail(eva.token)).body.observations[3];
       expect(legacy).toEqual({
         id: expect.any(String),
-        observation: 'Aceite — 1.5 L',
+        observation: 'Aceite reservado — 1.5 L',
         createdByName: 'Ana',
         createdAt: expect.any(String),
       });
@@ -2394,6 +2387,18 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       );
       expect(projected.status).toBe(200);
       expect(projected.body.observations).toEqual([...first.body, ...second.body, legacy]);
+      const historyPdf = `/vehicles/${local.vehicleId}/orders/pdf`;
+      for (const route of [
+        `${path}/${own.id}/pdf`,
+        historyPdf,
+        `${historyPdf}?clientId=${local.clientId}`,
+      ]) {
+        const pdf = await requestBinary(route, local.token);
+        expect(pdf.status).toBe(200);
+        const text = pdfText(pdf.body);
+        expect(text).toContain('Cambiar balatas');
+        expect(text).not.toMatch(/Filtro interno|Aceite interno|Seguimiento privado|Aceite reservado/);
+      }
       expect(await balances()).toEqual(initial);
       expect((await submit(ana.token)).status).toBe(401);
       expect(

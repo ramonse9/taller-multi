@@ -165,7 +165,7 @@ ajuste, incluso al cambiar de plan. El listado de suscripciones de plataforma in
 
 - `enabled` permite asignar órdenes a colaboradores.
 - `assigneeRequired` exige un responsable al registrar una orden.
-- `workerAccessEnabled` permite que el trabajador acceda a sus órdenes y capture insumos.
+- `workerAccessEnabled` permite que el colaborador consulte sus órdenes asignadas y agregue observaciones internas.
 
 Las dos últimas opciones son independientes. Si la asignación está deshabilitada, ambas
 quedan inactivas y la API rechaza los intentos explícitos de habilitarlas. Los ajustes previos
@@ -181,6 +181,27 @@ si el colaborador fue desactivado o la orden antigua sigue sin responsable. Envi
 identificador reasigna la orden. Enviar `null` permite quitar al responsable cuando la
 asignación es opcional. Listados y detalles devuelven `assignee` con `id`, `fullName` e
 `isActive`, o `null` cuando no hay responsable visible.
+
+#### Observaciones internas en Mis órdenes
+
+En órdenes de servicio y en Historial, un colaborador con acceso activo puede consultar y
+agregar observaciones únicamente en sus órdenes asignadas. Al reasignar una orden, el nuevo
+responsable puede leer las observaciones anteriores. Cada registro conserva su texto, autor,
+fecha y hora de captura.
+
+- `GET /api/worker-orders/:id/observations` devuelve las observaciones de la orden asignada.
+- `POST /api/worker-orders/:id/observations` acepta de 1 a 50 entradas por envío en `items`.
+  Cada entrada lleva solo `observation`, con texto de 1 a 500 caracteres tras recortar los
+  espacios de los extremos. La API determina la autoría a partir de la sesión.
+- `GET /api/service-history/:mode/:id/observations` permite la consulta administrativa con
+  la asignación habilitada. El modo es `simple` para Historial y `monetary` para servicio.
+
+Los listados autorizados muestran el total de observaciones de la orden (`observationCount`).
+El distintivo verde indica que el responsable actual ya participó. El gris indica que solo hay
+observaciones anteriores. Si el total es cero, se omite el distintivo.
+
+Las observaciones son internas. No afectan cobros, inventario ni facturación y se excluyen de
+los PDF de la orden y del historial, incluso cuando se filtra por cliente.
 
 ### Gestión de planes
 

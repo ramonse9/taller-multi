@@ -16,7 +16,7 @@ El acceso efectivo a una operación tenant debe calcularse con estas condiciones
 2. El plan contratado habilita la capacidad correspondiente.
 3. El usuario posee el permiso de la acción.
 4. La entidad está en un estado que admite la acción.
-5. Solamente para administración de usuarios o configuración sensible, la jerarquía del rol admite actuar sobre el objetivo.
+5. Para administración de usuarios, configuración sensible u observaciones internas, la jerarquía del rol admite actuar sobre el objetivo.
 
 El frontend puede ocultar una acción para mejorar la experiencia, pero la API siempre debe volver a validar estas condiciones.
 
@@ -52,6 +52,19 @@ Estas sí requieren el rol además del permiso:
 - Proteger al último `company_admin` activo.
 - Modificar la configuración fiscal del emisor.
 - Administrar compañías, suscripciones y usuarios desde la plataforma.
+
+### Observaciones internas de órdenes
+
+El permiso operativo `orders.view` por sí solo no concede acceso a las observaciones internas.
+
+- `company_admin` y `admin` con permiso de consulta pueden leerlas en el detalle de la orden.
+  El rol `user` no puede consultar el contenido ni los conteos.
+- `worker` necesita una cuenta activa vinculada al colaborador y acceso habilitado en la
+  suscripción. Solo puede consultar y agregar observaciones en las órdenes asignadas a él
+  dentro de su taller. La API vuelve a comprobar la asignación en cada solicitud.
+- Una reasignación conserva las observaciones y cambia el acceso al nuevo responsable.
+  El detalle administrativo conserva las observaciones anteriores si se retira el acceso
+  a los trabajadores.
 
 ### Acciones solamente descriptivas
 

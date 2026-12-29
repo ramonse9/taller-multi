@@ -58,7 +58,7 @@ export class SubscriptionsPage implements OnInit {
   readonly assignmentOptions = [
     { key: "enabled", label: "Permitir asignar órdenes" },
     { key: "assigneeRequired", label: "Exigir responsable al registrar una orden" },
-    { key: "workerAccessEnabled", label: "Permitir a los trabajadores ver sus órdenes y capturar insumos" },
+    { key: "workerAccessEnabled", label: "Permitir a los colaboradores ver sus órdenes asignadas y agregar observaciones internas" },
   ] as const;
   readonly downgradeConfirmation = signal<DowngradeConfirmation | null>(null);
 

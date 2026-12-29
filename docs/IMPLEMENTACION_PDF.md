@@ -73,6 +73,7 @@ Incluir los mismos datos técnicos, identificación del cliente seleccionado e i
 ### Reglas comunes
 
 - No mostrar costos internos, gastos, utilidades, notas privadas ni fotografías.
+- Excluir las observaciones internas de los colaboradores, su autoría y sus fechas de captura del PDF de orden y de los historiales completos o filtrados por cliente. Esto incluye los registros convertidos por la migración de observaciones.
 - El plan Historial debe poder imprimir, pero no adquirir acceso a información restringida de otros planes.
 - Aplicar permisos y aislamiento de tenants en el backend, tanto a los documentos como a la consulta de clientes asociados y administración del logotipo. No confiar solo en controles de Angular.
 - Manejar correctamente registros inexistentes, IDs ajenos al tenant, clientes que no correspondan al vehículo, fallos de Cloudinary y campos opcionales.

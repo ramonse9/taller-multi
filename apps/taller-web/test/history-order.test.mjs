@@ -2020,6 +2020,8 @@ test("la suscripción previsualiza el plan elegido y guarda solo los ajustes de 
     change: (id, input) => { calls.push({ id, input }); return pending; },
   });
   const page = component(SubscriptionsPage); page.ngOnInit();
+  const access = page.assignmentOptions.find(option => option.key === "workerAccessEnabled");
+  assert.match(access.label, /órdenes asignadas y agregar observaciones internas/);
   const row = () => page.companies()[0];
   page.setAssignmentOverride("c", "assigneeRequired", true);
   assert.equal(page.hasChanges(row()), false);

@@ -273,9 +273,9 @@
                 <strong>Configuración al guardar</strong>
                 @if (preview.enabled) {
                 <p>{{ preview.assigneeRequired ? 'Responsable obligatorio' : 'Responsable opcional' }} en órdenes nuevas.</p>
-                <p>Acceso de trabajadores a sus órdenes y captura de insumos {{ preview.workerAccessEnabled ? 'habilitados' : 'deshabilitados' }}.</p>
+                <p>Los colaboradores {{ preview.workerAccessEnabled ? 'podrán' : 'no podrán' }} consultar sus órdenes asignadas y agregar observaciones internas.</p>
                 } @else {
-                <p>Asignación de órdenes y acceso de trabajadores deshabilitados.</p>
+                <p>Asignación de órdenes y acceso de colaboradores deshabilitados.</p>
                 }
                 @if (company.draftStatus !== 'active' && preview.workerAccessEnabled) {
                 <p>El acceso requiere una suscripción activa.</p>
