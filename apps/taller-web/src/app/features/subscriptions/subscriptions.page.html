@@ -100,6 +100,7 @@
     </div>
     <div class="grid gap-4">
       @for (company of companies(); track company.companyId) {
+      @let location = locationPreview(company);
       <article
         class="border border-[#d5dce3] bg-white p-5 dark:border-[#38516d] dark:bg-[#19283b] sm:p-6"
       >
@@ -269,6 +270,49 @@
                 </select>
               </label>
               }
+              <div class="grid min-w-0 gap-2">
+                <label class="flex items-start gap-3 text-sm font-semibold">
+                  <input
+                    #restrictLocation
+                    class="mt-1 shrink-0"
+                    type="checkbox"
+                    [checked]="location.enabled"
+                    [disabled]="company.saving || !preview.workerAccessEnabled"
+                    (change)="setLocation(company.companyId, restrictLocation.checked)"
+                  />
+                  Restringir acceso de colaboradores por ubicación
+                </label>
+                @if (!preview.workerAccessEnabled) {
+                <p class="text-xs text-[#63717d] dark:text-[#afbed0]">
+                  Habilita el acceso de colaboradores para usar esta opción.
+                </p>
+                } @else if (location.enabled) {
+                <label class="grid min-w-0 gap-1.5 text-sm font-semibold">
+                  Ubicación del taller
+                  <textarea
+                    #coordinates
+                    rows="2"
+                    class="field-control min-w-0 resize-y text-base font-normal"
+                    placeholder="19.432608, -99.133209"
+                    autocomplete="off"
+                    spellcheck="false"
+                    required
+                    [value]="company.draftCoordinates"
+                    [attr.aria-invalid]="!!location.error"
+                    [attr.aria-describedby]="'location-help-' + company.companyId"
+                    (input)="setLocation(company.companyId, coordinates.value)"
+                  ></textarea>
+                </label>
+                <div [id]="'location-help-' + company.companyId" class="grid gap-1 text-xs">
+                  <p class="text-[#63717d] dark:text-[#afbed0]">
+                    Pega la latitud y la longitud del taller. El radio permitido es de {{ locationRadiusMeters }} metros.
+                  </p>
+                  @if (location.error) {
+                  <p class="font-semibold text-[#a83e19] dark:text-[#ffbba5]" role="alert">{{ location.error }}</p>
+                  }
+                </div>
+                }
+              </div>
               <div class="border-l-4 border-[#4c78a8] bg-[#edf5ff] px-3 py-2 text-sm text-[#315f91] dark:bg-[#263e5a] dark:text-[#dcecff]" aria-live="polite">
                 <strong>Configuración al guardar</strong>
                 @if (preview.enabled) {
@@ -276,6 +320,15 @@
                 <p>Los colaboradores {{ preview.workerAccessEnabled ? 'podrán' : 'no podrán' }} consultar sus órdenes asignadas y agregar observaciones internas.</p>
                 } @else {
                 <p>Asignación de órdenes y acceso de colaboradores deshabilitados.</p>
+                }
+                @if (location.error) {
+                <p>Falta una ubicación válida para guardar los cambios.</p>
+                } @else if (location.enabled) {
+                <p>El acceso se limitará a {{ locationRadiusMeters }} metros del taller.</p>
+                } @else if (company.workerLocation.enabled) {
+                <p>Se desactivará la restricción y se conservará la ubicación del taller.</p>
+                } @else if (preview.workerAccessEnabled) {
+                <p>El acceso no tendrá restricción por ubicación.</p>
                 }
                 @if (company.draftStatus !== 'active' && preview.workerAccessEnabled) {
                 <p>El acceso requiere una suscripción activa.</p>
@@ -286,7 +339,7 @@
             <button
               type="button"
               class="w-full bg-[#e86a33] px-5 py-3 font-bold text-white transition hover:bg-[#c95527] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e86a33] disabled:cursor-not-allowed disabled:opacity-50 sm:col-span-2 xl:col-span-1"
-              [disabled]="company.saving || !hasChanges(company)"
+              [disabled]="company.saving || !!location.error || !hasChanges(company, location)"
               (click)="save(company)"
             >
               {{ company.saving ? 'Guardando…' : 'Guardar cambios' }}

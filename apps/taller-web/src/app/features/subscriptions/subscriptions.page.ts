@@ -11,6 +11,7 @@ import { FormsModule } from "@angular/forms";
 import { finalize, forkJoin } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
+  ChangeSubscriptionInput,
   CompanySubscription,
   OrderAssignmentOverrides,
   OrderAssignmentSettings,
@@ -23,6 +24,8 @@ import { SubscriptionsService } from "../../core/subscriptions/subscriptions.ser
 
 interface SubscriptionEditor extends CompanySubscription {
   draftOrderAssignment: OrderAssignmentOverrides;
+  draftLocationEnabled: boolean;
+  draftCoordinates: string;
   draftPlanCode: SubscriptionPlanCode;
   draftStatus: SubscriptionStatus;
   draftHistoryTrackOperationalStatus: boolean;
@@ -31,6 +34,18 @@ interface SubscriptionEditor extends CompanySubscription {
   message: string;
   error: string;
 }
+
+interface LocationPreview {
+  enabled: boolean;
+  error: string;
+  change?: ChangeSubscriptionInput["workerLocation"];
+}
+
+const coordinatePair = /^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/;
+const coordinateFormat = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumSignificantDigits: 17,
+});
 
 interface DowngradeConfirmation {
   companyId: string;
@@ -55,6 +70,7 @@ export class SubscriptionsPage implements OnInit {
   readonly loadError = signal("");
   readonly plans = signal<SubscriptionPlan[]>([]);
   readonly companies = signal<SubscriptionEditor[]>([]);
+  readonly locationRadiusMeters = 80;
   readonly assignmentOptions = [
     { key: "enabled", label: "Permitir asignar órdenes" },
     { key: "assigneeRequired", label: "Exigir responsable al registrar una orden" },
@@ -138,6 +154,50 @@ export class SubscriptionsPage implements OnInit {
     };
   }
 
+  setLocation(companyId: string, value: boolean | string): void {
+    const company = this.companies().find(row => row.companyId === companyId);
+    if (!company || company.saving || !this.assignmentPreview(company).workerAccessEnabled) return;
+    if (typeof value === "string" && !company.draftLocationEnabled) return;
+    this.updateEditor(companyId, {
+      ...(typeof value === "boolean" ? { draftLocationEnabled: value } : { draftCoordinates: value }),
+      message: "",
+      error: "",
+    });
+  }
+
+  locationPreview(company: SubscriptionEditor): LocationPreview {
+    const saved = company.workerLocation;
+    const enabled = company.draftLocationEnabled && this.assignmentPreview(company).workerAccessEnabled;
+    if (!enabled) {
+      return { enabled, error: "", change: saved.enabled ? { enabled: false } : undefined };
+    }
+
+    const text = company.draftCoordinates.trim();
+    const match = coordinatePair.exec(text);
+    if (!match) {
+      return {
+        enabled,
+        error: text
+          ? "Separa la latitud y la longitud con una coma y usa punto para los decimales."
+          : "Ingresa la ubicación del taller.",
+      };
+    }
+    const latitude = Number(match[1]);
+    const longitude = Number(match[2]);
+    if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+      return {
+        enabled,
+        error: "La latitud debe estar entre −90 y 90 y la longitud entre −180 y 180.",
+      };
+    }
+    const moved = latitude !== saved.latitude || longitude !== saved.longitude;
+    return {
+      enabled,
+      error: "",
+      change: moved ? { enabled, latitude, longitude } : saved.enabled ? undefined : { enabled },
+    };
+  }
+
   private assignmentChanges(company: SubscriptionEditor): Partial<OrderAssignmentOverrides> | undefined {
     const { enabled } = this.assignmentPreview(company);
     const changes: Partial<OrderAssignmentOverrides> = {};
@@ -153,7 +213,9 @@ export class SubscriptionsPage implements OnInit {
     const current = this.companies().find(row => row.companyId === company.companyId);
     if (!current || current.saving) return;
     company = current;
-    if (!this.hasChanges(company)) {
+    const location = this.locationPreview(company);
+    if (location.error) return;
+    if (!this.hasChanges(company, location)) {
       this.updateEditor(company.companyId, {
         message: "No hay cambios pendientes.",
         error: "",
@@ -173,7 +235,7 @@ export class SubscriptionsPage implements OnInit {
       });
       return;
     }
-    this.persist(company);
+    this.persist(company, location);
   }
 
   confirmDowngrade(): void {
@@ -184,7 +246,8 @@ export class SubscriptionsPage implements OnInit {
     );
     if (!company || company.saving) return;
     this.downgradeConfirmation.set(null);
-    this.persist(company);
+    const location = this.locationPreview(company);
+    if (!location.error) this.persist(company, location);
   }
 
   closeDowngradeConfirmation(): void {
@@ -202,10 +265,11 @@ export class SubscriptionsPage implements OnInit {
     );
   }
 
-  hasChanges(company: SubscriptionEditor): boolean {
+  hasChanges(company: SubscriptionEditor, location = this.locationPreview(company)): boolean {
     return (
       company.draftPlanCode !== company.planCode ||
       company.draftStatus !== company.status ||
+      location.change !== undefined ||
       this.assignmentChanges(company) !== undefined ||
       (company.draftPlanCode === "history" && (company.draftHistoryTrackOperationalStatus !== company.historyTrackOperationalStatus || company.draftHistoryTrackPayment !== company.historyTrackPayment))
     );
@@ -242,7 +306,7 @@ export class SubscriptionsPage implements OnInit {
     return Boolean(current && target && target.sortOrder < current.sortOrder);
   }
 
-  private persist(company: SubscriptionEditor): void {
+  private persist(company: SubscriptionEditor, location: LocationPreview): void {
     const orderAssignmentOverrides = this.assignmentChanges(company);
     this.updateEditor(company.companyId, {
       saving: true,
@@ -254,6 +318,7 @@ export class SubscriptionsPage implements OnInit {
         planCode: company.draftPlanCode,
         status: company.draftStatus,
         ...(orderAssignmentOverrides ? { orderAssignmentOverrides } : {}),
+        ...(location.change ? { workerLocation: location.change } : {}),
         ...(company.draftPlanCode === "history" ? { historyTrackOperationalStatus: company.draftHistoryTrackOperationalStatus, historyTrackPayment: company.draftHistoryTrackPayment } : {}),
         reason: "Actualización desde administración de suscripciones",
       })
@@ -339,8 +404,13 @@ export class SubscriptionsPage implements OnInit {
   }
 
   private editor(company: CompanySubscription): SubscriptionEditor {
+    const location = company.workerLocation;
     return {
       ...company,
+      draftLocationEnabled: location.enabled,
+      draftCoordinates: location.latitude === null
+        ? ""
+        : `${coordinateFormat.format(location.latitude)}, ${coordinateFormat.format(location.longitude)}`,
       draftOrderAssignment: company.orderAssignmentOverrides,
       draftPlanCode: company.planCode,
       draftStatus: company.status,

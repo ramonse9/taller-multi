@@ -33,6 +33,15 @@ export interface OrderAssignmentSettings {
 
 export type OrderAssignmentOverrides = Record<keyof OrderAssignmentSettings, boolean | null>;
 
+export interface WorkshopCoordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export type WorkerLocationSettings =
+  | { enabled: false; latitude: null; longitude: null }
+  | ({ enabled: boolean } & WorkshopCoordinates);
+
 export interface SubscriptionPlan {
   orderAssignment: OrderAssignmentSettings;
   code: SubscriptionPlanCode;
@@ -59,12 +68,14 @@ export interface SubscriptionSummary {
 }
 
 export interface CompanySubscription extends SubscriptionSummary {
+  workerLocation: WorkerLocationSettings;
   orderAssignmentOverrides: OrderAssignmentOverrides;
   companyName: string;
   companyLoginCode: string;
 }
 
 export interface ChangeSubscriptionInput {
+  workerLocation?: { enabled: boolean } | ({ enabled: true } & WorkshopCoordinates);
   orderAssignmentOverrides?: Partial<OrderAssignmentOverrides>;
   historyTrackOperationalStatus?: boolean;
   historyTrackPayment?: boolean;

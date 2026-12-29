@@ -1998,11 +1998,114 @@ async function platformTrackingFixture(t, subscriptionService = {}, companyServi
   return Type => runInInjectionContext(injector, () => new Type());
 }
 const trackingCompany = (operational, payment, planCode = "history") => ({
+  workerLocation: { enabled: false, latitude: null, longitude: null },
   orderAssignment: { enabled: false, assigneeRequired: false, workerAccessEnabled: false },
   orderAssignmentOverrides: { enabled: null, assigneeRequired: null, workerAccessEnabled: null },
   companyId: "c", companyName: "Taller", companyLoginCode: "taller", planCode, planName: planCode,
   status: "active", usable: true, features: [], readOnlyFeatures: [], limits: {},
   historyTrackOperationalStatus: operational, historyTrackPayment: payment,
+});
+
+test("ubicación exige acceso y coordenadas válidas antes de guardar en Historial", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  const company = trackingCompany(false, true);
+  const changes = [];
+  const pending = new Subject();
+  const component = await platformTrackingFixture(t, {
+    plans: () => of([{ code: "history", orderAssignment: company.orderAssignment }]),
+    companies: () => of([company, { ...company, companyId: "otro" }]),
+    change: (id, input) => { changes.push({ id, input }); return pending; },
+  });
+  const page = component(SubscriptionsPage); page.ngOnInit();
+  const row = () => page.companies()[0];
+  const preview = () => page.locationPreview(row());
+  page.setLocation("c", true);
+  assert.equal(preview().enabled, false);
+  page.setAssignmentOverride("c", "enabled", true);
+  page.setAssignmentOverride("c", "workerAccessEnabled", true);
+  page.setLocation("c", true);
+  for (const invalid of ["", "  ", "1", "1,", ", 2", "1; 2", "1, 2, 3", "1,2,3,4",
+    "1e2, 3", "0x10, 5", "1, NaN", "14.2, -107x", "-90.01, 0", "0, 180.1"]) {
+    page.setLocation("c", invalid);
+    assert.ok(preview().error, invalid);
+    page.save(row());
+  }
+  assert.equal(changes.length, 0);
+  for (const valid of ["0,0", " +90, -180 ", "-90 ,180"]) {
+    page.setLocation("c", valid);
+    assert.equal(preview().error, "");
+  }
+  const text = "  12.34567890123456, -123.45678901234567  ";
+  page.setLocation("c", text);
+  assert.equal(page.companies()[1].draftCoordinates, "");
+  assert.equal(page.locationPreview(page.companies()[1]).enabled, false);
+  page.save(row());
+  page.setLocation("c", false);
+  page.setLocation("c", "2, 3");
+  page.save(row());
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].id, "c");
+  assert.deepEqual(changes[0].input.workerLocation, {
+    enabled: true, latitude: 12.34567890123456, longitude: -123.45678901234567,
+  });
+  assert.deepEqual(changes[0].input.orderAssignmentOverrides, { enabled: true, workerAccessEnabled: true });
+  assert.equal(changes[0].input.historyTrackPayment, true);
+  pending.error(new Error("Error de conexión"));
+  assert.ok(row().error);
+  assert.equal(row().draftCoordinates, text);
+  assert.equal(preview().enabled, true);
+  assert.equal(row().workerLocation.enabled, false);
+});
+
+test("ubicación conserva el punto, respeta el plan y omite cambios de formato equivalentes", async t => {
+  const { SubscriptionsPage } = await import("../src/app/features/subscriptions/subscriptions.page.ts");
+  const company = trackingCompany(false, false, "control");
+  const history = { code: "history", sortOrder: 1, orderAssignment: company.orderAssignment, features: [] };
+  const control = { code: "control", sortOrder: 3, features: [],
+    orderAssignment: { ...company.orderAssignment, enabled: true, workerAccessEnabled: true } };
+  let saved = { ...company, orderAssignment: control.orderAssignment,
+    workerLocation: { enabled: true, latitude: 0.0000001, longitude: -107.5 } };
+  const calls = [];
+  const component = await platformTrackingFixture(t, {
+    plans: () => of([history, control]), companies: () => of([saved]),
+    change: (id, input) => {
+      calls.push(input);
+      saved = { ...saved, planCode: input.planCode, status: input.status,
+        workerLocation: { ...saved.workerLocation, ...input.workerLocation } };
+      return of(saved);
+    },
+  });
+  const page = component(SubscriptionsPage); page.ngOnInit();
+  const row = () => page.companies()[0];
+  const preview = () => page.locationPreview(row());
+  assert.equal(row().draftCoordinates, "0.0000001, -107.5");
+  page.setLocation("c", " 0.00000010,-107.50 ");
+  assert.equal(page.hasChanges(row()), false);
+  page.setStatus("c", "past_due");
+  page.save(row());
+  assert.equal(Object.hasOwn(calls[0], "workerLocation"), false);
+  page.setLocation("c", "texto");
+  page.setLocation("c", false);
+  assert.equal(preview().error, "");
+  page.save(row());
+  assert.deepEqual(calls[1].workerLocation, { enabled: false });
+  page.setLocation("c", true);
+  assert.equal(row().draftCoordinates, "0.0000001, -107.5");
+  page.save(row());
+  assert.deepEqual(calls[2].workerLocation, { enabled: true });
+  page.setLocation("c", "11, -100");
+  assert.equal(page.hasChanges(row()), true);
+  page.save(row());
+  assert.deepEqual(calls[3].workerLocation, { enabled: true, latitude: 11, longitude: -100 });
+  assert.equal(page.hasChanges(row()), false);
+  page.setPlan("c", "history");
+  assert.equal(preview().enabled, false);
+  page.save(row());
+  assert.ok(page.downgradeConfirmation());
+  assert.equal(calls.length, 4);
+  page.confirmDowngrade();
+  assert.deepEqual(calls[4].workerLocation, { enabled: false });
+  assert.equal(row().draftCoordinates, "11, -100");
 });
 
 test("la suscripción previsualiza el plan elegido y guarda solo los ajustes de asignación editados", async t => {
@@ -2167,7 +2270,7 @@ test("alta conserva Esencial por defecto, Historial inicia apagado y envía las 
   }
 });
 
-test("configuración de Historial solo es accesible a plataforma", async t => {
+test("configuración de Historial y ubicación solo es accesible a plataforma", async t => {
   const { routes } = await import("../src/app/app.routes.ts");
   const { roleGuard } = await import("../src/app/core/auth/auth.guard.ts");
   const flatten = rows => rows.flatMap(r => [r, ...flatten(r.children ?? [])]);
@@ -2175,7 +2278,7 @@ test("configuración de Historial solo es accesible a plataforma", async t => {
     const route = flatten(routes).find(r => r.path === path);
     assert.deepEqual(route.data.roles, ["platform_admin"]);
     assert.ok(route.canActivate.includes(roleGuard));
-    for (const role of ["platform_admin", "company_admin", "admin", "user"]) {
+    for (const role of ["platform_admin", "company_admin", "admin", "user", "worker"]) {
       const injector = createEnvironmentInjector([
         { provide: AuthService, useValue: { user: () => ({ role }), homeUrl: () => "/home" } },
         { provide: Router, useValue: { createUrlTree: () => "denied" } },
