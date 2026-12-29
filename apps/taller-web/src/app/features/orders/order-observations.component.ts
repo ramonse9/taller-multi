@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 import { AuthService } from "../../core/auth/auth.service";
+import { formatShortDateTime } from "../../core/dates/date-format";
 import { OrderObservation } from "./order.models";
 
 export function adminObservations(auth: AuthService, observations?: OrderObservation[]) {
@@ -16,14 +17,6 @@ export function adminObservations(auth: AuthService, observations?: OrderObserva
     ? observations
     : null;
 }
-
-const timestamp = new Intl.DateTimeFormat("es-MX", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
 
 @Component({
   selector: "app-order-observations",
@@ -69,7 +62,5 @@ export class OrderObservationsComponent {
   readonly observations = input.required<OrderObservation[]>();
   readonly editing = input(false);
 
-  formatTime(value: string) {
-    return timestamp.format(new Date(value));
-  }
+  readonly formatTime = formatShortDateTime;
 }

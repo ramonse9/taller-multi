@@ -15,30 +15,31 @@ import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   OrderListItem,
-  OrderSupplySummary,
+  OrderObservationSummary,
   ServiceVisit,
   WorkerOrderListItem,
-  WorkerSupplySummary,
+  WorkerObservationSummary,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
-import { formatOrderQuantity } from "./order-quantity";
+import { formatShortDateTime } from "../../core/dates/date-format";
 
 type SummaryOrder = OrderListItem | ServiceVisit | WorkerOrderListItem;
-type Summary = OrderSupplySummary | WorkerSupplySummary;
+type Summary = OrderObservationSummary | WorkerObservationSummary;
 
-export function groupSupplies(summary: Summary) {
+export function groupObservations(summary: Summary) {
   const groups = new Map<
     string,
     {
       id: string;
       name: string;
       current: boolean;
-      items: Array<Summary["requestedSupplies"][number]>;
+      items: Array<Summary["observations"][number]>;
     }
   >();
   const assignee = "assignee" in summary ? summary.assignee : null;
-  for (const item of summary.requestedSupplies) {
-    const id = "authorGroup" in item ? item.authorGroup : item.createdByEmployeeId;
+  for (const item of summary.observations) {
+    const id =
+      "authorGroup" in item ? item.authorGroup : item.createdByEmployeeId;
     const current = "isCurrent" in item ? item.isCurrent : id === assignee?.id;
     const group = groups.get(id) ?? {
       id,
@@ -55,21 +56,13 @@ export function groupSupplies(summary: Summary) {
   );
 }
 
-const timestamp = new Intl.DateTimeFormat("es-MX", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 @Component({
-  selector: "app-supply-dialog",
+  selector: "app-observation-dialog",
   imports: [RouterLink],
-  templateUrl: "./supply-dialog.component.html",
+  templateUrl: "./observation-dialog.component.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class SupplyDialogComponent {
+export class ObservationDialogComponent {
   @ViewChild("dialog") private dialog?: ElementRef<HTMLDialogElement>;
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
@@ -78,15 +71,15 @@ export class SupplyDialogComponent {
   readonly order = signal<SummaryOrder | null>(null);
   readonly summary = signal<Summary | null>(null);
   readonly error = signal("");
-  readonly quantity = formatOrderQuantity;
+  readonly formatTime = formatShortDateTime;
   readonly groups = computed(() => {
     const data = this.summary();
-    return data ? groupSupplies(data) : [];
+    return data ? groupObservations(data) : [];
   });
   readonly lastCapture = computed(() => {
-    const rows = this.summary()?.requestedSupplies ?? [];
+    const rows = this.summary()?.observations ?? [];
     if (!rows.length) return "";
-    return timestamp.format(
+    return formatShortDateTime(
       rows.reduce(
         (latest, row) => Math.max(latest, Date.parse(row.createdAt)),
         0,
@@ -123,18 +116,17 @@ export class SupplyDialogComponent {
     this.error.set("");
     const dialog = this.dialog?.nativeElement;
     if (dialog && !dialog.open) dialog.showModal();
-    const request: Observable<Summary> = "mode" in order
-      ? this.orders.supplySummary(order.mode, order.id)
-      : this.orders.workerSupplySummary(order.id);
-    this.request = request
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (summary) => this.summary.set(summary),
-        error: (err) =>
-          this.error.set(
-            apiErrorMessage(err, "No pudimos consultar los insumos."),
-          ),
-      });
+    const request: Observable<Summary> =
+      "mode" in order
+        ? this.orders.observationSummary(order.mode, order.id)
+        : this.orders.workerObservationSummary(order.id);
+    this.request = request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (summary) => this.summary.set(summary),
+      error: (err) =>
+        this.error.set(
+          apiErrorMessage(err, "No pudimos consultar las observaciones."),
+        ),
+    });
   }
 
   close() {

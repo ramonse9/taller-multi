@@ -82,18 +82,9 @@ export interface OrderObservation extends OrderObservationInput {
   createdAt: string;
 }
 
-export interface RequestedSupply {
-  id: string;
-  description: string;
-  quantity: string;
-  unit: string;
-  createdByName: string;
-  createdAt: string;
-}
-
-export interface OrderSupplySummary {
+export interface OrderObservationSummary {
   assignee: Collaborator | null;
-  requestedSupplies: (RequestedSupply & { createdByEmployeeId: string })[];
+  observations: (OrderObservation & { createdByEmployeeId: string })[];
 }
 
 export interface WorkerOrderSummary {
@@ -105,12 +96,12 @@ export interface WorkerOrderSummary {
 }
 
 export interface WorkerOrderListItem extends WorkerOrderSummary {
-  hasOwnSupplyRequests: boolean;
-  supplyRequestCount: number;
+  hasOwnObservations: boolean;
+  observationCount: number;
 }
 
-export interface WorkerSupplySummary {
-  requestedSupplies: (RequestedSupply & { authorGroup: string; isCurrent: boolean })[];
+export interface WorkerObservationSummary {
+  observations: (OrderObservation & { authorGroup: string; isCurrent: boolean })[];
 }
 
 export interface WorkerOrders {
@@ -129,8 +120,8 @@ export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
 );
 
 export interface HistoryOrder extends OrderIntake {
-  assigneeHasSupplyRequests?: boolean;
-  supplyRequestCount?: number;
+  assigneeHasObservations?: boolean;
+  observationCount?: number;
   workshopTime?: string;
   observations?: OrderObservation[];
   assignee: Collaborator | null;
@@ -197,8 +188,8 @@ export interface OrderSummary extends OrderIntake {
 }
 
 export interface OrderListItem extends OrderSummary {
-  assigneeHasSupplyRequests?: boolean;
-  supplyRequestCount?: number;
+  assigneeHasObservations?: boolean;
+  observationCount?: number;
   itemCount: number;
 }
 

@@ -2793,39 +2793,56 @@ test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con
   assert.equal(adminObservations(auth("admin", false), rows), null);
 });
 
-const { SupplyDialogComponent, groupSupplies } =
-  await import("../src/app/features/orders/supply-dialog.component.ts");
+test("los badges distinguen observaciones actuales y anteriores en los tres listados", async t => {
+  const { ObservationBadgeComponent } =
+    await import("../src/app/features/orders/observation-badge.component.ts");
+  const badge = fixture(t, []).component(ObservationBadgeComponent);
+  const row = signal({ mode: "monetary", assigneeHasObservations: true, observationCount: 3 });
+  badge.order = row;
+  assert.equal(badge.label(), "Observaciones (3)");
+  assert.equal(badge.current(), true);
+  row.set({ mode: "simple", view: "service_history", assigneeHasObservations: false, observationCount: 2 });
+  assert.equal(badge.label(), "Observaciones anteriores (2)");
+  assert.equal(badge.current(), false);
+  row.set({ hasOwnObservations: false, observationCount: 2 });
+  assert.equal(badge.label(), "Observaciones anteriores (2)");
+  row.set({ hasOwnObservations: true, observationCount: 3 });
+  assert.equal(badge.label(), "Observaciones (3)");
+});
 
-test("el diálogo agrupa insumos por colaborador aunque coincidan nombres o cambien al capturar", () => {
+const { ObservationDialogComponent, groupObservations } =
+  await import("../src/app/features/orders/observation-dialog.component.ts");
+
+test("el diálogo agrupa observaciones por colaborador aunque coincidan nombres o cambien al capturar", () => {
   const data = {
     assignee: { id: "b", fullName: "Alex" },
-    requestedSupplies: [
+    observations: [
       { id: "1", createdByEmployeeId: "a", createdByName: "Alejandro" },
       { id: "2", createdByEmployeeId: "b", createdByName: "Alex" },
       { id: "3", createdByEmployeeId: "a", createdByName: "Alex" },
     ],
   };
-  const groups = groupSupplies(data);
+  const groups = groupObservations(data);
   assert.deepEqual(groups.map(g => [g.name, g.current, g.items.map(i => i.id)]), [
     ["Alex", true, ["2"]],
     ["Alex", false, ["1", "3"]],
   ]);
-  assert.equal(groupSupplies({ ...data, assignee: null }).some(g => g.current), false);
-  assert.deepEqual(groupSupplies({ ...data, requestedSupplies: [] }), []);
+  assert.equal(groupObservations({ ...data, assignee: null }).some(g => g.current), false);
+  assert.deepEqual(groupObservations({ ...data, observations: [] }), []);
 });
 
 test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al cambiar de taller", t => {
   const f = fixture(t, ["orders.view"]);
   const user = signal({ id: "a", role: "admin", companyId: "taller-a" });
   f.auth.user = user;
-  const dialog = f.component(SupplyDialogComponent);
+  const dialog = f.component(ObservationDialogComponent);
   f.http.expectNone(() => true);
   dialog.open(order);
-  const pending = f.request("GET", "service-history/simple/visit/supply-requests");
+  const pending = f.request("GET", "service-history/simple/visit/observations");
   dialog.close();
   assert.equal(pending.cancelled, true);
   const other = { id: "otra", mode: "monetary" };
-  const query = () => f.request("GET", "service-history/monetary/otra/supply-requests");
+  const query = () => f.request("GET", "service-history/monetary/otra/observations");
   dialog.open(other);
   query().flush(null, { status: 503, statusText: "Unavailable" });
   assert.ok(dialog.error());
@@ -2833,13 +2850,19 @@ test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al
   dialog.open(other);
   query().flush({
     assignee: null,
-    requestedSupplies: [
-      { id: "1", createdByEmployeeId: "b", createdByName: "Eva", createdAt: "2026-12-21T15:00:00Z" },
+    observations: [
+      { ...currentObservation, createdByEmployeeId: "b" },
+      { ...previousObservation, createdByEmployeeId: "a" },
     ],
   });
   assert.equal(dialog.error(), "");
-  assert.equal(dialog.groups().length, 1);
-  assert.ok(dialog.lastCapture());
+  assert.equal(dialog.groups().length, 2);
+  const entries = dialog.groups().flatMap(g => g.items);
+  assert.deepEqual(entries.map(o => o.observation), [currentObservation.observation, previousObservation.observation]);
+  const dates = entries.map(o => dialog.formatTime(o.createdAt));
+  assert.notEqual(dates[0], dates[1]);
+  for (const date of dates) assert.match(date, /2026.*\d{1,2}:\d{2}/);
+  assert.equal(dialog.lastCapture(), dates[0]);
   user.update(u => ({ ...u, companyId: "taller-b" }));
   f.auth.contextUpdated.next();
   assert.equal(dialog.order(), null);
@@ -2847,18 +2870,18 @@ test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al
   assert.equal(dialog.lastCapture(), "");
 });
 
-test("Mis órdenes consulta insumos como trabajador y separa autores homónimos sin identificadores personales", t => {
+test("Mis órdenes consulta observaciones como trabajador y separa autores homónimos sin identificadores personales", t => {
   const f = fixture(t, []);
   f.auth.user = workerUser;
-  const dialog = f.component(SupplyDialogComponent);
-  const row = { id: "visit", hasOwnSupplyRequests: true, supplyRequestCount: 3 };
-  const query = () => f.request("GET", "worker-orders/visit/supply-requests");
+  const dialog = f.component(ObservationDialogComponent);
+  const row = { id: "visit", hasOwnObservations: true, observationCount: 3 };
+  const query = () => f.request("GET", "worker-orders/visit/observations");
   dialog.open(row);
   query().flush({
-    requestedSupplies: [
-      { id: "1", createdByName: "Alex", authorGroup: "1", isCurrent: false },
-      { id: "2", createdByName: "Alex", authorGroup: "2", isCurrent: true },
-      { id: "3", createdByName: "Alex", authorGroup: "1", isCurrent: false },
+    observations: [
+      { ...previousObservation, createdByName: "Alex", authorGroup: "1", isCurrent: false },
+      { ...currentObservation, createdByName: "Alex", authorGroup: "2", isCurrent: true },
+      { ...previousObservation, id: "3", createdByName: "Alex", authorGroup: "1", isCurrent: false },
     ],
   });
   assert.deepEqual(dialog.groups().map(g => [g.current, g.items.map(i => i.id)]), [

@@ -23,3 +23,16 @@ export function formatCalendarDate(value: string): string {
   const date = new Date(`${value}T00:00:00Z`);
   return Number.isNaN(date.getTime()) ? "—" : calendarDateFormatter.format(date);
 }
+
+const shortDateTimeFormatter = new Intl.DateTimeFormat("es-MX", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+export function formatShortDateTime(value: string | number): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : shortDateTimeFormatter.format(date);
+}

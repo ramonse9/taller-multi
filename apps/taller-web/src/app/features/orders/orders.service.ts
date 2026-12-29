@@ -21,11 +21,11 @@ import {
   OrderStatus,
   PaginatedOrders,
   OrderObservation,
-  OrderSupplySummary,
+  OrderObservationSummary,
   OrderObservationInput,
   WorkerOrder,
   WorkerOrders,
-  WorkerSupplySummary,
+  WorkerObservationSummary,
 } from "./order.models";
 
 @Injectable({ providedIn: "root" })
@@ -45,9 +45,9 @@ export class OrdersService {
     return this.http.get<WorkerOrder>(this.workerUrl + "/" + encodeURIComponent(id));
   }
 
-  workerSupplySummary(id: string) {
-    return this.http.get<WorkerSupplySummary>(
-      this.workerUrl + "/" + encodeURIComponent(id) + "/supply-requests",
+  workerObservationSummary(id: string) {
+    return this.http.get<WorkerObservationSummary>(
+      this.workerUrl + "/" + encodeURIComponent(id) + "/observations",
     );
   }
 
@@ -75,9 +75,9 @@ export class OrdersService {
     });
   }
 
-  supplySummary(mode: "simple" | "monetary", id: string) {
-    return this.http.get<OrderSupplySummary>(
-      `${environment.apiUrl}/service-history/${mode}/${encodeURIComponent(id)}/supply-requests`,
+  observationSummary(mode: "simple" | "monetary", id: string) {
+    return this.http.get<OrderObservationSummary>(
+      `${environment.apiUrl}/service-history/${mode}/${encodeURIComponent(id)}/observations`,
     );
   }
 
