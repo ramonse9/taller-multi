@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard, RolesGuard } from './roles';
 import { AllowedOriginGuard } from './allowed-origin.guard';
+import { WorkerLocationService } from './worker-location.service';
 
 @Module({
   imports: [
@@ -17,7 +18,14 @@ import { AllowedOriginGuard } from './allowed-origin.guard';
     TypeOrmModule.forFeature([PlatformUser, Company]),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, JwtAuthGuard, RolesGuard, AllowedOriginGuard],
-  exports: [JwtModule, JwtAuthGuard, RolesGuard],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    JwtAuthGuard,
+    RolesGuard,
+    AllowedOriginGuard,
+    WorkerLocationService,
+  ],
+  exports: [JwtModule, JwtAuthGuard, RolesGuard, WorkerLocationService],
 })
 export class AuthModule {}

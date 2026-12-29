@@ -35,6 +35,8 @@ export interface OrderAssignmentSettings {
 export type OrderAssignmentOverrides = Record<keyof OrderAssignmentSettings, boolean | null>;
 
 export const WORKER_LOCATION_RADIUS_METERS = 80;
+export const WORKER_LOCATION_MAX_ACCURACY_METERS = 50;
+export const WORKER_LOCATION_MAX_AGE_MS = 60_000;
 
 // Company-specific workshop settings. Coordinates are private and never part of the session.
 export type WorkerLocationSettings =
