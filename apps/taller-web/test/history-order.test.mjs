@@ -2586,6 +2586,178 @@ test("filtrar por responsable reinicia la página y conserva la búsqueda en amb
   }
 });
 
+async function locationFixture(t) {
+  const { authInterceptor } = await import("../src/app/core/auth/auth.interceptor.ts");
+  const { workerLocationInterceptor } = await import("../src/app/core/auth/worker-location.interceptor.ts");
+  const { WorkerLocationService } = await import("../src/app/core/auth/worker-location.service.ts");
+  const { environment } = await import("../src/environments/environment.ts");
+  const readings = [];
+  const navigator = { geolocation: {
+    getCurrentPosition(success, fail, options) { readings.push({ success, fail, options }); },
+  } };
+  const worker = {
+    id: "ana", role: "worker", companyId: "taller",
+    subscription: { usable: true, workerLocationRequired: true,
+      orderAssignment: { enabled: true, workerAccessEnabled: true } },
+  };
+  const auth = {
+    user: signal(worker), token: "original",
+    refreshAccessToken() { this.token = "nuevo"; return of(this.token); },
+  };
+  const injector = createEnvironmentInjector([
+    ...provideHttpClientTesting(),
+    { provide: DOCUMENT, useValue: { defaultView: { navigator } } },
+    { provide: AuthService, useValue: auth },
+    { provide: WorkerLocationService, useFactory: () => new WorkerLocationService() },
+    { provide: HttpClient, useFactory: () => {
+      const backend = inject(HttpBackend);
+      return new HttpClient({
+        handle: request => runInInjectionContext(injector, () =>
+          authInterceptor(request, authenticated => runInInjectionContext(injector, () =>
+            workerLocationInterceptor(authenticated, next => backend.handle(next))))),
+      });
+    } },
+    { provide: OrdersService, useFactory: () => new OrdersService() },
+  ]);
+  const http = injector.get(HttpTestingController);
+  t.after(() => { try { http.verify(); } finally { injector.destroy(); } });
+  const fix = (latitude = 12.34, timestamp = Date.now()) => ({
+    coords: { latitude, longitude: -0.0000001, accuracy: 8.5 }, timestamp,
+  });
+  return {
+    http, auth, readings, fix, navigator, worker, api: environment.apiUrl,
+    orders: injector.get(OrdersService), client: injector.get(HttpClient),
+    settle: () => new Promise(resolve => setImmediate(resolve)),
+  };
+}
+
+test("ubicación comparte solo una lectura pendiente entre órdenes y observaciones del colaborador", async t => {
+  const { http, orders, readings, fix, settle } = await locationFixture(t);
+  orders.workerOrders(2, "MIS").subscribe();
+  orders.workerOrder("id").subscribe();
+  orders.workerObservationSummary("id").subscribe();
+  orders.addObservations("id", [{ observation: "Revisar" }]).subscribe();
+  http.expectNone(() => true);
+  assert.equal(readings.length, 1);
+  assert.equal(readings[0].options.maximumAge, 0);
+  assert.equal(readings[0].options.enableHighAccuracy, true);
+  const position = fix(12.34567890123456, Date.now() - 250);
+  readings[0].success(position);
+  await settle();
+  const sent = http.match(() => true);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[0].request.params.get("search"), "MIS");
+  assert.equal(sent[0].request.params.get("page"), "2");
+  assert.deepEqual(sent[3].request.body, { items: [{ observation: "Revisar" }] });
+  for (const { request } of sent) {
+    assert.equal(request.headers.get("Authorization"), "Bearer original");
+    assert.equal(request.headers.get("X-Worker-Latitude"), "12.34567890123456");
+    assert.equal(request.headers.get("X-Worker-Longitude"), "-0.0000001");
+    assert.equal(request.headers.get("X-Worker-Accuracy"), "8.5");
+    assert.equal(request.headers.get("X-Worker-Timestamp"), String(position.timestamp));
+    assert.equal(request.redirect, "error");
+    assert.ok(!request.urlWithParams.includes("12.345"));
+  }
+  orders.workerOrders(3, "MIS").subscribe();
+  assert.equal(readings.length, 2);
+  readings[1].success(fix(13));
+  await settle();
+  const fresh = http.expectOne(() => true);
+  assert.equal(fresh.request.headers.get("X-Worker-Latitude"), "13");
+  for (const req of [...sent, fresh]) req.flush({});
+});
+
+test("ubicación excluye otros roles, sesiones sin restricción, autenticación y destinos externos", async t => {
+  const { client, http, auth, worker, readings, api } = await locationFixture(t);
+  for (const path of ["/auth/login", "/auth/me", "/auth/refresh", "/auth/logout", "/users/me/password",
+    "/worker-orders-extra", "/worker-orders/../auth/me", "/orders", "/worker-orders/id/pdf"]) {
+    client.get(api + path).subscribe();
+  }
+  client.post(api + "/worker-orders/id", {}).subscribe();
+  client.get("https://externo.example/api/worker-orders").subscribe();
+  client.get("https://externo.example/?next=" + api + "/worker-orders").subscribe();
+  for (const user of [
+    null, ...["company_admin", "platform_admin", "admin", "user"].map(role => ({ ...worker, role })),
+    { ...worker, mustChangePassword: true },
+    { ...worker, subscription: { ...worker.subscription, workerLocationRequired: false } },
+    { ...worker, subscription: { ...worker.subscription, workerLocationRequired: undefined } },
+  ]) {
+    auth.user.set(user);
+    client.get(api + "/worker-orders").subscribe();
+  }
+  assert.equal(readings.length, 0);
+  for (const req of http.match(() => true)) {
+    assert.ok(!req.request.headers.keys().some(key => /^x-worker-/i.test(key)));
+    req.flush({});
+  }
+});
+
+test("ubicación bloquea el envío ante denegación, errores o lecturas antiguas, y permite reintentar", async t => {
+  const { http, orders, readings, fix, settle, navigator } = await locationFixture(t);
+  const errors = [];
+  const start = () => orders.workerOrders(1, "").subscribe({ error: e => errors.push(e.error) });
+  start(); start();
+  readings[0].fail({ code: 1, message: "privado" });
+  await settle();
+  assert.equal(errors.length, 2);
+  assert.deepEqual(errors[0], {
+    code: "WORKER_LOCATION_PERMISSION_DENIED", message: "Debes activar tu ubicación para continuar",
+  });
+  start();
+  readings[1].fail({ code: 3 });
+  await settle();
+  start();
+  readings[2].success(fix(10, Date.now() - 61_000));
+  await settle();
+  delete navigator.geolocation;
+  start();
+  await settle();
+  assert.equal(errors.length, 5);
+  for (const error of errors.slice(2)) {
+    assert.deepEqual(error, { code: "WORKER_LOCATION_DENIED", message: "Información no disponible" });
+  }
+  http.expectNone(() => true);
+});
+
+test("ubicación no envía solicitudes canceladas ni comparte una lectura al cambiar de sesión", async t => {
+  const { http, orders, auth, worker, readings, fix, settle } = await locationFixture(t);
+  const errors = [];
+  orders.workerOrders(1, "").subscribe().unsubscribe();
+  orders.workerOrder("a").subscribe({ error: e => errors.push(e.status) });
+  auth.user.set({ ...worker, id: "eva", companyId: "otro" });
+  orders.workerOrder("b").subscribe();
+  assert.equal(readings.length, 2);
+  readings[0].success(fix());
+  await settle();
+  assert.deepEqual(errors, [403]);
+  http.expectNone(() => true);
+  readings[1].success(fix(20));
+  await settle();
+  const sent = http.expectOne(req => req.url.endsWith("/worker-orders/b"));
+  assert.equal(sent.request.headers.get("X-Worker-Latitude"), "20");
+  sent.flush({});
+});
+
+test("ubicación se renueva al reintentar con un token nuevo y conserva el rechazo del backend", async t => {
+  const { http, orders, readings, fix, settle } = await locationFixture(t);
+  let rejected;
+  orders.workerOrder("id").subscribe({ error: e => { rejected = e; } });
+  readings[0].success(fix());
+  await settle();
+  http.expectOne(() => true).flush({}, { status: 401, statusText: "Unauthorized" });
+  assert.equal(readings.length, 2);
+  http.expectNone(() => true);
+  readings[1].success(fix(14));
+  await settle();
+  const retry = http.expectOne(() => true);
+  assert.equal(retry.request.headers.get("Authorization"), "Bearer nuevo");
+  assert.equal(retry.request.headers.get("X-Worker-Latitude"), "14");
+  const body = { code: "WORKER_LOCATION_DENIED", message: "Información no disponible" };
+  retry.flush(body, { status: 403, statusText: "Forbidden" });
+  assert.deepEqual(rejected.error, body);
+  assert.equal(readings.length, 2);
+});
+
 test("Mis órdenes limpia los datos al volver a consultar y descarta respuestas anteriores", async t => {
   const { WorkerOrdersPage } = await import("../src/app/features/orders/worker-orders.page.ts");
   const f = fixture(t, []);

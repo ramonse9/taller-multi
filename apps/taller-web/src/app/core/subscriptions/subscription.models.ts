@@ -54,6 +54,7 @@ export interface SubscriptionPlan {
 }
 
 export interface SubscriptionSummary {
+  workerLocationRequired?: boolean;
   orderAssignment: OrderAssignmentSettings;
   historyTrackOperationalStatus: boolean;
   historyTrackPayment: boolean;
