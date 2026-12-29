@@ -21,7 +21,7 @@ import {
   WorkerSupplySummary,
 } from "./order.models";
 import { OrdersService } from "./orders.service";
-import { formatSupplyQuantity } from "./requested-supplies.component";
+import { formatOrderQuantity } from "./order-quantity";
 
 type SummaryOrder = OrderListItem | ServiceVisit | WorkerOrderListItem;
 type Summary = OrderSupplySummary | WorkerSupplySummary;
@@ -78,7 +78,7 @@ export class SupplyDialogComponent {
   readonly order = signal<SummaryOrder | null>(null);
   readonly summary = signal<Summary | null>(null);
   readonly error = signal("");
-  readonly quantity = formatSupplyQuantity;
+  readonly quantity = formatOrderQuantity;
   readonly groups = computed(() => {
     const data = this.summary();
     return data ? groupSupplies(data) : [];

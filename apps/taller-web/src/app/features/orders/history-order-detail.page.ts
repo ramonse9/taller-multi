@@ -31,11 +31,11 @@ import { OrderPrintComponent } from "./order-print.component";
 import { OrderIntakeFieldsComponent, OrderIntakeForm } from "./order-intake-fields.component";
 import { validHistoryWork } from "./history-work";
 
-import { adminSupplies, RequestedSuppliesComponent } from "./requested-supplies.component";
+import { adminObservations, OrderObservationsComponent } from "./order-observations.component";
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
-  imports: [OrderRefreshComponent, RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderRefreshComponent, OrderObservationsComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, RouterLink, OrderIntakeFieldsComponent, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./history-order-detail.page.html",
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -43,7 +43,7 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
   @ViewChild("cancelDialog") private cancelDialog?: ElementRef<HTMLDialogElement>;
   readonly confirmingCancellation = signal(false);
   readonly assignment = workshopAssignment(this.auth);
-  readonly supplies = computed(() => adminSupplies(this.auth, this.order()?.requestedSupplies));
+  readonly observations = computed(() => adminObservations(this.auth, this.order()?.observations));
   readonly paymentError = signal("");
   readonly statusError = signal("");
   readonly intake = new OrderIntakeForm();

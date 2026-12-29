@@ -101,8 +101,8 @@
         }
       </section>
     }
-    @if (supplies(); as requests) {
-      <app-requested-supplies [supplies]="requests" />
+    @if (observations(); as entries) {
+      <app-order-observations [observations]="entries" />
     }
         <section
           class="grid border border-[#d5dce3] bg-white dark:border-[#38516d] dark:bg-[#19283b]"

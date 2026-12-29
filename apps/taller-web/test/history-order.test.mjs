@@ -527,6 +527,13 @@ test("el detalle de servicio carga la nueva orden al navegar desde un aviso y ca
   assert.equal(page.loading(), false);
 });
 
+const previousObservation = {
+  id: "1", observation: "Filtro — 2 pza", createdByName: "Eva", createdAt: "2026-12-22T13:00:00Z",
+};
+const currentObservation = {
+  id: "2", observation: "Revisar\n" + "x".repeat(492), createdByName: "Ana", createdAt: "2026-12-23T17:32:00Z",
+};
+
 for (const [Page, path, mode] of [
   [OrderDetailPage, "orders/visit", "monetary"],
   [HistoryOrderDetailPage, "history-orders/visit", "simple"],
@@ -564,7 +571,9 @@ for (const [Page, path, mode] of [
     assert.equal(page.showSpinner(), false);
     assert.equal(page.loading(), false);
     assert.equal(page.order(), initial);
-    request("GET", path).flush({ ...initial, workshopTime: "11:15" });
+    const observations = [previousObservation, currentObservation];
+    request("GET", path).flush({ ...initial, observations, workshopTime: "11:15" });
+    assert.deepEqual(page.observations(), observations);
     focus();
     show(true);
     assert.equal(page.updatedAt(), "11:15 a. m.");
@@ -577,6 +586,7 @@ for (const [Page, path, mode] of [
     pending.flush(null, { status: 503, statusText: "Unavailable" });
     assert.equal(page.error(), "");
     assert.equal(page.updatedAt(), "11:15 a. m.");
+    assert.deepEqual(page.observations(), observations);
     t.mock.timers.tick(1000);
     show(true);
     request("GET", path).flush(null, { status: 403, statusText: "Forbidden" });
@@ -687,12 +697,12 @@ for (const [Page, path, mode] of [
     const updated = {
       ...initial, status: "completed", paymentStatus: "paid", isPaid: true,
       assignee: { id: "a", fullName: "Ana" },
-      requestedSupplies: [{ description: "Filtro", quantity: "2", unit: "pza" }],
+      observations: [previousObservation, currentObservation],
     };
     request("GET", path).flush(updated);
     reminders().flush([pendingReminder]);
     assert.deepEqual(page.order(), updated);
-    assert.deepEqual(page.supplies(), updated.requestedSupplies);
+    assert.deepEqual(page.observations(), updated.observations);
     assert.deepEqual(panel.reminders(), [pendingReminder]);
     if (mode === "monetary") assert.equal(page.statusSelection.value, "completed");
     panel.openEditor(pendingReminder);
@@ -2631,7 +2641,7 @@ test("Mis órdenes aplica la búsqueda explícita, conserva filtros al paginar y
 });
 
 const { WorkerOrderDetailPage } = await import("../src/app/features/orders/worker-order-detail.page.ts");
-const { adminSupplies } = await import("../src/app/features/orders/requested-supplies.component.ts");
+const { adminObservations } = await import("../src/app/features/orders/order-observations.component.ts");
 const { canAccessWorkerOrders } = await import("../src/app/core/auth/auth.models.ts");
 
 function workerDetail(t, mode = "simple") {
@@ -2742,7 +2752,9 @@ test("Mis órdenes revalida al volver, descarta respuestas tardías y oculta una
   assert.equal(f.page.order(), null);
   f.document.hidden = false;
   f.page.onVisibilityChange();
-  f.request("GET", "worker-orders/visit").flush(f.detail);
+  const observations = [...f.detail.observations, currentObservation];
+  f.request("GET", "worker-orders/visit").flush({ ...f.detail, observations });
+  assert.deepEqual(f.page.order().observations, observations);
   assert.equal(f.page.rows.at(0).value, "  Revisar aceite\nantes de entregar.  ");
   f.page.save();
   const first = f.post();
@@ -2758,7 +2770,7 @@ test("Mis órdenes revalida al volver, descarta respuestas tardías y oculta una
   f.http.expectNone(() => true);
 });
 
-test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con consulta ven los insumos", () => {
+test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con consulta ven las observaciones", () => {
   const user = workerUser();
   assert.ok(canAccessWorkerOrders(user));
   for (const value of [
@@ -2768,11 +2780,17 @@ test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con
   ]) assert.ok(!canAccessWorkerOrders(value));
   const rows = [{ id: "1" }];
   const auth = (role, view = true) => ({ user: () => ({ ...user, role }), hasPermission: () => view });
-  assert.equal(adminSupplies(auth("admin"), rows), rows);
-  assert.deepEqual(adminSupplies(auth("company_admin"), []), []);
-  assert.equal(adminSupplies(auth("user"), rows), null);
-  assert.equal(adminSupplies(auth("worker"), rows), null);
-  assert.equal(adminSupplies(auth("admin", false), rows), null);
+  assert.equal(adminObservations(auth("admin"), rows), rows);
+  assert.deepEqual(adminObservations(auth("company_admin"), []), []);
+  const disabled = {
+    user: () => ({ role: "company_admin", subscription: { usable: true, orderAssignment: { workerAccessEnabled: false } } }),
+    hasPermission: () => true,
+  };
+  assert.equal(adminObservations(disabled, rows), rows);
+  assert.equal(adminObservations(disabled, []), null);
+  assert.equal(adminObservations(auth("user"), rows), null);
+  assert.equal(adminObservations(auth("worker"), rows), null);
+  assert.equal(adminObservations(auth("admin", false), rows), null);
 });
 
 const { SupplyDialogComponent, groupSupplies } =

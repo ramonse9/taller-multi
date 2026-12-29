@@ -132,7 +132,7 @@ export interface HistoryOrder extends OrderIntake {
   assigneeHasSupplyRequests?: boolean;
   supplyRequestCount?: number;
   workshopTime?: string;
-  requestedSupplies?: RequestedSupply[];
+  observations?: OrderObservation[];
   assignee: Collaborator | null;
   mode: "simple";
   id: string;
@@ -204,7 +204,7 @@ export interface OrderListItem extends OrderSummary {
 
 export interface Order extends OrderSummary {
   workshopTime?: string;
-  requestedSupplies?: RequestedSupply[];
+  observations?: OrderObservation[];
   items: OrderItem[];
   notes: OrderNote[];
   statusHistory: OrderStatusHistory[];

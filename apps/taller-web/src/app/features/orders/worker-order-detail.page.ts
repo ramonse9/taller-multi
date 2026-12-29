@@ -24,7 +24,7 @@ import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { ORDER_STATUS_NAMES, WorkerOrder } from "./order.models";
 import { OrdersService } from "./orders.service";
-import { formatSupplyQuantity } from "./requested-supplies.component";
+import { formatOrderQuantity } from "./order-quantity";
 import { OrderObservationsComponent } from "./order-observations.component";
 
 const observationLimit = 500;
@@ -59,7 +59,7 @@ export class WorkerOrderDetailPage {
   private id = "";
   readonly formatDate = formatShortDate;
   readonly mileage = formatMileageKm;
-  readonly quantity = formatSupplyQuantity;
+  readonly quantity = formatOrderQuantity;
   readonly observationLimit = observationLimit;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly order = signal<WorkerOrder | null>(null);

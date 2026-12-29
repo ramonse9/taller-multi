@@ -1446,10 +1446,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await create({ assigneeId: first.id })).status).toBe(422);
       expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
       expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
+      const projectionPath = '/service-history/' + old.body.id;
+      expect((await request('GET', projectionPath, { token: reader })).body).not.toHaveProperty('observations');
       const observationsPath = '/service-history/' + (planCode === 'history' ? 'simple' : 'monetary') + '/' + old.body.id + '/observations';
       expect((await request('GET', observationsPath, { token: reader })).status).toBe(403);
       await configure(tenant, false, false);
       expect((await request('GET', observationsPath, { token })).status).toBe(403);
+      expect((await request('GET', projectionPath, { token })).body).not.toHaveProperty('observations');
       expect((await request('GET', optionsPath, { token })).status).toBe(403);
       for (const route of [path, '/service-history']) {
         expect((await request('GET', route + '?assigneeId=unassigned', { token })).status).toBe(403);
@@ -2386,6 +2389,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         createdAt: expect.any(String),
       });
       await checkBadge(true, 4, eva.token);
+      const projected = await request<{ observations: OrderObservationDto[] }>(
+        'GET', '/service-history/' + own.id, { token: local.token },
+      );
+      expect(projected.status).toBe(200);
+      expect(projected.body.observations).toEqual([...first.body, ...second.body, legacy]);
       expect(await balances()).toEqual(initial);
       expect((await submit(ana.token)).status).toBe(401);
       expect(

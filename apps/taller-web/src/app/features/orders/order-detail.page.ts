@@ -41,12 +41,12 @@ const TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   cancelled: ["in_progress"],
 };
 
-import { adminSupplies, RequestedSuppliesComponent } from "./requested-supplies.component";
+import { adminObservations, OrderObservationsComponent } from "./order-observations.component";
 import { OrderRemindersPanelComponent } from './order-reminders-panel.component';
 
 @Component({
   selector: "app-order-detail-page",
-  imports: [OrderRefreshComponent, RequestedSuppliesComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
+  imports: [OrderRefreshComponent, OrderObservationsComponent, OrderAssigneeSelectComponent, OrderContactEditorComponent, ReactiveFormsModule, RouterLink, OrderPrintComponent, OrderRemindersPanelComponent],
   templateUrl: "./order-detail.page.html",
   host: { class: "block min-h-screen", "[class.dark]": "theme.isDark()" },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -55,7 +55,7 @@ export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
   private noticeTimer?: ReturnType<typeof setTimeout>;
   readonly theme = inject(ThemeService);
   readonly assignment = workshopAssignment(this.auth);
-  readonly supplies = computed(() => adminSupplies(this.auth, this.order()?.requestedSupplies));
+  readonly observations = computed(() => adminObservations(this.auth, this.order()?.observations));
   readonly formatShortDate = formatShortDate;
   readonly formatCustomerPhone = formatCustomerPhone;
   updateCustomer(client: Client): void {

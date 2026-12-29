@@ -2,7 +2,7 @@ import { workshopClock } from '../workshop-clock';
 import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
-import { OrderObservationSummaryDto, AdminOrderObservationDto } from './dto/order-observation.dto';
+import { OrderObservationSummaryDto, AdminOrderObservationDto, OrderObservationDto } from './dto/order-observation.dto';
 import { canViewAdminObservations, observationList } from './order-observations';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -157,6 +157,12 @@ export class ServiceHistoryService {
         [id],
       );
       if (!visit) throw new NotFoundException('Orden no encontrada');
+      if (user.subscription?.orderAssignment.enabled && canViewAdminObservations(user)) {
+        visit.observations = await runner.manager.query<OrderObservationDto[]>(
+          observationList(schema, visit.mode === 'simple'),
+          [visit.id],
+        );
+      }
       visit.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
       return visit.mode === 'simple'
         ? { ...visit, tracking: settings, actions: historyActions(user, settings, visit.status) }

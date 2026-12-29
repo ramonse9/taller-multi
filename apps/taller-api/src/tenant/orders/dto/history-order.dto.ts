@@ -1,4 +1,4 @@
-import { AdminOrderObservationDto } from './order-observation.dto';
+import { AdminOrderObservationDto, OrderObservationDto } from './order-observation.dto';
 import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -165,6 +165,8 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
 ] as const) {
   @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
   workshopTime?: string;
+  @ApiPropertyOptional({ type: [OrderObservationDto], description: 'Solo en el detalle administrativo.' })
+  observations?: OrderObservationDto[];
   @ApiPropertyOptional({ type: HistoryTrackingDto, description: 'Solo órdenes simples.' })
   tracking?: HistoryTrackingDto;
   @ApiPropertyOptional({
