@@ -72,10 +72,14 @@ export interface OrderIntake {
   mileageKm: number | null;
 }
 
-export interface SupplyInput {
-  description: string;
-  quantity: number;
-  unit: string;
+export interface OrderObservationInput {
+  observation: string;
+}
+
+export interface OrderObservation extends OrderObservationInput {
+  id: string;
+  createdByName: string;
+  createdAt: string;
 }
 
 export interface RequestedSupply {
@@ -118,7 +122,7 @@ export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
   openedAt: string;
   status: OrderStatus | null;
   color: string;
-  requestedSupplies: RequestedSupply[];
+  observations: OrderObservation[];
 } & (
   | { mode: "simple"; workPerformed: string }
   | { mode: "monetary"; items: Pick<OrderItem, "kind" | "description" | "quantity" | "unitSymbol">[] }

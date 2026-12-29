@@ -20,9 +20,9 @@ import {
   OrderNote,
   OrderStatus,
   PaginatedOrders,
-  RequestedSupply,
+  OrderObservation,
   OrderSupplySummary,
-  SupplyInput,
+  OrderObservationInput,
   WorkerOrder,
   WorkerOrders,
   WorkerSupplySummary,
@@ -51,9 +51,9 @@ export class OrdersService {
     );
   }
 
-  requestSupplies(id: string, items: SupplyInput[]) {
-    return this.http.post<RequestedSupply[]>(
-      this.workerUrl + "/" + encodeURIComponent(id) + "/supply-requests",
+  addObservations(id: string, items: OrderObservationInput[]) {
+    return this.http.post<OrderObservation[]>(
+      this.workerUrl + "/" + encodeURIComponent(id) + "/observations",
       { items },
     );
   }

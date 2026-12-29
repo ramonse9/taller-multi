@@ -24,45 +24,29 @@ import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { ORDER_STATUS_NAMES, WorkerOrder } from "./order.models";
 import { OrdersService } from "./orders.service";
-import {
-  formatSupplyQuantity,
-  RequestedSuppliesComponent,
-} from "./requested-supplies.component";
+import { formatSupplyQuantity } from "./requested-supplies.component";
+import { OrderObservationsComponent } from "./order-observations.component";
 
-function supplyRow() {
-  const text = (max: number) =>
-    new FormControl("", {
-      nonNullable: true,
-      validators: [
-        Validators.required,
-        Validators.pattern(/\S/u),
-        Validators.pattern(/^[^\u0000]*$/u),
-        Validators.maxLength(max),
-      ],
-    });
-  return new FormGroup({
-    description: text(300),
-    quantity: new FormControl("1", {
-      nonNullable: true,
-      validators: [
-        Validators.required,
-        ({ value }) => {
-          const amount = String(value).trim().replace(",", ".");
-          return /^\d*(?:\.\d{1,3})?$/.test(amount) &&
-            Number(amount) > 0 &&
-            Number(amount) <= 999999999.999
-            ? null
-            : { quantity: true };
-        },
-      ],
-    }),
-    unit: text(80),
+const observationLimit = 500;
+
+function observationRow() {
+  return new FormControl("", {
+    nonNullable: true,
+    validators: [
+      Validators.required,
+      Validators.pattern(/\S/u),
+      Validators.pattern(/^[^\u0000]*$/u),
+      ({ value }) =>
+        Array.from(value).length > observationLimit
+          ? { maxlength: true }
+          : null,
+    ],
   });
 }
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ReactiveFormsModule, RequestedSuppliesComponent],
+  imports: [RouterLink, ReactiveFormsModule, OrderObservationsComponent],
   templateUrl: "./worker-order-detail.page.html",
 })
 export class WorkerOrderDetailPage {
@@ -76,6 +60,7 @@ export class WorkerOrderDetailPage {
   readonly formatDate = formatShortDate;
   readonly mileage = formatMileageKm;
   readonly quantity = formatSupplyQuantity;
+  readonly observationLimit = observationLimit;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly order = signal<WorkerOrder | null>(null);
   readonly loading = signal(false);
@@ -84,7 +69,7 @@ export class WorkerOrderDetailPage {
   readonly saving = signal(false);
   readonly saveError = signal("");
   readonly notice = signal("");
-  readonly rows = new FormArray([supplyRow()]);
+  readonly rows = new FormArray([observationRow()]);
   readonly form = new FormGroup({ items: this.rows });
 
   constructor() {
@@ -142,9 +127,22 @@ export class WorkerOrderDetailPage {
       });
   }
 
+  characterCount(value: string) {
+    return Array.from(value).length;
+  }
+
+  // Native maxlength counts UTF-16 units. The API counts Unicode code points.
+  limitText(field: HTMLTextAreaElement, row: FormControl<string>) {
+    if (field.value.length <= observationLimit) return;
+    const characters = Array.from(field.value);
+    if (characters.length > observationLimit) {
+      row.setValue(characters.slice(0, observationLimit).join(""));
+    }
+  }
+
   addRow() {
     if (this.saving() || this.rows.length >= 50) return;
-    this.rows.push(supplyRow());
+    this.rows.push(observationRow());
   }
 
   removeRow(index: number) {
@@ -164,7 +162,9 @@ export class WorkerOrderDetailPage {
     this.editing.set(false);
     this.saveError.set("");
     this.rows.clear();
-    this.rows.push(supplyRow());
+    this.rows.push(observationRow());
+    this.form.markAsPristine();
+    this.form.markAsUntouched();
   }
 
   save() {
@@ -177,25 +177,27 @@ export class WorkerOrderDetailPage {
       this.saveError.set("Revisa los campos marcados antes de guardar.");
       return;
     }
-    const items = this.rows.getRawValue().map((row) => ({
-      description: row.description.trim(),
-      quantity: Number(row.quantity.trim().replace(",", ".")),
-      unit: row.unit.trim(),
-    }));
+    const items = this.rows
+      .getRawValue()
+      .map((text) => ({ observation: text.trim() }));
     this.saving.set(true);
     this.submission = this.orders
-      .requestSupplies(order.id, items)
+      .addObservations(order.id, items)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (created) => {
           this.saving.set(false);
           this.clearDraft();
-          this.notice.set("Solicitud guardada correctamente.");
+          this.notice.set(
+            created.length === 1
+              ? "Observación guardada correctamente."
+              : "Observaciones guardadas correctamente.",
+          );
           this.order.update(
             (current) =>
               current && {
                 ...current,
-                requestedSupplies: [...current.requestedSupplies, ...created],
+                observations: [...current.observations, ...created],
               },
           );
           if (!this.document.hidden && !this.order()) this.load();
@@ -207,7 +209,7 @@ export class WorkerOrderDetailPage {
             return;
           }
           this.saveError.set(
-            "No pudimos guardar la solicitud. Conservamos los campos para que puedas volver a intentarlo.",
+            "No pudimos guardar las observaciones. Conservamos tu borrador para que puedas volver a intentarlo.",
           );
           if (!this.document.hidden && !this.order()) this.load();
         },
@@ -224,7 +226,7 @@ export class WorkerOrderDetailPage {
   private deny(onSave = false) {
     this.reset();
     this.error.set(
-      (onSave ? "No se guardó la solicitud. " : "") +
+      (onSave ? "No se guardó el borrador. " : "") +
         "Esta orden no está disponible o ya no está asignada a tu cuenta.",
     );
   }

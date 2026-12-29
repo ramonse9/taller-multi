@@ -2639,60 +2639,64 @@ function workerDetail(t, mode = "simple") {
   f.auth.user = workerUser;
   f.route.paramMap = new BehaviorSubject(convertToParamMap({ id: "visit" }));
   const page = f.component(WorkerOrderDetailPage);
-  const original = { id: "1", description: "Filtro", quantity: "1.000", unit: "pza", createdByName: "Eva" };
+  const original = { id: "1", observation: "Filtro — 1 pza", createdByName: "Eva" };
   const detail = {
-    id: "visit", folio: "104", vehicle: "Ford 2020", mode, requestedSupplies: [original],
+    id: "visit", folio: "104", vehicle: "Ford 2020", mode, observations: [original],
     ...(mode === "simple" ? { workPerformed: "Servicio" } : { items: [] }),
   };
   f.request("GET", "worker-orders/visit").flush(detail);
   page.edit();
-  page.rows.at(0).setValue({ description: " Aceite ", quantity: "1,125", unit: " L " });
-  const input = { description: "Aceite", quantity: 1.125, unit: "L" };
-  const post = (items = [input]) => f.request("POST", "worker-orders/visit/supply-requests", { items });
+  page.rows.at(0).setValue("  Revisar aceite\nantes de entregar.  ");
+  const input = { observation: "Revisar aceite\nantes de entregar." };
+  const post = (items = [input]) => f.request("POST", "worker-orders/visit/observations", { items });
   return { ...f, page, detail, input, post };
 }
 
 for (const mode of ["simple", "monetary"]) {
-  test("Insumos en " + mode + " conserva lo anterior y guarda varios renglones una sola vez", t => {
+  test("Observaciones en " + mode + " conserva lo anterior y guarda varios renglones una sola vez", t => {
     const { page, post, input, detail } = workerDetail(t, mode);
     page.addRow();
-    const second = { description: "Bujía", quantity: 2, unit: "pza" };
-    page.rows.at(1).setValue({ ...second, quantity: "2" });
+    const second = { observation: "Revisar bujías." };
+    page.rows.at(1).setValue(second.observation);
     page.save();
     page.save();
     assert.equal(page.saving(), true);
     const response = post([input, second]);
     page.removeRow(0);
     assert.equal(page.rows.length, 2);
-    const saved = [{ ...input, id: "2", quantity: "1.125" }, { ...second, id: "3", quantity: "2.000" }];
+    const saved = [{ ...input, id: "2" }, { ...second, id: "3" }];
     response.flush(saved);
-    assert.deepEqual(page.order().requestedSupplies, [...detail.requestedSupplies, ...saved]);
+    assert.deepEqual(page.order().observations, [...detail.observations, ...saved]);
     assert.match(page.notice(), /guardada/);
     assert.equal(page.editing(), false);
     assert.equal(page.saving(), false);
     assert.equal(page.rows.length, 1);
-    assert.equal(page.rows.at(0).value.description, "");
+    assert.equal(page.rows.at(0).value, "");
   });
 }
 
-test("Insumos valida texto, precisión, límites y quitar renglones antes de enviar", t => {
+test("Observaciones valida texto, límite Unicode y número de campos antes de enviar", t => {
   const { page, http } = workerDetail(t);
   const row = page.rows.at(0);
-  for (const quantity of ["0", "-1", "0.0001", "1e2", "1.2345", "1,2,3", "1000000000", " "]) {
-    row.patchValue({ quantity });
-    page.save();
-    assert.ok(row.controls.quantity.invalid);
-  }
-  for (const quantity of ["0.001", ",5", "999999999.999"]) {
-    row.patchValue({ quantity });
-    assert.ok(row.valid);
-  }
-  for (const invalid of [{ description: " " }, { description: "a".repeat(301) }, { unit: " " }, { unit: "u".repeat(81) }]) {
-    row.patchValue({ description: "Filtro", unit: "pza", ...invalid });
+  for (const invalid of ["", " \t\n\u00a0", "a".repeat(501), "x\u0000", "🚙".repeat(501)]) {
+    row.setValue(invalid);
     page.save();
     assert.ok(row.invalid);
     assert.ok(page.saveError());
   }
+  const max = "🚙".repeat(500);
+  page.limitText({ value: max + "!" }, row);
+  assert.equal(row.value, max);
+  assert.equal(page.characterCount(row.value), 500);
+  assert.ok(row.valid);
+  assert.equal(page.saveError(), "");
+  page.addRow();
+  page.save();
+  assert.ok(page.rows.at(1).touched);
+  assert.ok(page.saveError());
+  page.removeRow(1);
+  assert.equal(page.saveError(), "");
+  assert.equal(page.rows.at(0).value, max);
   http.expectNone(() => true);
   for (let i = 0; i < 51; i++) page.addRow();
   assert.equal(page.rows.length, 50);
@@ -2702,13 +2706,28 @@ test("Insumos valida texto, precisión, límites y quitar renglones antes de env
   assert.equal(page.rows.length, 1);
 });
 
-test("Insumos conserva el borrador en caso de error y lo descarta si la orden se reasigna", t => {
+test("Observaciones permite reintentar una captura y comenzar otra sin arrastrar cambios", t => {
+  const { page, post, input } = workerDetail(t);
+  page.rows.at(0).markAsDirty();
+  page.save();
+  post().flush(null, { status: 503, statusText: "Unavailable" });
+  assert.ok(page.form.dirty);
+  page.save();
+  post().flush([{ ...input, id: "2" }]);
+  assert.match(page.notice(), /Observación guardada/);
+  assert.ok(page.form.pristine);
+  page.edit();
+  assert.equal(page.notice(), "");
+  assert.equal(page.rows.at(0).value, "");
+});
+
+test("Observaciones conserva el borrador en caso de error y lo descarta si la orden se reasigna", t => {
   const { page, post } = workerDetail(t);
   page.save();
   post().flush(null, { status: 503, statusText: "Unavailable" });
   assert.equal(page.saving(), false);
   assert.match(page.saveError(), /guardar/);
-  assert.equal(page.rows.at(0).value.quantity, "1,125");
+  assert.equal(page.rows.at(0).value, "  Revisar aceite\nantes de entregar.  ");
   page.save();
   post().flush(null, { status: 404, statusText: "Not found" });
   assert.equal(page.order(), null);
@@ -2724,7 +2743,7 @@ test("Mis órdenes revalida al volver, descarta respuestas tardías y oculta una
   f.document.hidden = false;
   f.page.onVisibilityChange();
   f.request("GET", "worker-orders/visit").flush(f.detail);
-  assert.equal(f.page.rows.at(0).value.unit, " L ");
+  assert.equal(f.page.rows.at(0).value, "  Revisar aceite\nantes de entregar.  ");
   f.page.save();
   const first = f.post();
   f.route.paramMap.next(convertToParamMap({ id: "otra" }));
