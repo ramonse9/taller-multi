@@ -10,6 +10,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard, RolesGuard } from './roles';
 import { AllowedOriginGuard } from './allowed-origin.guard';
 import { WorkerLocationService } from './worker-location.service';
+import { WorkerLocationGuard } from './worker-location.guard';
 
 @Module({
   imports: [
@@ -25,7 +26,8 @@ import { WorkerLocationService } from './worker-location.service';
     RolesGuard,
     AllowedOriginGuard,
     WorkerLocationService,
+    WorkerLocationGuard,
   ],
-  exports: [JwtModule, JwtAuthGuard, RolesGuard, WorkerLocationService],
+  exports: [JwtModule, JwtAuthGuard, RolesGuard, WorkerLocationService, WorkerLocationGuard],
 })
 export class AuthModule {}

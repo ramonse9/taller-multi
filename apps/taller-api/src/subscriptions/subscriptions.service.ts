@@ -123,6 +123,15 @@ export class SubscriptionsService {
     return summary;
   }
 
+  async workerLocationSettings(companyId: string): Promise<WorkerLocationSettings | null> {
+    const [row] = await this.dataSource.query<Array<{ workerLocation: WorkerLocationSettings }>>(
+      `SELECT ${companyWorkerLocation} FROM public.company_subscriptions subscription
+       WHERE subscription.company_id = $1 AND subscription.status = 'active'`,
+      [companyId],
+    );
+    return row?.workerLocation ?? null;
+  }
+
   async listCompanies(): Promise<CompanySubscriptionResponseDto[]> {
     const rows = await this.dataSource.query<CompanySubscriptionRow[]>(
       `${this.subscriptionSelect('platform')} ORDER BY company.name, company.id`,

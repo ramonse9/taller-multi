@@ -1,0 +1,45 @@
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Request } from 'express';
+import { AuthenticatedUser } from '../common/types/authenticated-user';
+import { PlatformRole } from '../platform-users/entities/platform-user.entity';
+import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { WORKER_LOCATION_HEADERS, WorkerLocationDeniedException } from './worker-location.http';
+import { WorkerLocationService } from './worker-location.service';
+
+// Reject empty, repeated (comma-joined) or partially numeric header values.
+function numberHeader(value: string | string[] | undefined): number | undefined {
+  if (typeof value !== 'string' || !/^-?\d+(?:\.\d+)?$/.test(value)) return undefined;
+  return Number(value);
+}
+
+@Injectable()
+export class WorkerLocationGuard implements CanActivate {
+  constructor(
+    private readonly subscriptions: SubscriptionsService,
+    private readonly locations: WorkerLocationService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const { user, headers } = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthenticatedUser }>();
+    if (!user) throw new UnauthorizedException('Sesión requerida');
+    if (user.role !== PlatformRole.Worker) return true;
+    if (!user.companyId || user.subscription?.companyId !== user.companyId) {
+      throw new WorkerLocationDeniedException();
+    }
+
+    const workshop = await this.subscriptions.workerLocationSettings(user.companyId);
+    if (workshop?.enabled === false) return true;
+    if (!workshop?.enabled) throw new WorkerLocationDeniedException();
+
+    const allowed = this.locations.isAllowed(workshop, {
+      latitude: numberHeader(headers[WORKER_LOCATION_HEADERS.latitude]),
+      longitude: numberHeader(headers[WORKER_LOCATION_HEADERS.longitude]),
+      accuracy: numberHeader(headers[WORKER_LOCATION_HEADERS.accuracy]),
+      timestamp: numberHeader(headers[WORKER_LOCATION_HEADERS.timestamp]),
+    });
+    if (!allowed) throw new WorkerLocationDeniedException();
+    return true;
+  }
+}

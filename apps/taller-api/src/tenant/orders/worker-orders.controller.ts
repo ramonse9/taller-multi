@@ -13,12 +13,16 @@ import {
 import {
   ApiBearerAuth,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiHeaders,
   ApiNotFoundResponse,
   ApiOperation,
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { AllowWorker, JwtAuthGuard, Roles, RolesGuard } from '../../auth/roles';
+import { WorkerLocationGuard } from '../../auth/worker-location.guard';
+import { WORKER_LOCATION_HEADERS } from '../../auth/worker-location.http';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
@@ -32,7 +36,17 @@ import { WorkerOrdersService } from './worker-orders.service';
 
 @ApiTags('worker-orders')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@ApiHeaders([
+  { name: WORKER_LOCATION_HEADERS.latitude, description: 'Latitud en grados decimales' },
+  { name: WORKER_LOCATION_HEADERS.longitude, description: 'Longitud en grados decimales' },
+  { name: WORKER_LOCATION_HEADERS.accuracy, description: 'Precisión en metros' },
+  { name: WORKER_LOCATION_HEADERS.timestamp, description: 'Hora de captura en milisegundos Unix' },
+])
+@ApiForbiddenResponse({
+  description:
+    'Si la sesión requiere ubicación, envía los cuatro encabezados en cada petición. Si falla la validación se devuelve WORKER_LOCATION_DENIED.',
+})
+@UseGuards(JwtAuthGuard, RolesGuard, WorkerLocationGuard)
 @Roles(PlatformRole.Worker)
 @Controller('worker-orders')
 export class WorkerOrdersController {

@@ -2552,6 +2552,148 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     }
   });
 
+  it.each(['history', 'essential'] as const)(
+    'verifica la ubicación en cada petición de Mis órdenes y observaciones en %s',
+    async (planCode) => {
+      const { workshop, path } = await workerOrderSetup(planCode, 'Validación geográfica');
+      const local = await workshop('radio' + planCode);
+      const other = await workshop('remoto' + planCode);
+      const ana = await local.worker('ana');
+      const own = await local.order(ana.id);
+      const point = { latitude: 12.3456, longitude: -103.4567 };
+      const configure = async (workerLocation: object) => {
+        const result = await request('PATCH', '/subscriptions/companies/' + local.companyId, {
+          token: platformToken,
+          body: { planCode, status: 'active', workerLocation },
+        });
+        expect(result.status).toBe(200);
+      };
+      const list = '/worker-orders';
+      const detail = list + '/' + own.id;
+      const observations = detail + '/observations';
+      const body = { items: [{ observation: 'Prueba de acceso' }] };
+      const headers = () => ({
+        'X-Worker-Latitude': String(point.latitude),
+        'X-Worker-Longitude': String(point.longitude),
+        'X-Worker-Accuracy': '50',
+        'X-Worker-Timestamp': String(Date.now()),
+      });
+      const denied = (result: HttpResult<unknown>, url: string) => {
+        expect(result.status).toBe(403);
+        expect(result.body).toEqual({
+          statusCode: 403,
+          code: 'WORKER_LOCATION_DENIED',
+          message: 'Información no disponible',
+          path: '/api' + url.split('?')[0],
+          timestamp: expect.any(String) as unknown,
+        });
+      };
+
+      const token = ana.token;
+      expect((await request('GET', list, { token })).status).toBe(200);
+      await configure({ enabled: true, ...point });
+      // This helper logs in, changes the temporary password and logs in again without location.
+      const eva = await local.worker('eva');
+      const remote = await other.worker('ana');
+      const outside = await other.order(remote.id);
+      expect((await request('GET', '/auth/me', { token })).status).toBe(200);
+      expect((await request('GET', list, { token: remote.token })).status).toBe(200);
+      expect((await request('GET', list, { headers: headers() })).status).toBe(401);
+      const admin = await request('GET', list, { token: local.token, headers: headers() });
+      expect(admin.status).toBe(403);
+      expect(admin.body).not.toHaveProperty('code');
+
+      for (const url of [
+        list,
+        list + '?search=MIS',
+        list + '?page=2&limit=1',
+        detail,
+        observations,
+      ]) {
+        expect((await request('GET', url, { token, headers: headers() })).status).toBe(200);
+        denied(await request('GET', url, { token }), url);
+      }
+      for (const missing of Object.keys(headers())) {
+        const incomplete: Record<string, string> = headers();
+        delete incomplete[missing];
+        denied(await request('GET', detail, { token, headers: incomplete }), detail);
+      }
+      for (const invalid of [
+        { 'X-Worker-Latitude': '' },
+        { 'X-Worker-Latitude': '12.3456, 12.3456' },
+        { 'X-Worker-Longitude': '-103.4567x' },
+        { 'X-Worker-Longitude': '-103.458' },
+        { 'X-Worker-Accuracy': '0x10' },
+        { 'X-Worker-Accuracy': '50.01' },
+        { 'X-Worker-Timestamp': String(Date.now() - 61_000) },
+        { 'X-Worker-Timestamp': String(Date.now() + 60_000) },
+      ]) {
+        denied(
+          await request('POST', observations, {
+            token,
+            headers: { ...headers(), ...invalid },
+            body,
+          }),
+          observations,
+        );
+      }
+      denied(await request('POST', observations, { token, body }), observations);
+      expect((await request('GET', observations, { token, headers: headers() })).body).toEqual({
+        observations: [],
+      });
+      expect(
+        (await request('POST', observations, { token, headers: headers(), body })).status,
+      ).toBe(201);
+      denied(await request('GET', observations, { token }), observations);
+      for (const url of [list + '/' + outside.id, detail]) {
+        const actor = url === detail ? eva.token : token;
+        expect((await request('GET', url, { token: actor, headers: headers() })).status).toBe(404);
+        expect(
+          (
+            await request('POST', url + '/observations', {
+              token: actor,
+              headers: headers(),
+              body,
+            })
+          ).status,
+        ).toBe(404);
+      }
+      expect(
+        (
+          await request('PATCH', path + '/' + own.id, {
+            token: local.token,
+            body: { assigneeId: eva.id },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await request('GET', detail, { token, headers: headers() })).status).toBe(404);
+      const assigned = await request('GET', detail, { token: eva.token, headers: headers() });
+      expect(assigned.body).toMatchObject({ observations: body.items });
+
+      await configure({ ...point, latitude: 13 });
+      denied(await request('GET', list, { token, headers: headers() }), list);
+      expect(
+        (
+          await request('GET', list, {
+            token,
+            headers: { ...headers(), 'X-Worker-Latitude': '13' },
+          })
+        ).status,
+      ).toBe(200);
+      const refresh = await request('POST', '/auth/refresh', { cookie: eva.cookie });
+      expect(refresh.status).toBe(200);
+      expect(
+        (
+          await request('POST', '/auth/logout', {
+            cookie: cookiePair(refresh.setCookie!),
+          })
+        ).status,
+      ).toBe(204);
+      await configure({ enabled: false });
+      expect((await request('GET', list, { token })).status).toBe(200);
+    },
+  );
+
   it('valida la ubicación contra el acceso efectivo y exige un par de coordenadas válido', async () => {
     const tenant = await provisionAndLogin('Punto del taller', 'punto@test.local', 'history');
     const update = (workerLocation: unknown, orderAssignmentOverrides?: object) =>
@@ -14435,12 +14577,19 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   async function request<T>(
     method: string,
     path: string,
-    options: { token?: string; cookie?: string; origin?: string | null; body?: unknown } = {},
+    options: {
+      token?: string;
+      cookie?: string;
+      origin?: string | null;
+      body?: unknown;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<HttpResult<T>> {
     const origin = options.origin === undefined ? 'http://127.0.0.1:4200' : options.origin;
     const response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
+        ...options.headers,
         Accept: 'application/json',
         ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { WorkerLocationDeniedException } from '../../auth/worker-location.http';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -34,6 +35,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     response.status(status).json({
       statusCode: status,
+      ...(exception instanceof WorkerLocationDeniedException ? { code: exception.code } : {}),
       message,
       path: request.path,
       timestamp: new Date().toISOString(),

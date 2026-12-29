@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
+import { corsOptions } from './config/cors';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
@@ -13,28 +14,9 @@ async function bootstrap(): Promise<void> {
   const config = app.get(ConfigService);
   const trustProxyHops = config.getOrThrow<number>('TRUST_PROXY_HOPS');
   if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
-  const allowedOrigins = new Set(
-    config
-      .getOrThrow<string>('CORS_ORIGINS')
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
-  );
 
   app.use(helmet());
-  app.enableCors({
-    origin: (
-      origin: string | undefined,
-      callback: (error: Error | null, allow?: boolean) => void,
-    ) => {
-      if (!origin || allowedOrigins.has(origin)) return callback(null, true);
-      return callback(new Error('Origin not allowed by CORS'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Authorization', 'Content-Type', 'Accept'],
-    exposedHeaders: ['Content-Disposition'],
-  });
+  app.enableCors(corsOptions(config.getOrThrow<string>('CORS_ORIGINS')));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
