@@ -65,6 +65,7 @@ import { CollaboratorRegistry1700000060000 } from './migrations/public/170000006
 import { OrderAssignee1700000061000 } from './migrations/public/1700000061000-order-assignee';
 import { WorkerAccounts1700000062000 } from './migrations/public/1700000062000-worker-accounts';
 import { OrderSupplyRequests1700000063000 } from './migrations/public/1700000063000-order-supply-requests';
+import { OrderObservations1700000064000 } from './migrations/public/1700000064000-order-observations';
 
 export default new DataSource({
   type: 'postgres',
@@ -136,6 +137,7 @@ export default new DataSource({
     OrderAssignee1700000061000,
     WorkerAccounts1700000062000,
     OrderSupplyRequests1700000063000,
+    OrderObservations1700000064000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,
