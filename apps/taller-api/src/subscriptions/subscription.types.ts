@@ -43,6 +43,7 @@ export type WorkerLocationSettings =
 
 export interface SubscriptionSummary {
   companyId: string;
+  workerLocationRequired?: boolean;
   orderAssignment: OrderAssignmentSettings;
   historyTrackOperationalStatus: boolean;
   historyTrackPayment: boolean;

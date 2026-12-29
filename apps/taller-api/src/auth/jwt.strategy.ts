@@ -86,7 +86,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user.companyId) throw new UnauthorizedException('Compañía requerida');
     const company = await this.companies.findOneBy({ id: user.companyId });
     if (!company?.isActive) throw new UnauthorizedException('Compañía inactiva');
-    const subscription = await this.subscriptions.getByCompanyId(company.id);
+    const subscription = await this.subscriptions.getByCompanyId(company.id, user.role);
     if (!subscription.usable) throw new UnauthorizedException('Compañía inactiva');
     if (
       user.role === PlatformRole.Worker &&

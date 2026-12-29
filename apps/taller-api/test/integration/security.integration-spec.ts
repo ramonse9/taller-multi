@@ -2552,6 +2552,111 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     }
   });
 
+  it('valida la ubicación contra el acceso efectivo y exige un par de coordenadas válido', async () => {
+    const tenant = await provisionAndLogin('Punto del taller', 'punto@test.local', 'history');
+    const update = (workerLocation: unknown, orderAssignmentOverrides?: object) =>
+      request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
+        token: platformToken,
+        body: { planCode: 'history', status: 'active', workerLocation, orderAssignmentOverrides },
+      });
+    const access = { enabled: true, workerAccessEnabled: true };
+    const point = { enabled: true, latitude: 0, longitude: 0 };
+    expect((await update(point)).status).toBe(400);
+    expect((await update({ enabled: true }, access)).status).toBe(400);
+    for (const invalid of [
+      null,
+      [],
+      '24, -107',
+      { enabled: 'true' },
+      { enabled: null },
+      { ...point, latitude: '0' },
+      { ...point, longitude: null },
+      { ...point, latitude: -90.01 },
+      { ...point, latitude: 90.01 },
+      { ...point, longitude: -180.01 },
+      { ...point, longitude: 180.01 },
+      { ...point, radius: 100 },
+    ]) {
+      expect((await update(invalid, access)).status).toBe(400);
+    }
+    expect((await update(undefined)).body).toMatchObject({
+      workerLocation: { enabled: false, latitude: null, longitude: null },
+      orderAssignment: { workerAccessEnabled: false },
+    });
+    expect((await update(point, access)).body).toMatchObject({ workerLocation: point });
+    expect((await update({ latitude: 10 })).status).toBe(400);
+    expect((await update({ longitude: 20 })).status).toBe(400);
+    expect((await update({ enabled: true }, { workerAccessEnabled: false })).status).toBe(400);
+    expect((await update(undefined)).body).toMatchObject({ workerLocation: point });
+    for (const sign of [1, -1]) {
+      const coords = { latitude: sign * 90, longitude: sign * 180 };
+      expect((await update(coords)).body).toMatchObject({
+        workerLocation: { enabled: true, ...coords },
+      });
+    }
+    expect((await update(undefined, { enabled: false })).body).toMatchObject({
+      workerLocation: { enabled: false, latitude: -90, longitude: -180 },
+    });
+  });
+
+  it.each(['history', 'essential'] as const)(
+    'reserva la ubicación a plataforma y solo comunica el indicador al colaborador de %s',
+    async (planCode) => {
+      const { workshop } = await workerOrderSetup(planCode, 'Ubicación');
+      const local = await workshop('ubicacion' + planCode);
+      const other = await workshop('otraubicacion' + planCode);
+      const ana = await local.worker('ana');
+      const juan = await other.worker('juan');
+      const point = { enabled: true, latitude: 12.34567890123456, longitude: -123.45678901234567 };
+      const path = '/subscriptions/companies';
+      const update = (workerLocation: object, token = platformToken) =>
+        request('PATCH', path + '/' + local.companyId, {
+          token,
+          body: { planCode, status: 'active', workerLocation },
+        });
+      const me = async (token: string) => {
+        const response = await request<LoginResponse['user']>('GET', '/auth/me', { token });
+        expect(response.status).toBe(200);
+        return response.body.subscription;
+      };
+      for (const token of [local.token, other.token, ana.token, juan.token]) {
+        expect((await request('GET', path, { token })).status).toBe(403);
+        expect((await update(point, token)).status).toBe(403);
+      }
+      const before = await me(ana.token);
+      expect(before).toHaveProperty('workerLocationRequired', false);
+      expect((await update(point)).body).toMatchObject({ workerLocation: point });
+      const companies = await request<Array<{ companyId: string }>>('GET', path, {
+        token: platformToken,
+      });
+      expect(companies.body.find((c) => c.companyId === local.companyId)).toMatchObject({
+        workerLocation: point,
+      });
+      expect(companies.body.find((c) => c.companyId === other.companyId)).toMatchObject({
+        workerLocation: { enabled: false, latitude: null, longitude: null },
+      });
+      const required = { ...before, workerLocationRequired: true };
+      expect(await me(ana.token)).toEqual(required);
+      expect(await me(juan.token)).toHaveProperty('workerLocationRequired', false);
+      const session = await login(ana.loginName, PERMANENT_PASSWORD);
+      expect(session.body.user.subscription).toEqual(required);
+      const current = await request('GET', '/subscriptions/current', { token: local.token });
+      expect(current.body).toEqual(await me(local.token));
+      expect(current.body).not.toHaveProperty('workerLocationRequired');
+      for (const data of [current.body, session.body, await me(ana.token)]) {
+        expect(JSON.stringify(data)).not.toMatch(
+          /"workerLocation"|latitude|longitude|radius|12\.34567|123\.45678/i,
+        );
+      }
+      expect((await update({ enabled: false })).body).toMatchObject({
+        workerLocation: { ...point, enabled: false },
+      });
+      expect(await me(ana.token)).toEqual(before);
+      expect((await update({ enabled: true })).body).toMatchObject({ workerLocation: point });
+      expect(await me(ana.token)).toEqual(required);
+    },
+  );
+
   it('hereda los valores de asignación del paquete y conserva los ajustes de cada taller', async () => {
     const first = await provisionAndLogin('Asignación A', 'asigna.a@test.local', 'history');
     const second = await provisionAndLogin('Asignación B', 'asigna.b@test.local', 'history');
@@ -2578,6 +2683,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         defaults,
       );
       expect((await current(first.accessToken)).body).toMatchObject({ orderAssignment: defaults });
+      const workerLocation = { enabled: true, latitude: 12, longitude: -34 };
+      expect((await update({ workerLocation })).body).toMatchObject({
+        workerLocation,
+        orderAssignmentOverrides: inherited,
+      });
+      expect((await update({ planCode: 'essential', workerLocation })).status).toBe(400);
       expect(
         (
           await update({
@@ -2585,6 +2696,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           })
         ).body,
       ).toMatchObject({
+        workerLocation: { ...workerLocation, enabled: false },
         orderAssignment: { enabled: true, assigneeRequired: true, workerAccessEnabled: false },
         orderAssignmentOverrides: {
           enabled: null,

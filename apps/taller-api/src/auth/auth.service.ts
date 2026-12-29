@@ -91,7 +91,9 @@ export class AuthService {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
-    const subscription = company ? await this.subscriptions.getByCompanyId(company.id) : null;
+    const subscription = company
+      ? await this.subscriptions.getByCompanyId(company.id, user.role)
+      : null;
     if (subscription && !subscription.usable) {
       throw new UnauthorizedException('Credenciales inválidas');
     }

@@ -2,11 +2,14 @@ import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
   Length,
   IsBoolean,
+  Max,
+  Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -19,6 +22,7 @@ import {
   SubscriptionFeature,
   SubscriptionPlanCode,
   SubscriptionStatus,
+  WorkerLocationSettings,
 } from '../subscription.types';
 
 export class OrderAssignmentSettingsDto implements OrderAssignmentSettings {
@@ -43,6 +47,35 @@ export class OrderAssignmentOverridesDto implements OrderAssignmentOverrides {
 
 export class ChangeOrderAssignmentOverridesDto extends PartialType(OrderAssignmentOverridesDto) {}
 
+export class ChangeWorkerLocationDto {
+  @ApiPropertyOptional()
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsBoolean()
+  enabled?: boolean;
+
+  @ApiPropertyOptional({ minimum: -90, maximum: 90 })
+  @ValidateIf((o: ChangeWorkerLocationDto) => o.latitude !== undefined || o.longitude !== undefined)
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  latitude?: number;
+
+  @ApiPropertyOptional({ minimum: -180, maximum: 180 })
+  @ValidateIf((o: ChangeWorkerLocationDto) => o.latitude !== undefined || o.longitude !== undefined)
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  longitude?: number;
+}
+
+export class WorkerLocationResponseDto {
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty({ type: Number, nullable: true, minimum: -90, maximum: 90 })
+  latitude!: number | null;
+  @ApiProperty({ type: Number, nullable: true, minimum: -180, maximum: 180 })
+  longitude!: number | null;
+}
+
 export class SubscriptionPlanResponseDto {
   @ApiProperty({
     description: 'Valores predeterminados del paquete para la asignación de órdenes.',
@@ -65,6 +98,8 @@ export class SubscriptionPlanResponseDto {
 }
 
 export class SubscriptionResponseDto {
+  @ApiPropertyOptional({ description: 'Solo en la sesión del colaborador.' })
+  workerLocationRequired?: boolean;
   @ApiProperty({ description: 'Configuración efectiva de asignación de órdenes de la compañía.' })
   orderAssignment!: OrderAssignmentSettingsDto;
   @ApiProperty({
@@ -96,6 +131,8 @@ export class SubscriptionResponseDto {
 }
 
 export class CompanySubscriptionResponseDto extends SubscriptionResponseDto {
+  @ApiProperty({ type: WorkerLocationResponseDto })
+  workerLocation!: WorkerLocationSettings;
   @ApiProperty({ description: 'Cada valor nulo hereda la opción del paquete.' })
   orderAssignmentOverrides!: OrderAssignmentOverridesDto;
   @ApiProperty() companyName!: string;
@@ -103,6 +140,17 @@ export class CompanySubscriptionResponseDto extends SubscriptionResponseDto {
 }
 
 export class ChangeSubscriptionDto {
+  @ApiPropertyOptional({
+    type: ChangeWorkerLocationDto,
+    description:
+      'Envía latitud y longitud juntas. Omitirlas conserva el punto guardado, incluso al desactivar la restricción. Activarla requiere acceso de colaboradores y un punto válido.',
+  })
+  @ValidateIf((_o, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ChangeWorkerLocationDto)
+  workerLocation?: ChangeWorkerLocationDto;
+
   @ApiPropertyOptional({
     type: ChangeOrderAssignmentOverridesDto,
     description:

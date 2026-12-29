@@ -59,7 +59,7 @@ export class SubscriptionGuard implements CanActivate {
     if (!user) throw new ForbiddenException('Sesión requerida');
     if (user.role === PlatformRole.PlatformAdmin) return true;
     if (!user.companyId) throw new ForbiddenException('Compañía requerida');
-    const subscription = await this.subscriptions.getByCompanyId(user.companyId);
+    const subscription = await this.subscriptions.getByCompanyId(user.companyId, user.role);
     if (anyFeature && !anyFeature.some((item) => subscription.features.includes(item))) {
       throw new ForbiddenException('La suscripción no incluye esta operación');
     }

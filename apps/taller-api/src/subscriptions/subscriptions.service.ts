@@ -24,6 +24,7 @@ import {
   SubscriptionPlanCode,
   SubscriptionStatus,
   SubscriptionSummary,
+  WorkerLocationSettings,
 } from './subscription.types';
 
 const planOrderAssignment = `json_build_object(
@@ -37,6 +38,12 @@ const companyOrderAssignmentOverrides = `json_build_object(
   'assigneeRequired', subscription.order_assignee_required_override,
   'workerAccessEnabled', subscription.worker_order_access_enabled_override
 ) AS "orderAssignmentOverrides"`;
+
+const companyWorkerLocation = `json_build_object(
+  'enabled', subscription.worker_location_restriction_enabled,
+  'latitude', subscription.workshop_latitude,
+  'longitude', subscription.workshop_longitude
+) AS "workerLocation"`;
 
 function effectiveOrderAssignment(
   defaults: OrderAssignmentSettings,
@@ -56,14 +63,19 @@ interface SubscriptionRow {
   history_track_operational_status: boolean;
   history_track_payment: boolean;
   company_id: string;
-  company_name?: string;
-  company_login_code?: string;
   plan_code: SubscriptionPlanCode;
   plan_name: string;
   status: SubscriptionStatus;
 }
 
+interface CompanySubscriptionRow extends SubscriptionRow {
+  company_name: string;
+  company_login_code: string;
+  workerLocation: WorkerLocationSettings;
+}
+
 interface LockedSubscription {
+  workerLocation: WorkerLocationSettings;
   orderAssignmentOverrides: OrderAssignmentOverrides;
   plan_code: SubscriptionPlanCode;
   status: SubscriptionStatus;
@@ -95,28 +107,27 @@ export class SubscriptionsService {
     return this.getByCompanyId(user.companyId);
   }
 
-  async getByCompanyId(companyId: string): Promise<SubscriptionSummary> {
-    const rows = await this.dataSource.query<SubscriptionRow[]>(
-      `${this.subscriptionSelect()} WHERE subscription.company_id = $1`,
+  async getByCompanyId(companyId: string, role?: PlatformRole): Promise<SubscriptionSummary> {
+    const isWorker = role === PlatformRole.Worker;
+    const rows = await this.dataSource.query<Array<SubscriptionRow & { location_enabled?: boolean }>>(
+      `${this.subscriptionSelect(isWorker ? 'worker' : 'company')} WHERE subscription.company_id = $1`,
       [companyId],
     );
     const row = rows[0];
     if (!row) throw new ForbiddenException('La compañía no tiene una suscripción asignada');
-    return this.hydrateSubscription(row);
+    const summary = await this.hydrateSubscription(row);
+    if (isWorker) {
+      summary.workerLocationRequired =
+        summary.orderAssignment.workerAccessEnabled && row.location_enabled === true;
+    }
+    return summary;
   }
 
   async listCompanies(): Promise<CompanySubscriptionResponseDto[]> {
-    const rows = await this.dataSource.query<SubscriptionRow[]>(
-      `${this.subscriptionSelect(true)} ORDER BY company.name, company.id`,
+    const rows = await this.dataSource.query<CompanySubscriptionRow[]>(
+      `${this.subscriptionSelect('platform')} ORDER BY company.name, company.id`,
     );
-    return Promise.all(
-      rows.map(async (row) => ({
-        ...(await this.hydrateSubscription(row)),
-        orderAssignmentOverrides: row.orderAssignmentOverrides,
-        companyName: row.company_name!,
-        companyLoginCode: row.company_login_code!,
-      })),
-    );
+    return Promise.all(rows.map((row) => this.hydrateCompanySubscription(row)));
   }
 
   async change(
@@ -163,6 +174,27 @@ export class SubscriptionsService {
         );
       }
 
+      const effective = effectiveOrderAssignment(plan.orderAssignment, {
+        enabled,
+        assigneeRequired,
+        workerAccessEnabled,
+      });
+      const location = input.workerLocation;
+      if (location?.enabled && !effective.workerAccessEnabled) {
+        throw new BadRequestException(
+          'Habilita el acceso de colaboradores para restringir la ubicación',
+        );
+      }
+      const locationEnabled =
+        effective.workerAccessEnabled && (location?.enabled ?? current.workerLocation.enabled);
+      const latitude = location?.latitude ?? current.workerLocation.latitude;
+      const longitude = location?.longitude ?? current.workerLocation.longitude;
+      if (locationEnabled && (latitude === null || longitude === null)) {
+        throw new BadRequestException(
+          'Indica la latitud y longitud del taller para activar la restricción',
+        );
+      }
+
       await this.enableSimulationForUpgrade(runner, current, input, actor.id);
 
       await runner.query(
@@ -173,6 +205,9 @@ export class SubscriptionsService {
              order_assignment_enabled_override = $6,
              order_assignee_required_override = $7,
              worker_order_access_enabled_override = $8,
+             worker_location_restriction_enabled = $9,
+             workshop_latitude = $10,
+             workshop_longitude = $11,
              updated_at = now()
          WHERE company_id = $3`,
         [
@@ -184,6 +219,9 @@ export class SubscriptionsService {
           enabled,
           assigneeRequired,
           workerAccessEnabled,
+          locationEnabled,
+          latitude,
+          longitude,
         ],
       );
       await runner.query(
@@ -207,9 +245,6 @@ export class SubscriptionsService {
           actor.id,
         ],
       );
-      const effective = effectiveOrderAssignment(plan.orderAssignment, {
-        enabled, assigneeRequired, workerAccessEnabled,
-      });
       if (!effective.workerAccessEnabled) await disableWorkerAccounts(runner, companyId);
       if (input.status !== 'active') {
         await runner.query(
@@ -239,17 +274,24 @@ export class SubscriptionsService {
     } finally {
       await runner.release();
     }
-    const rows = await this.dataSource.query<SubscriptionRow[]>(
-      `${this.subscriptionSelect(true)} WHERE subscription.company_id = $1`,
+    const rows = await this.dataSource.query<CompanySubscriptionRow[]>(
+      `${this.subscriptionSelect('platform')} WHERE subscription.company_id = $1`,
       [companyId],
     );
     const row = rows[0];
     if (!row) throw new NotFoundException('Compañía no encontrada');
+    return this.hydrateCompanySubscription(row);
+  }
+
+  private async hydrateCompanySubscription(
+    row: CompanySubscriptionRow,
+  ): Promise<CompanySubscriptionResponseDto> {
     return {
       ...(await this.hydrateSubscription(row)),
       orderAssignmentOverrides: row.orderAssignmentOverrides,
-      companyName: row.company_name!,
-      companyLoginCode: row.company_login_code!,
+      workerLocation: row.workerLocation,
+      companyName: row.company_name,
+      companyLoginCode: row.company_login_code,
     };
   }
 
@@ -325,11 +367,13 @@ export class SubscriptionsService {
     }
   }
 
-  private subscriptionSelect(withCompany = false): string {
+  private subscriptionSelect(scope: 'company' | 'platform' | 'worker' = 'company'): string {
+    const withCompany = scope === 'platform';
     return `SELECT subscription.company_id, subscription.plan_code, plan.name AS plan_name,
              subscription.status, subscription.history_track_operational_status, subscription.history_track_payment,
              ${planOrderAssignment}, ${companyOrderAssignmentOverrides}
-             ${withCompany ? ', company.name AS company_name, company.login_code AS company_login_code' : ''}
+             ${scope === 'worker' ? ', subscription.worker_location_restriction_enabled AS location_enabled' : ''}
+             ${withCompany ? `, company.name AS company_name, company.login_code AS company_login_code, ${companyWorkerLocation}` : ''}
       FROM public.company_subscriptions subscription
       JOIN public.subscription_plans plan ON plan.code = subscription.plan_code
       ${withCompany ? 'JOIN public.companies company ON company.id = subscription.company_id' : ''}`;
@@ -435,7 +479,8 @@ export class SubscriptionsService {
     )) as Array<{ id: string; schema_name: string }>;
     if (!companies[0]) throw new NotFoundException('Compañía no encontrada');
     const rows = (await runner.query(
-      `SELECT plan_code, status, ${companyOrderAssignmentOverrides} FROM public.company_subscriptions subscription
+      `SELECT plan_code, status, ${companyOrderAssignmentOverrides}, ${companyWorkerLocation}
+       FROM public.company_subscriptions subscription
        WHERE company_id = $1 FOR UPDATE`,
       [companyId],
     )) as Array<Omit<LockedSubscription, 'schema_name'>>;
