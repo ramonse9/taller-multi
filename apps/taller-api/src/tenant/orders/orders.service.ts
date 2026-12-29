@@ -1,5 +1,5 @@
 import { workshopClock } from '../workshop-clock';
-import { adminSupplyDetails } from './order-supply-requests';
+import { adminObservationDetails } from './order-observations';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
@@ -44,8 +44,8 @@ import {
 import { unknownOrderItemCostSql } from './order-cost-rules';
 
 interface OrderRow {
-  assigneeHasSupplyRequests?: boolean;
-  supplyRequestCount?: number;
+  assigneeHasObservations?: boolean;
+  observationCount?: number;
   assignee: OrderSummaryResponseDto['assignee'];
   id: string;
   folio: string;
@@ -550,7 +550,7 @@ export class OrdersService {
     )) as OrderStatusHistoryRow[];
     return {
       ...this.toBaseResponse(row),
-      ...(await adminSupplyDetails(runner, schema, user, id, 'monetary')),
+      ...(await adminObservationDetails(runner, schema, user, id, 'monetary')),
       items: items.map<OrderItemResponseDto>((item) => ({
         id: item.id,
         productServiceId: item.product_service_id,
@@ -1200,8 +1200,8 @@ export class OrdersService {
   private toListResponse(row: OrderRow): OrderListItemResponseDto {
     return {
       ...this.toBaseResponse(row),
-      assigneeHasSupplyRequests: row.assigneeHasSupplyRequests,
-      supplyRequestCount: row.supplyRequestCount,
+      assigneeHasObservations: row.assigneeHasObservations,
+      observationCount: row.observationCount,
       itemCount: Number(row.item_count),
     };
   }

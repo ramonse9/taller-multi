@@ -1,8 +1,8 @@
 import { workshopClock } from '../../src/tenant/workshop-clock';
 import type {
-  AdminRequestedSupplyDto,
-  RequestedSupplyDto,
-} from '../../src/tenant/orders/dto/requested-supply.dto';
+  AdminOrderObservationDto,
+  OrderObservationDto,
+} from '../../src/tenant/orders/dto/order-observation.dto';
 import { AuthenticatedUser } from '../../src/common/types/authenticated-user';
 import { CompanyLogoService } from '../../src/tenant/company-logo/company-logo.service';
 import { TenantSessionService } from '../../src/tenant/tenant-session.service';
@@ -23,6 +23,7 @@ import { CollaboratorRegistry1700000060000 } from '../../src/database/migrations
 import { OrderAssignee1700000061000 } from '../../src/database/migrations/public/1700000061000-order-assignee';
 import { WorkerAccounts1700000062000 } from '../../src/database/migrations/public/1700000062000-worker-accounts';
 import { OrderSupplyRequests1700000063000 } from '../../src/database/migrations/public/1700000063000-order-supply-requests';
+import { OrderObservations1700000064000 } from '../../src/database/migrations/public/1700000064000-order-observations';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -917,6 +918,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         OrderAssignee1700000061000,
         WorkerAccounts1700000062000,
         OrderSupplyRequests1700000063000,
+        OrderObservations1700000064000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -1444,10 +1446,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await create({ assigneeId: first.id })).status).toBe(422);
       expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
       expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
-      const suppliesPath = '/service-history/' + (planCode === 'history' ? 'simple' : 'monetary') + '/' + old.body.id + '/supply-requests';
-      expect((await request('GET', suppliesPath, { token: reader })).status).toBe(403);
+      const observationsPath = '/service-history/' + (planCode === 'history' ? 'simple' : 'monetary') + '/' + old.body.id + '/observations';
+      expect((await request('GET', observationsPath, { token: reader })).status).toBe(403);
       await configure(tenant, false, false);
-      expect((await request('GET', suppliesPath, { token })).status).toBe(403);
+      expect((await request('GET', observationsPath, { token })).status).toBe(403);
       expect((await request('GET', optionsPath, { token })).status).toBe(403);
       for (const route of [path, '/service-history']) {
         expect((await request('GET', route + '?assigneeId=unassigned', { token })).status).toBe(403);
@@ -1462,8 +1464,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         const restricted = await request<{ items: Assigned[] }>('GET', listPath, { token: reader });
         expect(restricted.body.items.length).toBeGreaterThan(0);
         for (const item of restricted.body.items) {
-          expect(item).not.toHaveProperty('assigneeHasSupplyRequests');
-          expect(item).not.toHaveProperty('supplyRequestCount');
+          expect(item).not.toHaveProperty('assigneeHasObservations');
+          expect(item).not.toHaveProperty('observationCount');
         }
       }
       expect((await edit({ assigneeId: null })).body.assignee).toBeNull();
@@ -1691,8 +1693,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           vehicle: brand.name + ' ' + model.name + ' 2024',
           licensePlate: 'XYZ-123',
           numeroSerie: null,
-          hasOwnSupplyRequests: false,
-          supplyRequestCount: 0,
+          hasOwnObservations: false,
+          observationCount: 0,
         },
       ]);
       expect((await request('GET', path + '/' + assigned.id, { token: worker })).status).toBe(403);
@@ -1876,7 +1878,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   }
 
   it.each(['history', 'essential'] as const)(
-    'Contraseña de colaborador en %s cierra sesiones, exige el cambio y conserva la orden e insumos',
+    'Contraseña de colaborador en %s cierra sesiones, exige el cambio y conserva la orden y sus observaciones',
     async (planCode) => {
       const { workshop } = await workerOrderSetup(planCode, 'Restablecimiento');
       const local = await workshop('clave' + planCode);
@@ -1886,12 +1888,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const order = await local.order(ana.id);
       const path = '/worker-orders/' + order.id;
       const detail = (token: string) => request('GET', path, { token });
-      const item = { description: 'Filtro', quantity: 2, unit: 'pza' };
-      const supplies = await request('POST', path + '/supply-requests', {
+      const item = { observation: 'Revisar filtro' };
+      const observations = await request('POST', path + '/observations', {
         token: ana.token,
         body: { items: [item] },
       });
-      expect(supplies.status).toBe(201);
+      expect(observations.status).toBe(201);
       const before = await detail(ana.token);
       expect(before.status).toBe(200);
       const password = 'Temporal81';
@@ -2059,7 +2061,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const assigned = await detail(ana.token, own.id);
       expect(assigned.status).toBe(200);
       expect(assigned.body).toEqual({
-        requestedSupplies: [],
+        observations: [],
         id: own.id,
         folio: own.folio,
         openedAt: own.openedAt,
@@ -2156,10 +2158,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   );
 
   it.each(['history', 'essential'] as const)(
-    'Insumos solicitados conserva autoría, aislamiento y cobros en %s',
+    'Observaciones conservan autoría, aislamiento y cobros en %s',
     async (planCode) => {
-      const { path, workshop, simple } = await workerOrderSetup(planCode, 'Insumos');
-      const local = await workshop('insumos' + planCode);
+      const { path, workshop, simple } = await workerOrderSetup(planCode, 'Observaciones');
+      const local = await workshop('observaciones' + planCode);
       const other = await workshop('externo' + planCode);
       const ana = await local.worker('ana');
       const eva = await local.worker('eva');
@@ -2167,20 +2169,20 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const unassigned = await local.order();
       const outside = await other.order();
       if (simple) expect((await local.configure(false)).status).toBe(200);
-      const item = { description: 'Filtro interno', quantity: 2, unit: 'pza' };
+      const item = { observation: 'Filtro interno' };
       const assigned = async (token: string) => {
-        const result = await request<{ items: { id: string; hasOwnSupplyRequests: boolean }[] }>(
+        const result = await request<{ items: { id: string; hasOwnObservations: boolean }[] }>(
           'GET', '/worker-orders', { token },
         );
         expect(result.status).toBe(200);
         return result.body.items.find((row) => row.id === own.id);
       };
-      const suppliesUrl = '/service-history/' + (simple ? 'simple' : 'monetary') + '/' + own.id + '/supply-requests';
-      expect((await request('GET', suppliesUrl, { token: ana.token })).status).toBe(403);
-      expect((await request('GET', suppliesUrl, { token: other.token })).status).toBe(404);
+      const observationsUrl = '/service-history/' + (simple ? 'simple' : 'monetary') + '/' + own.id + '/observations';
+      expect((await request('GET', observationsUrl, { token: ana.token })).status).toBe(403);
+      expect((await request('GET', observationsUrl, { token: other.token })).status).toBe(404);
       const workerSummary = (token: string, id = own.id) =>
-        request<{ requestedSupplies: (RequestedSupplyDto & { authorGroup: string; isCurrent: boolean })[] }>(
-          'GET', '/worker-orders/' + id + '/supply-requests', { token },
+        request<{ observations: (OrderObservationDto & { authorGroup: string; isCurrent: boolean })[] }>(
+          'GET', '/worker-orders/' + id + '/observations', { token },
         );
       expect((await workerSummary(local.token)).status).toBe(403);
       expect((await workerSummary(eva.token)).status).toBe(404);
@@ -2188,41 +2190,41 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await workerSummary(ana.token, unassigned.id)).status).toBe(404);
       const checkBadge = async (expected: boolean, count: number, token = ana.token) => {
         const listing = await assigned(token);
-        expect(listing).toMatchObject({ hasOwnSupplyRequests: expected, supplyRequestCount: count });
-        expect(listing).not.toHaveProperty('requestedSupplies');
+        expect(listing).toMatchObject({ hasOwnObservations: expected, observationCount: count });
+        expect(listing).not.toHaveProperty('observations');
         const worker = await workerSummary(token);
         expect(worker.status).toBe(200);
-        expect(worker.body.requestedSupplies).toHaveLength(count);
-        const summary = await request<{ requestedSupplies: AdminRequestedSupplyDto[] }>(
-          'GET', suppliesUrl, { token: local.token },
+        expect(worker.body.observations).toHaveLength(count);
+        const summary = await request<{ observations: AdminOrderObservationDto[] }>(
+          'GET', observationsUrl, { token: local.token },
         );
         expect(summary.status).toBe(200);
-        expect(summary.body.requestedSupplies).toHaveLength(count);
+        expect(summary.body.observations).toHaveLength(count);
         for (const route of [path, '/service-history']) {
-          const result = await request<{ items: { id: string; assigneeHasSupplyRequests: boolean }[] }>(
+          const result = await request<{ items: { id: string; assigneeHasObservations: boolean }[] }>(
             'GET', route, { token: local.token },
           );
           expect(result.status).toBe(200);
           const row = result.body.items.find((order) => order.id === own.id);
-          expect(row?.assigneeHasSupplyRequests).toBe(expected);
-          expect(row).toHaveProperty('supplyRequestCount', count);
-          expect(row).not.toHaveProperty('requestedSupplies');
-          expect(result.body.items.find((order) => order.id === unassigned.id)?.assigneeHasSupplyRequests).toBe(false);
+          expect(row?.assigneeHasObservations).toBe(expected);
+          expect(row).toHaveProperty('observationCount', count);
+          expect(row).not.toHaveProperty('observations');
+          expect(result.body.items.find((order) => order.id === unassigned.id)?.assigneeHasObservations).toBe(false);
         }
       };
       await checkBadge(false, 0);
-      expect((await assigned(ana.token))?.hasOwnSupplyRequests).toBe(false);
+      expect((await assigned(ana.token))?.hasOwnObservations).toBe(false);
       const submit = (token: string, items: unknown = [item], id = own.id) =>
-        request<RequestedSupplyDto[]>('POST', '/worker-orders/' + id + '/supply-requests', {
+        request<OrderObservationDto[]>('POST', '/worker-orders/' + id + '/observations', {
           token,
           body: { items },
         });
       const admin = () =>
-        request<{ requestedSupplies: AdminRequestedSupplyDto[] }>('GET', path + '/' + own.id, {
+        request<{ observations: AdminOrderObservationDto[] }>('GET', path + '/' + own.id, {
           token: local.token,
         });
       const detail = (token: string) =>
-        request<{ requestedSupplies: RequestedSupplyDto[] }>('GET', '/worker-orders/' + own.id, {
+        request<{ observations: OrderObservationDto[] }>('GET', '/worker-orders/' + own.id, {
           token,
         });
       expect((await submit(local.token)).status).toBe(403);
@@ -2237,18 +2239,18 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         [[item]],
         [{ description: 'Solo texto' }],
         ...[
-          { description: '  ' },
-          { description: 'a'.repeat(301) },
-          { unit: ' ' },
-          { unit: 'a'.repeat(81) },
-          { unit: 'x\u0000' },
-          { quantity: 0 },
-          { quantity: -2 },
-          { quantity: 0.0001 },
-          { quantity: 1e-8 },
-          { quantity: 1.2345 },
-          { quantity: 1e9 },
-          { quantity: true },
+          { observation: '' },
+          { observation: ' \t\n\u00a0 ' },
+          { observation: null },
+          { observation: true },
+          { observation: 123 },
+          { observation: 'a'.repeat(501) },
+          { observation: 'a'.repeat(499) + '✈️' },
+          { observation: 'x\u0000' },
+          { quantity: 2 },
+          { unit: 'pza' },
+          { createdByName: 'Eva' },
+          { createdByEmployeeId: eva.id },
           { unitPrice: 30 },
           { createdByUserId: eva.userId },
           { createdAt: new Date() },
@@ -2261,7 +2263,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         `INSERT INTO ${schema}.products_services
         (name,kind,stock,tracks_inventory,unit_id,created_by_user_id,updated_by_user_id)
         SELECT $1,'product',15,true,id,$2,$2 FROM ${schema}.measurement_units WHERE symbol='pza'`,
-        [item.description, local.adminId],
+        [item.observation, local.adminId],
       );
       const balances = () =>
         control.query<Array<Record<string, string>>>(
@@ -2270,16 +2272,16 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         (SELECT count(*) FROM ${schema}.inventory_movements) AS movements,
         (SELECT count(*) FROM ${schema}.simulated_invoices) AS invoices,
         (SELECT count(*) FROM ${schema}.order_items) AS items`,
-          [item.description],
+          [item.observation],
         );
       const before = (await admin()).body;
       expect(before).toHaveProperty('workshopTime', workshopTime);
-      expect(before.requestedSupplies).toEqual([]);
+      expect(before.observations).toEqual([]);
       const initial = await balances();
       expect(initial).toMatchObject([{ stock: '15.000', movements: '0', invoices: '0' }]);
       const first = await submit(ana.token, [
         item,
-        { description: '  Aceite interno ', quantity: 0.125, unit: ' L ' },
+        { observation: '  Aceite interno\nRevisar mañana.  ' },
       ]);
       expect(first.status).toBe(201);
       const [filterId, oilId] = first.body.map(({ id }) => id);
@@ -2289,25 +2291,23 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const captured = first.body[0]!.createdAt;
       expect(new Date(captured).toISOString()).toBe(captured);
       expect(first.body).toEqual([
-        { ...item, id: filterId, quantity: '2.000', createdByName: 'ana', createdAt: captured },
+        { ...item, id: filterId, createdByName: 'ana', createdAt: captured },
         {
           id: oilId,
-          description: 'Aceite interno',
-          quantity: '0.125',
-          unit: 'L',
+          observation: 'Aceite interno\nRevisar mañana.',
           createdByName: 'ana',
           createdAt: captured,
         },
       ]);
-      expect((await detail(ana.token)).body.requestedSupplies).toEqual(first.body);
-      expect((await assigned(ana.token))?.hasOwnSupplyRequests).toBe(true);
+      expect((await detail(ana.token)).body.observations).toEqual(first.body);
+      expect((await assigned(ana.token))?.hasOwnObservations).toBe(true);
       await checkBadge(true, 2);
       const saved = first.body.map((row) => ({
         ...row,
         createdByUserId: ana.userId,
         createdByEmployeeId: ana.id,
       }));
-      expect((await admin()).body).toEqual({ ...before, workshopTime, requestedSupplies: saved });
+      expect((await admin()).body).toEqual({ ...before, workshopTime, observations: saved });
       expect(await balances()).toEqual(initial);
       expect((await request('GET', path + '/' + own.id, { token: other.token })).status).toBe(404);
       for (const route of [
@@ -2327,25 +2327,27 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         ).status,
       ).toBe(200);
       expect((await submit(ana.token)).status).toBe(404);
-      expect((await detail(eva.token)).body.requestedSupplies).toEqual(first.body);
+      expect((await detail(eva.token)).body.observations).toEqual(first.body);
       expect(await assigned(ana.token)).toBeUndefined();
-      expect((await assigned(eva.token))?.hasOwnSupplyRequests).toBe(false);
+      expect((await assigned(eva.token))?.hasOwnObservations).toBe(false);
       expect((await workerSummary(ana.token)).status).toBe(404);
       await checkBadge(false, 2, eva.token);
-      const second = await submit(eva.token);
+      const maxText = '🚙'.repeat(500);
+      const second = await submit(eva.token, [{ observation: maxText }]);
       expect(second.status).toBe(201);
-      expect((await assigned(eva.token))?.hasOwnSupplyRequests).toBe(true);
+      expect(second.body[0]?.observation).toBe(maxText);
+      expect((await assigned(eva.token))?.hasOwnObservations).toBe(true);
       await checkBadge(true, 3, eva.token);
-      const captures = (await workerSummary(eva.token)).body.requestedSupplies;
+      const captures = (await workerSummary(eva.token)).body.observations;
       expect(captures[0]?.authorGroup).not.toBe(captures[2]?.authorGroup);
       expect(captures).toEqual([
         ...first.body.map(row => ({ ...row, authorGroup: expect.any(String), isCurrent: false })),
         { ...second.body[0], authorGroup: expect.any(String), isCurrent: true },
       ]);
       expect(captures[0]?.authorGroup).toBe(captures[1]?.authorGroup);
-      expect((await request('GET', suppliesUrl, { token: local.token })).body).toMatchObject({
+      expect((await request('GET', observationsUrl, { token: local.token })).body).toMatchObject({
         assignee: { id: eva.id },
-        requestedSupplies: [
+        observations: [
           { createdByEmployeeId: ana.id },
           { createdByEmployeeId: ana.id },
           { createdByEmployeeId: eva.id },
@@ -2359,7 +2361,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           })
         ).status,
       ).toBe(200);
-      expect((await admin()).body.requestedSupplies).toEqual([
+      expect((await admin()).body.observations).toEqual([
         ...saved,
         {
           ...second.body[0],
@@ -2368,6 +2370,22 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           createdByEmployeeId: eva.id,
         },
       ]);
+      // A legacy supply converted by v38 must share the same counts and text-only projection.
+      await control.query(
+        `INSERT INTO ${schema}.order_supply_requests
+           (${simple ? 'history_order_id' : 'service_order_id'}, description, quantity, unit,
+            created_by_user_id, created_by_employee_id, created_by_name)
+         VALUES ($1, 'Aceite', 1.500, 'L', $2, $3, 'Ana')`,
+        [own.id, ana.userId, ana.id],
+      );
+      const legacy = (await detail(eva.token)).body.observations[3];
+      expect(legacy).toEqual({
+        id: expect.any(String),
+        observation: 'Aceite — 1.5 L',
+        createdByName: 'Ana',
+        createdAt: expect.any(String),
+      });
+      await checkBadge(true, 4, eva.token);
       expect(await balances()).toEqual(initial);
       expect((await submit(ana.token)).status).toBe(401);
       expect(
@@ -2384,7 +2402,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       ).toBe(200);
       expect((await submit(eva.token)).status).toBe(401);
       expect((await workerSummary(eva.token)).status).toBe(401);
-      expect((await admin()).body.requestedSupplies).toHaveLength(3);
+      expect((await admin()).body.observations).toHaveLength(4);
     },
   );
 

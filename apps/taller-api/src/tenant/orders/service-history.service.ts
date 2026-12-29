@@ -2,8 +2,8 @@ import { workshopClock } from '../workshop-clock';
 import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
-import { OrderSupplySummaryDto, AdminRequestedSupplyDto } from './dto/requested-supply.dto';
-import { canViewAdminSupplies, supplyList } from './order-supply-requests';
+import { OrderObservationSummaryDto, AdminOrderObservationDto } from './dto/order-observation.dto';
+import { canViewAdminObservations, observationList } from './order-observations';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -120,24 +120,29 @@ export class ServiceHistoryService {
     });
   }
 
-  supplies(user: AuthenticatedUser, mode: 'simple' | 'monetary', id: string): Promise<OrderSupplySummaryDto> {
-    if (!canViewAdminSupplies(user)) throw new ForbiddenException('Acceso restringido a administradores');
+  observations(
+    user: AuthenticatedUser,
+    mode: 'simple' | 'monetary',
+    id: string,
+  ): Promise<OrderObservationSummaryDto> {
+    if (!canViewAdminObservations(user))
+      throw new ForbiddenException('Acceso restringido a administradores');
     return this.tenant.run(user, async (runner, name) => {
       await this.subscriptions.assertOrderAssignmentEnabled(runner, user.companyId);
       const schema = quoteIdentifier(name);
       const simple = mode === 'simple';
       const table = simple ? 'history_orders' : 'orders';
-      const [order] = await runner.manager.query<Pick<OrderSupplySummaryDto, 'assignee'>[]>(
+      const [order] = await runner.manager.query<Pick<OrderObservationSummaryDto, 'assignee'>[]>(
         `SELECT ${assigneeSql(schema, 'o')}
          FROM ${schema}.${table} o WHERE o.id = $1 FOR SHARE OF o`,
         [id],
       );
       if (!order) throw new NotFoundException('Orden no encontrada');
-      const requestedSupplies = await runner.manager.query<AdminRequestedSupplyDto[]>(
-        supplyList(schema, simple, true),
+      const observations = await runner.manager.query<AdminOrderObservationDto[]>(
+        observationList(schema, simple, true),
         [id],
       );
-      return { ...order, requestedSupplies };
+      return { ...order, observations };
     });
   }
 

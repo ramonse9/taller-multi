@@ -28,7 +28,7 @@ import {
   VehicleServiceHistoryDto,
   VehicleServiceVisitDto,
 } from './dto/history-order.dto';
-import { OrderSupplySummaryDto } from './dto/requested-supply.dto';
+import { OrderObservationSummaryDto } from './dto/order-observation.dto';
 import { OrderReminderMode } from '../order-reminders/order-reminder.model';
 import { ServiceHistoryService } from './service-history.service';
 
@@ -58,15 +58,15 @@ export class ServiceHistoryController {
     return this.visits.list(user, query);
   }
 
-  @Get(':mode/:id/supply-requests')
+  @Get(':mode/:id/observations')
   @Header('Cache-Control', 'private, no-store')
-  @ApiOkResponse({ type: OrderSupplySummaryDto })
-  supplies(
+  @ApiOkResponse({ type: OrderObservationSummaryDto })
+  observations(
     @CurrentUser() user: AuthenticatedUser,
     @Param('mode', new ParseEnumPipe(OrderReminderMode)) mode: OrderReminderMode,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.visits.supplies(user, mode, id);
+    return this.visits.observations(user, mode, id);
   }
 
   @Get(':id')

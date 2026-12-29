@@ -1,9 +1,9 @@
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
-import { adminSupplyDetails } from './order-supply-requests';
+import { adminObservationDetails } from './order-observations';
 
-describe('Insumos solicitados en el detalle administrativo', () => {
+describe('Observaciones en el detalle administrativo', () => {
   it.each([
     [PlatformRole.CompanyAdmin, [], true],
     [PlatformRole.Admin, ['orders.view'], true],
@@ -14,8 +14,8 @@ describe('Insumos solicitados en el detalle administrativo', () => {
     const query = jest.fn().mockResolvedValue([]);
     const runner = { manager: { query } } as unknown as QueryRunner;
     const user = { role, permissions: [...permissions] } as AuthenticatedUser;
-    const result = await adminSupplyDetails(runner, '"workshop"', user, 'order', 'simple');
+    const result = await adminObservationDetails(runner, '"workshop"', user, 'order', 'simple');
     expect(query).toHaveBeenCalledTimes(allowed ? 1 : 0);
-    expect(result).toEqual(allowed ? { requestedSupplies: [] } : {});
+    expect(result).toEqual(allowed ? { observations: [] } : {});
   });
 });

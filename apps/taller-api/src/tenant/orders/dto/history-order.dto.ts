@@ -1,4 +1,4 @@
-import { AdminRequestedSupplyDto } from './requested-supply.dto';
+import { AdminOrderObservationDto } from './order-observation.dto';
 import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType, PickType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
@@ -87,10 +87,10 @@ export class HistoryOrderActionsDto {
   @ApiProperty({ enum: OrderStatus, isArray: true }) allowedStatuses!: OrderStatus[];
 }
 export class HistoryOrderSummaryDto {
-  @ApiPropertyOptional({ description: 'El responsable actual registró insumos en esta orden.' })
-  assigneeHasSupplyRequests?: boolean;
-  @ApiPropertyOptional({ description: 'Total de renglones de insumos de todos los colaboradores.' })
-  supplyRequestCount?: number;
+  @ApiPropertyOptional({ description: 'El responsable actual registró observaciones en esta orden.' })
+  assigneeHasObservations?: boolean;
+  @ApiPropertyOptional({ description: 'Total de observaciones de todos los colaboradores.' })
+  observationCount?: number;
   @ApiProperty({ type: CollaboratorResponseDto, nullable: true })
   assignee!: CollaboratorResponseDto | null;
   @ApiProperty({ type: HistoryTrackingDto }) tracking!: HistoryTrackingDto;
@@ -139,8 +139,8 @@ export class HistoryOrderEventDto {
 export class HistoryOrderDetailDto extends HistoryOrderSummaryDto {
   @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
   workshopTime?: string;
-  @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
-  requestedSupplies?: AdminRequestedSupplyDto[];
+  @ApiPropertyOptional({ type: [AdminOrderObservationDto] })
+  observations?: AdminOrderObservationDto[];
   @ApiProperty({ type: [HistoryOrderEventDto] }) events!: HistoryOrderEventDto[];
 }
 export class PaginatedHistoryOrdersDto extends OmitType(PaginatedOrdersResponseDto, [
@@ -153,8 +153,8 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
   'folio',
   'externalFolio',
   'assignee',
-  'assigneeHasSupplyRequests',
-  'supplyRequestCount',
+  'assigneeHasObservations',
+  'observationCount',
   'mileageKm',
   'openedAt',
   'closedAt',

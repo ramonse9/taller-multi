@@ -1,4 +1,4 @@
-import { RequestSuppliesDto, RequestedSupplyDto } from './dto/requested-supply.dto';
+import { CreateOrderObservationsDto, OrderObservationDto } from './dto/order-observation.dto';
 import {
   Body,
   Controller,
@@ -26,7 +26,7 @@ import {
   WorkerOrderDetailDto,
   WorkerOrderPageDto,
   WorkerOrderQueryDto,
-  WorkerSupplySummaryDto,
+  WorkerObservationSummaryDto,
 } from './dto/worker-order.dto';
 import { WorkerOrdersService } from './worker-orders.service';
 
@@ -58,31 +58,31 @@ export class WorkerOrdersController {
     return this.orders.getOne(user, id);
   }
 
-  @Get(':id/supply-requests')
+  @Get(':id/observations')
   @AllowWorker()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOkResponse({ type: WorkerSupplySummaryDto })
+  @ApiOkResponse({ type: WorkerObservationSummaryDto })
   @ApiNotFoundResponse({ description: 'Orden no encontrada' })
-  supplySummary(
+  observationSummary(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
-    return this.orders.supplySummary(user, id);
+    return this.orders.observationSummary(user, id);
   }
 
-  @Post(':id/supply-requests')
+  @Post(':id/observations')
   @AllowWorker()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Agregar insumos solicitados sin afectar cobros, inventario ni facturación',
+    summary: 'Agregar observaciones internas sin afectar cobros, inventario ni facturación',
   })
-  @ApiCreatedResponse({ type: [RequestedSupplyDto] })
+  @ApiCreatedResponse({ type: [OrderObservationDto] })
   @ApiNotFoundResponse({ description: 'Orden no encontrada' })
-  requestSupplies(
+  addObservations(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() input: RequestSuppliesDto,
+    @Body() input: CreateOrderObservationsDto,
   ) {
-    return this.orders.requestSupplies(user, id, input);
+    return this.orders.addObservations(user, id, input);
   }
 }

@@ -1,24 +1,24 @@
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
-import { AdminRequestedSupplyDto } from './dto/requested-supply.dto';
+import { AdminOrderObservationDto } from './dto/order-observation.dto';
 
-export const supplyColumns = `id::text, description, quantity::text, unit,
+export const observationColumns = `id::text, observation,
   created_by_name AS "createdByName", created_at AS "createdAt"`;
 
-export function supplyOrderColumn(simple: boolean) {
+export function observationOrderColumn(simple: boolean) {
   return simple ? 'history_order_id' : 'service_order_id';
 }
 
-export function assigneeSuppliesSql(
+export function assigneeObservationsSql(
   schema: string,
   alias: 'o' | 'service_order',
   mode: 'simple' | 'monetary' | 'mixed',
   metric: 'own' | 'count' = 'own',
 ): string {
   const query = (simple: boolean) => {
-    const from = `FROM ${schema}.order_supply_requests r
-      WHERE r.${supplyOrderColumn(simple)} = ${alias}.id`;
+    const from = `FROM ${schema}.order_observations r
+      WHERE r.${observationOrderColumn(simple)} = ${alias}.id`;
     return metric === 'count'
       ? `(SELECT count(*)::int ${from})`
       : `EXISTS (SELECT 1 ${from} AND r.created_by_employee_id = ${alias}.assignee_id)`;
@@ -28,23 +28,23 @@ export function assigneeSuppliesSql(
     : query(mode === 'simple');
 }
 
-export function canViewAdminSupplies(user: AuthenticatedUser): boolean {
+export function canViewAdminObservations(user: AuthenticatedUser): boolean {
   return (
     user.role === PlatformRole.CompanyAdmin ||
     (user.role === PlatformRole.Admin && user.permissions.includes('orders.view'))
   );
 }
 
-export function supplyList(schema: string, simple: boolean, admin = false) {
+export function observationList(schema: string, simple: boolean, admin = false) {
   const identity = admin
     ? ', created_by_user_id AS "createdByUserId", created_by_employee_id AS "createdByEmployeeId"'
     : '';
-  return `SELECT ${supplyColumns}${identity}
-          FROM ${schema}.order_supply_requests r
-          WHERE ${supplyOrderColumn(simple)} = $1 ORDER BY r.id`;
+  return `SELECT ${observationColumns}${identity}
+          FROM ${schema}.order_observations r
+          WHERE ${observationOrderColumn(simple)} = $1 ORDER BY r.id`;
 }
 
-export async function adminSupplyDetails(
+export async function adminObservationDetails(
   runner: QueryRunner,
   schema: string,
   user: AuthenticatedUser,
@@ -52,11 +52,11 @@ export async function adminSupplyDetails(
   mode: 'simple' | 'monetary',
 ) {
   // Detail is also returned by writes, whose permissions can differ from orders.view.
-  if (!canViewAdminSupplies(user)) return {};
+  if (!canViewAdminObservations(user)) return {};
 
-  const requestedSupplies = await runner.manager.query<AdminRequestedSupplyDto[]>(
-    supplyList(schema, mode === 'simple', true),
+  const observations = await runner.manager.query<AdminOrderObservationDto[]>(
+    observationList(schema, mode === 'simple', true),
     [orderId],
   );
-  return { requestedSupplies };
+  return { observations };
 }

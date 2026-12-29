@@ -1,4 +1,4 @@
-import { AdminRequestedSupplyDto } from './requested-supply.dto';
+import { AdminOrderObservationDto } from './order-observation.dto';
 import { CollaboratorResponseDto } from '../../collaborators/dto/collaborator.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
@@ -490,8 +490,8 @@ export class OrderSummaryResponseDto {
 export class OrderResponseDto extends OrderSummaryResponseDto {
   @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
   workshopTime?: string;
-  @ApiPropertyOptional({ type: [AdminRequestedSupplyDto] })
-  requestedSupplies?: AdminRequestedSupplyDto[];
+  @ApiPropertyOptional({ type: [AdminOrderObservationDto] })
+  observations?: AdminOrderObservationDto[];
   @ApiProperty({ type: OrderItemResponseDto, isArray: true }) items!: OrderItemResponseDto[];
   @ApiProperty({ type: OrderNoteResponseDto, isArray: true }) notes!: OrderNoteResponseDto[];
   @ApiProperty({ type: OrderStatusHistoryResponseDto, isArray: true })
@@ -499,10 +499,10 @@ export class OrderResponseDto extends OrderSummaryResponseDto {
 }
 
 export class OrderListItemResponseDto extends OrderSummaryResponseDto {
-  @ApiPropertyOptional({ description: 'El responsable actual registró insumos en esta orden.' })
-  assigneeHasSupplyRequests?: boolean;
-  @ApiPropertyOptional({ description: 'Total de renglones de insumos de todos los colaboradores.' })
-  supplyRequestCount?: number;
+  @ApiPropertyOptional({ description: 'El responsable actual registró observaciones en esta orden.' })
+  assigneeHasObservations?: boolean;
+  @ApiPropertyOptional({ description: 'Total de observaciones de todos los colaboradores.' })
+  observationCount?: number;
   @ApiProperty() itemCount!: number;
 }
 

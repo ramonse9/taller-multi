@@ -1,4 +1,4 @@
-import { RequestedSupplyDto } from './requested-supply.dto';
+import { OrderObservationDto } from './order-observation.dto';
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { OrderItemKind, OrderQueryDto, OrderStatus } from './order.dto';
 
@@ -23,18 +23,18 @@ export class WorkerOrderSummaryDto {
 }
 
 export class WorkerOrderListItemDto extends WorkerOrderSummaryDto {
-  @ApiProperty({ description: 'El colaborador actual ya solicitó insumos en esta orden.' })
-  hasOwnSupplyRequests!: boolean;
-  @ApiProperty() supplyRequestCount!: number;
+  @ApiProperty({ description: 'El colaborador actual ya registró observaciones en esta orden.' })
+  hasOwnObservations!: boolean;
+  @ApiProperty() observationCount!: number;
 }
 
-export class WorkerSupplyItemDto extends RequestedSupplyDto {
+export class WorkerObservationItemDto extends OrderObservationDto {
   @ApiProperty({ description: 'Grupo de autor local a esta consulta.' }) authorGroup!: string;
   @ApiProperty() isCurrent!: boolean;
 }
 
-export class WorkerSupplySummaryDto {
-  @ApiProperty({ type: [WorkerSupplyItemDto] }) requestedSupplies!: WorkerSupplyItemDto[];
+export class WorkerObservationSummaryDto {
+  @ApiProperty({ type: [WorkerObservationItemDto] }) observations!: WorkerObservationItemDto[];
 }
 
 export class WorkerOrderPageDto {
@@ -50,7 +50,7 @@ export class WorkerOrderItemDto {
 }
 
 export class WorkerOrderDetailDto extends WorkerOrderSummaryDto {
-  @ApiProperty({ type: [RequestedSupplyDto] }) requestedSupplies!: RequestedSupplyDto[];
+  @ApiProperty({ type: [OrderObservationDto] }) observations!: OrderObservationDto[];
   @ApiProperty({ enum: ['simple', 'monetary'] }) mode!: 'simple' | 'monetary';
   @ApiProperty({ type: String, nullable: true }) externalFolio!: string | null;
   @ApiProperty() openedAt!: Date;

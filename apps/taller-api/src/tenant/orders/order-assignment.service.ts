@@ -1,4 +1,4 @@
-import { assigneeSuppliesSql, canViewAdminSupplies } from './order-supply-requests';
+import { assigneeObservationsSql, canViewAdminObservations } from './order-observations';
 import {
   BadRequestException,
   ForbiddenException,
@@ -74,9 +74,9 @@ export class OrderAssignmentService {
       return 'NULL::json AS assignee';
     }
     const assignee = assigneeSql(schema, alias);
-    if (!listMode || !canViewAdminSupplies(user)) return assignee;
+    if (!listMode || !canViewAdminObservations(user)) return assignee;
     return `${assignee},
-      ${assigneeSuppliesSql(schema, alias, listMode)} AS "assigneeHasSupplyRequests",
-      ${assigneeSuppliesSql(schema, alias, listMode, 'count')} AS "supplyRequestCount"`;
+      ${assigneeObservationsSql(schema, alias, listMode)} AS "assigneeHasObservations",
+      ${assigneeObservationsSql(schema, alias, listMode, 'count')} AS "observationCount"`;
   }
 }
