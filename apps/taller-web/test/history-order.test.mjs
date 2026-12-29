@@ -2697,7 +2697,7 @@ test("Observaciones valida texto, límite Unicode y número de campos antes de e
     assert.ok(page.saveError());
   }
   const max = "🚙".repeat(500);
-  page.limitText({ value: max + "!" }, row);
+  page.limitText({ value: max + "!", selectionStart: max.length + 1, setSelectionRange() {} }, row);
   assert.equal(row.value, max);
   assert.equal(page.characterCount(row.value), 500);
   assert.ok(row.valid);
@@ -2716,6 +2716,27 @@ test("Observaciones valida texto, límite Unicode y número de campos antes de e
   assert.equal(page.rows.length, 49);
   page.cancel();
   assert.equal(page.rows.length, 1);
+});
+
+test("Observaciones limita lo insertado sin borrar el final ni separar caracteres Unicode", t => {
+  const { page } = workerDetail(t);
+  const row = page.rows.at(0);
+  const insert = (prefix, text, suffix, accepted) => {
+    const field = {
+      value: prefix + text + suffix,
+      selectionStart: (prefix + text).length,
+      setSelectionRange(start, end) { this.selection = [start, end]; },
+    };
+    row.setValue(field.value);
+    page.limitText(field, row);
+    const caret = (prefix + accepted).length;
+    assert.deepEqual(field.selection, [caret, caret]);
+    assert.equal(row.value, prefix + accepted + suffix);
+    assert.equal(page.characterCount(row.value), 500);
+    assert.ok(row.valid);
+  };
+  insert("", "a", "x".repeat(495) + "FINAL", "");
+  insert("🚙".repeat(490), "🔧texto pegado", "\nDetalle", "🔧t");
 });
 
 test("Observaciones permite reintentar una captura y comenzar otra sin arrastrar cambios", t => {

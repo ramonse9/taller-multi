@@ -134,10 +134,14 @@ export class WorkerOrderDetailPage {
   // Native maxlength counts UTF-16 units. The API counts Unicode code points.
   limitText(field: HTMLTextAreaElement, row: FormControl<string>) {
     if (field.value.length <= observationLimit) return;
-    const characters = Array.from(field.value);
-    if (characters.length > observationLimit) {
-      row.setValue(characters.slice(0, observationLimit).join(""));
-    }
+    // Trim the insertion at the caret, preserving any text that follows it.
+    const suffix = field.value.slice(field.selectionStart);
+    const available = observationLimit - this.characterCount(suffix);
+    const before = Array.from(field.value.slice(0, field.selectionStart));
+    if (before.length <= available) return;
+    const prefix = before.slice(0, Math.max(0, available)).join("");
+    row.setValue(prefix + suffix);
+    field.setSelectionRange(prefix.length, prefix.length);
   }
 
   addRow() {
