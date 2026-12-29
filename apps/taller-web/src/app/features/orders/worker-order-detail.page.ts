@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from "@angular/common/http";
 import {
   ChangeDetectionStrategy,
   Component,
@@ -17,9 +16,21 @@ import {
   Validators,
 } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { distinctUntilChanged, finalize, map, Subscription } from "rxjs";
+import {
+  distinctUntilChanged,
+  finalize,
+  map,
+  of,
+  Subscription,
+  switchMap,
+} from "rxjs";
 import { canAccessWorkerOrders } from "../../core/auth/auth.models";
 import { AuthService } from "../../core/auth/auth.service";
+import {
+  workerAccessMessage,
+  workerLocationMessage,
+} from "../../core/auth/worker-location-error";
+import { WorkerLocationRestrictionComponent } from "./worker-location-restriction.component";
 import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { ORDER_STATUS_NAMES, WorkerOrder } from "./order.models";
@@ -46,17 +57,25 @@ function observationRow() {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ReactiveFormsModule, OrderObservationsComponent],
+  imports: [
+    RouterLink,
+    ReactiveFormsModule,
+    OrderObservationsComponent,
+    WorkerLocationRestrictionComponent,
+  ],
   templateUrl: "./worker-order-detail.page.html",
 })
 export class WorkerOrderDetailPage {
   private readonly orders = inject(OrdersService);
   private readonly auth = inject(AuthService);
+  private readonly workerId = this.auth.user()?.id;
+  private readonly companyId = this.auth.user()?.companyId;
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private request?: Subscription;
   private submission?: Subscription;
   private id = "";
+  private draftMode?: WorkerOrder["mode"];
   readonly formatDate = formatShortDate;
   readonly mileage = formatMileageKm;
   readonly quantity = formatOrderQuantity;
@@ -65,6 +84,7 @@ export class WorkerOrderDetailPage {
   readonly order = signal<WorkerOrder | null>(null);
   readonly loading = signal(false);
   readonly error = signal("");
+  readonly restriction = signal<string | null>(null);
   readonly editing = signal(false);
   readonly saving = signal(false);
   readonly saveError = signal("");
@@ -90,8 +110,17 @@ export class WorkerOrderDetailPage {
     this.auth.contextUpdated
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        if (!canAccessWorkerOrders(this.auth.user())) this.deny();
+        if (!this.sameWorker()) this.deny();
       });
+  }
+
+  private sameWorker() {
+    const user = this.auth.user();
+    return (
+      canAccessWorkerOrders(user) &&
+      user?.id === this.workerId &&
+      user?.companyId === this.companyId
+    );
   }
 
   @HostListener("document:visibilitychange")
@@ -106,23 +135,37 @@ export class WorkerOrderDetailPage {
 
   load() {
     if (this.saving()) return;
-    if (!canAccessWorkerOrders(this.auth.user())) return this.deny();
+    if (!this.sameWorker()) return this.deny();
     this.request?.unsubscribe();
     this.order.set(null);
     this.error.set("");
     this.loading.set(true);
-    this.request = this.orders
-      .workerOrder(this.id)
+    const context = this.restriction()
+      ? this.auth.reloadWorkerContext()
+      : of(undefined);
+    this.request = context
       .pipe(
+        switchMap(() => this.orders.workerOrder(this.id)),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: (order) => this.order.set(order),
+        next: (order) => {
+          if (!this.sameWorker() || order.id !== this.id) return this.deny();
+          if (this.draftMode && this.draftMode !== order.mode)
+            this.clearDraft();
+          this.restriction.set(null);
+          this.order.set(order);
+        },
         error: (error) => {
-          if (this.accessDenied(error) || error.status === 400) this.deny();
-          else
-            this.error.set("No pudimos cargar la orden. Inténtalo de nuevo.");
+          if (this.restrict(error)) return;
+          const denied = workerAccessMessage(error);
+          if (denied || error?.status === 400) return this.deny(denied);
+          this.error.set(
+            error?.status === 0
+              ? "No pudimos cargar la orden. Revisa tu conexión e inténtalo de nuevo."
+              : "No pudimos cargar la orden. Inténtalo de nuevo.",
+          );
         },
       });
   }
@@ -154,6 +197,9 @@ export class WorkerOrderDetailPage {
   }
 
   edit() {
+    const order = this.order();
+    if (!order) return;
+    this.draftMode = order.mode;
     this.notice.set("");
     this.editing.set(true);
   }
@@ -163,6 +209,7 @@ export class WorkerOrderDetailPage {
   }
 
   private clearDraft() {
+    this.draftMode = undefined;
     this.editing.set(false);
     this.saveError.set("");
     this.rows.clear();
@@ -174,7 +221,7 @@ export class WorkerOrderDetailPage {
   save() {
     const order = this.order();
     if (!order || !this.editing() || this.saving()) return;
-    if (!canAccessWorkerOrders(this.auth.user())) return this.deny();
+    if (!this.sameWorker()) return this.deny();
     this.saveError.set("");
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -208,8 +255,10 @@ export class WorkerOrderDetailPage {
         },
         error: (error) => {
           this.saving.set(false);
-          if (this.accessDenied(error)) {
-            this.deny(true);
+          if (this.restrict(error)) return;
+          const denied = workerAccessMessage(error);
+          if (denied) {
+            this.deny("No se guardó el borrador. " + denied);
             return;
           }
           this.saveError.set(
@@ -220,17 +269,21 @@ export class WorkerOrderDetailPage {
       });
   }
 
-  private accessDenied(error: unknown) {
-    return (
-      error instanceof HttpErrorResponse &&
-      [401, 403, 404].includes(error.status)
-    );
+  private restrict(error: unknown): boolean {
+    const message = workerLocationMessage(error);
+    this.restriction.set(message);
+    if (!message) return false;
+    // Keep only the in-memory form. A successful GET must precede showing or saving it again.
+    this.order.set(null);
+    this.notice.set("");
+    this.saveError.set("");
+    return true;
   }
 
-  private deny(onSave = false) {
+  private deny(message?: string | null) {
     this.reset();
     this.error.set(
-      (onSave ? "No se guardó el borrador. " : "") +
+      message ??
         "Esta orden no está disponible o ya no está asignada a tu cuenta.",
     );
   }
@@ -240,6 +293,7 @@ export class WorkerOrderDetailPage {
     this.submission?.unsubscribe();
     this.saving.set(false);
     this.order.set(null);
+    this.restriction.set(null);
     this.notice.set("");
     this.clearDraft();
   }

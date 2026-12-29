@@ -2875,6 +2875,7 @@ test("Colaboradores descarta la contraseña al cancelar o fallar y permite reint
 
 function workerUser() {
   return {
+    id: "ana",
     role: "worker",
     companyId: "taller-a",
     mustChangePassword: false,
@@ -2918,12 +2919,14 @@ test("Mis órdenes aplica la búsqueda explícita, conserva filtros al paginar y
 });
 
 const { WorkerOrderDetailPage } = await import("../src/app/features/orders/worker-order-detail.page.ts");
+const { WorkerOrdersPage } = await import("../src/app/features/orders/worker-orders.page.ts");
 const { adminObservations } = await import("../src/app/features/orders/order-observations.component.ts");
 const { canAccessWorkerOrders } = await import("../src/app/core/auth/auth.models.ts");
 
 function workerDetail(t, mode = "simple") {
   const f = fixture(t, []);
   f.auth.user = workerUser;
+  f.auth.reloadWorkerContext = () => of(undefined);
   f.route.paramMap = new BehaviorSubject(convertToParamMap({ id: "visit" }));
   const page = f.component(WorkerOrderDetailPage);
   const original = { id: "1", observation: "Filtro — 1 pza", createdByName: "Eva" };
@@ -3068,6 +3071,96 @@ test("Mis órdenes revalida al volver, descarta respuestas tardías y oculta una
   f.http.expectNone(() => true);
 });
 
+function locationDenied(request, permission = false) {
+  request.flush({
+    code: permission ? "WORKER_LOCATION_PERMISSION_DENIED" : "WORKER_LOCATION_DENIED",
+    message: "No debe mostrarse ningún detalle de la causa",
+  }, { status: 403, statusText: "Forbidden" });
+}
+
+for (const mode of ["simple", "monetary"]) {
+  test("ubicación en " + mode + " oculta la orden, conserva el borrador y no repite el envío", t => {
+    const { page, post, input, request, detail, http, document } = workerDetail(t, mode);
+    page.addRow();
+    page.rows.at(1).setValue("  Segundo renglón  ");
+    page.form.markAsDirty();
+    const original = page.rows.getRawValue();
+    page.save();
+    locationDenied(post([input, { observation: "Segundo renglón" }]), true);
+    assert.equal(page.order(), null);
+    assert.equal(page.saving(), false);
+    assert.equal(page.restriction(), "Debes activar tu ubicación para continuar");
+    page.save();
+    http.expectNone(() => true);
+    page.load();
+    assert.ok(page.loading());
+    assert.equal(page.order(), null);
+    locationDenied(request("GET", "worker-orders/visit"));
+    assert.equal(page.restriction(), "Información no disponible");
+    document.hidden = true;
+    page.onVisibilityChange();
+    document.hidden = false;
+    page.onVisibilityChange();
+    request("GET", "worker-orders/visit").flush({ ...detail, observations: [] });
+    assert.equal(page.restriction(), null);
+    assert.deepEqual(page.order().observations, []);
+    assert.equal(page.editing(), true);
+    assert.ok(page.form.dirty);
+    assert.deepEqual(page.rows.getRawValue(), original);
+    http.expectNone(() => true);
+  });
+}
+
+test("ubicación descarta borradores al cambiar de orden, modalidad, compañía, colaborador o sesión", t => {
+  for (const change of ["route", "id", "mode", "company", "worker", "logout"]) {
+    const { page, request, detail, route, auth } = workerDetail(t);
+    page.load();
+    locationDenied(request("GET", "worker-orders/visit"));
+    if (change === "route") {
+      page.load();
+      const pending = request("GET", "worker-orders/visit");
+      route.paramMap.next(convertToParamMap({ id: "otra" }));
+      assert.ok(pending.cancelled);
+      request("GET", "worker-orders/otra").flush({ ...detail, id: "otra" });
+    } else if (change === "id" || change === "mode") {
+      page.load();
+      request("GET", "worker-orders/visit").flush({
+        ...detail, ...(change === "id" ? { id: "otra" } : { mode: "monetary" }),
+      });
+      if (change === "id") assert.equal(page.order(), null);
+    } else {
+      auth.user = () => change === "logout" ? null : {
+        ...workerUser(), ...(change === "company" ? { companyId: "otro" } : { id: "eva" }),
+      };
+      auth.contextUpdated.next();
+      assert.equal(page.order(), null);
+    }
+    assert.equal(page.editing(), false);
+    assert.deepEqual(page.rows.getRawValue(), [""]);
+  }
+});
+
+test("un fallo de conexión no descarta el borrador y los errores de sesión o permiso sí", t => {
+  for (const [status, message] of [[401, /sesión/], [403, /permiso/], [404, /asignada/]]) {
+    const { page, post, request } = workerDetail(t);
+    page.save();
+    locationDenied(post());
+    page.load();
+    request("GET", "worker-orders/visit").error(new Event("error"));
+    assert.equal(page.restriction(), null);
+    assert.match(page.error(), /conexión/);
+    assert.equal(page.order(), null);
+    assert.match(page.rows.at(0).value, /Revisar/);
+    page.load();
+    request("GET", "worker-orders/visit").flush(null, { status, statusText: "Error" });
+    assert.equal(page.restriction(), null);
+    assert.match(page.error(), message);
+    assert.equal(page.order(), null);
+    assert.equal(page.editing(), false);
+    assert.deepEqual(page.rows.getRawValue(), [""]);
+  }
+});
+
 test("Solo trabajadores habilitados acceden a Mis órdenes y administradores con consulta ven las observaciones", () => {
   const user = workerUser();
   assert.ok(canAccessWorkerOrders(user));
@@ -3168,6 +3261,43 @@ test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al
   assert.equal(dialog.lastCapture(), "");
 });
 
+test("ubicación cierra el diálogo y oculta el listado hasta revalidar la búsqueda y la página", t => {
+  const f = fixture(t, []);
+  f.auth.user = workerUser;
+  const context = new Subject();
+  f.auth.reloadWorkerContext = () => context;
+  const page = f.component(WorkerOrdersPage);
+  const dialog = f.component(ObservationDialogComponent);
+  dialog.workerAccessDenied.subscribe(error => page.handleError(error));
+  const list = () => f.request("GET", "worker-orders");
+  const row = { id: "visit", observationCount: 1 };
+  list().flush({ items: [], hasNextPage: false });
+  page.find("ABC");
+  list().flush({ items: [row], hasNextPage: true });
+  page.load(2);
+  list().flush({ items: [row], hasNextPage: false });
+  dialog.open(row);
+  locationDenied(f.request("GET", "worker-orders/visit/observations"));
+  assert.equal(dialog.order(), null);
+  assert.equal(dialog.summary(), null);
+  assert.equal(page.result(), null);
+  assert.equal(page.restriction(), "Información no disponible");
+  page.load(page.page());
+  f.http.expectNone(() => true);
+  context.next();
+  context.complete();
+  const retry = list();
+  assert.equal(retry.request.params.get("page"), "2");
+  assert.equal(retry.request.params.get("search"), "ABC");
+  retry.flush({ items: [row], hasNextPage: false });
+  assert.equal(page.restriction(), null);
+  assert.equal(page.result().items.length, 1);
+  page.load(1);
+  locationDenied(list(), true);
+  assert.equal(page.restriction(), "Debes activar tu ubicación para continuar");
+  assert.equal(page.result(), null);
+});
+
 test("Mis órdenes consulta observaciones como trabajador y separa autores homónimos sin identificadores personales", t => {
   const f = fixture(t, []);
   f.auth.user = workerUser;
@@ -3187,8 +3317,11 @@ test("Mis órdenes consulta observaciones como trabajador y separa autores homó
   ]);
   dialog.close();
   dialog.open(row);
+  let denied;
+  dialog.workerAccessDenied.subscribe(error => { denied = error; });
   query().flush(null, { status: 404, statusText: "Not found" });
-  assert.ok(dialog.error());
+  assert.equal(denied.status, 404);
+  assert.equal(dialog.order(), null);
   assert.deepEqual(dialog.groups(), []);
   dialog.open(row);
   const pending = query();

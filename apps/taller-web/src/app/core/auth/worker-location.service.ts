@@ -1,4 +1,5 @@
 import { DOCUMENT, inject, Injectable } from "@angular/core";
+import { workerLocationMessages } from "./worker-location-error";
 
 const maxAgeMs = 60_000;
 
@@ -13,8 +14,8 @@ export class LocationReadError extends Error {
   constructor(readonly permissionDenied = false) {
     super(
       permissionDenied
-        ? "Debes activar tu ubicación para continuar"
-        : "Información no disponible",
+        ? workerLocationMessages.WORKER_LOCATION_PERMISSION_DENIED
+        : workerLocationMessages.WORKER_LOCATION_DENIED,
     );
   }
 }

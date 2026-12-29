@@ -1,3 +1,6 @@
+@if (restriction(); as message) {
+  <app-worker-location-restriction [message]="message" [loading]="loading()" (retry)="load(page())" />
+} @else {
 <main class="mx-auto max-w-3xl px-4 py-6 sm:px-8 sm:py-10">
   <header class="mb-5 flex flex-wrap items-center justify-between gap-3">
     <h1 class="font-[var(--display)] text-4xl font-semibold tracking-tight">Mis órdenes</h1>
@@ -17,7 +20,7 @@
   @if (loading()) {
     <p role="status">Cargando órdenes…</p>
   } @else if (result(); as orders) {
-    <app-observation-dialog #observationDialog />
+    <app-observation-dialog #observationDialog (workerAccessDenied)="handleError($event)" />
     <ul class="grid gap-3">
       @for (order of orders.items; track order.id) {
         <li class="form-card-tw min-w-0 hover:border-[var(--orange)]">
@@ -49,6 +52,7 @@
       </nav>
     }
   } @else {
-    <p class="text-[var(--danger)]" role="alert">No pudimos consultar tus órdenes. Pulsa Actualizar para volver a intentarlo.</p>
+    <p class="text-[var(--danger)]" role="alert">{{ error() }}</p>
   }
 </main>
+}

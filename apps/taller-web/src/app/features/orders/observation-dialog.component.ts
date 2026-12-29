@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  output,
   signal,
   ViewChild,
 } from "@angular/core";
@@ -12,6 +13,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { Observable, Subscription } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { workerAccessMessage } from "../../core/auth/worker-location-error";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   OrderListItem,
@@ -71,6 +73,7 @@ export class ObservationDialogComponent {
   readonly order = signal<SummaryOrder | null>(null);
   readonly summary = signal<Summary | null>(null);
   readonly error = signal("");
+  readonly workerAccessDenied = output<unknown>();
   readonly formatTime = formatShortDateTime;
   readonly groups = computed(() => {
     const data = this.summary();
@@ -122,10 +125,16 @@ export class ObservationDialogComponent {
         : this.orders.workerObservationSummary(order.id);
     this.request = request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (summary) => this.summary.set(summary),
-      error: (err) =>
+      error: (err) => {
+        if (!("mode" in order) && workerAccessMessage(err)) {
+          this.close();
+          this.workerAccessDenied.emit(err);
+          return;
+        }
         this.error.set(
           apiErrorMessage(err, "No pudimos consultar las observaciones."),
-        ),
+        );
+      },
     });
   }
 

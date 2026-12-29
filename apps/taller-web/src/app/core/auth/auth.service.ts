@@ -1,4 +1,4 @@
-import { HttpBackend, HttpClient } from "@angular/common/http";
+import { HttpBackend, HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { computed, inject, Injectable, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import {
@@ -198,6 +198,22 @@ export class AuthService {
     return restore;
   }
 
+  // A workshop can change the location requirement while the worker is signed in.
+  reloadWorkerContext(): Observable<void> {
+    const epoch = this.sessionEpoch;
+    return this.http.get<SessionUser>(`${environment.apiUrl}/auth/me`).pipe(
+      map((user) => {
+        const current = this.userState();
+        if (epoch !== this.sessionEpoch || current?.role !== "worker" ||
+            user.role !== "worker" || user.id !== current.id || user.companyId !== current.companyId) {
+          throw new HttpErrorResponse({ status: 403 });
+        }
+        this.userState.set(user);
+        this.contextUpdates.next();
+      }),
+    );
+  }
+
   logout(redirect = true): void {
     if (this.logoutInFlight) return;
     this.logoutInFlight = true;
@@ -240,11 +256,13 @@ export class AuthService {
   }
 
   private clearLocalSession(): void {
+    const wasWorker = this.userState()?.role === "worker";
     this.sessionEpoch += 1;
     this.accessToken = null;
     this.userState.set(null);
     this.refreshInFlight = null;
     this.restoreInFlight = null;
+    if (wasWorker) this.contextUpdates.next();
   }
 
   private broadcast(type: AuthChannelMessage["type"]): void {

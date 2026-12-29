@@ -10,10 +10,16 @@ import {
   signal,
 } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { HttpErrorResponse } from "@angular/common/http";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { finalize, Subscription } from "rxjs";
+import { finalize, of, Subscription, switchMap } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import {
+  workerAccessMessage,
+  workerLocationMessage,
+} from "../../core/auth/worker-location-error";
+import { WorkerLocationRestrictionComponent } from "./worker-location-restriction.component";
 import { canAccessWorkerOrders } from "../../core/auth/auth.models";
 import { searchValidationMessage } from "../../shared/search/search-validation";
 import { WorkerOrders } from "./order.models";
@@ -22,7 +28,14 @@ import { OrdersService } from "./orders.service";
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ObservationBadgeComponent, ObservationDialogComponent, ReactiveFormsModule, RouterLink, OrderRefreshComponent],
+  imports: [
+    ObservationBadgeComponent,
+    ObservationDialogComponent,
+    ReactiveFormsModule,
+    RouterLink,
+    OrderRefreshComponent,
+    WorkerLocationRestrictionComponent,
+  ],
   templateUrl: "./worker-orders.page.html",
 })
 export class WorkerOrdersPage {
@@ -39,12 +52,14 @@ export class WorkerOrdersPage {
   readonly result = signal<WorkerOrders | null>(null);
   readonly page = signal(1);
   readonly loading = signal(false);
+  readonly restriction = signal<string | null>(null);
+  readonly error = signal("");
 
   constructor() {
     this.auth.contextUpdated
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
-        if (!canAccessWorkerOrders(this.auth.user())) this.clear();
+        if (!canAccessWorkerOrders(this.auth.user())) this.accessLost();
       });
     const params = this.route.snapshot.queryParamMap;
     const query = params?.get("search")?.trim() ?? "";
@@ -82,9 +97,29 @@ export class WorkerOrdersPage {
     this.result.set(null);
   }
 
-  load(page: number) {
+  private accessLost() {
     this.clear();
-    if (!canAccessWorkerOrders(this.auth.user())) return;
+    this.restriction.set(null);
+    this.error.set("Tu cuenta no tiene acceso a Mis órdenes.");
+  }
+
+  handleError(error: unknown) {
+    this.clear();
+    const message = workerLocationMessage(error);
+    this.restriction.set(message);
+    if (message) return;
+    this.error.set(
+      error instanceof HttpErrorResponse && error.status === 0
+        ? "Revisa tu conexión y pulsa Actualizar para volver a intentarlo."
+        : (workerAccessMessage(error) ??
+            "No pudimos consultar tus órdenes. Pulsa Actualizar para volver a intentarlo."),
+    );
+  }
+
+  load(page: number) {
+    if (!canAccessWorkerOrders(this.auth.user())) return this.accessLost();
+    this.clear();
+    this.error.set("");
     this.page.set(page);
     this.loading.set(true);
     void this.router.navigate([], {
@@ -95,15 +130,21 @@ export class WorkerOrdersPage {
         search: this.appliedSearch || null,
       },
     });
-    this.request = this.orders
-      .workerOrders(page, this.appliedSearch)
+    const context = this.restriction()
+      ? this.auth.reloadWorkerContext()
+      : of(undefined);
+    this.request = context
       .pipe(
+        switchMap(() => this.orders.workerOrders(page, this.appliedSearch)),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )
       .subscribe({
-        next: (orders) => this.result.set(orders),
-        error: () => this.result.set(null),
+        next: (orders) => {
+          this.restriction.set(null);
+          this.result.set(orders);
+        },
+        error: (error) => this.handleError(error),
       });
   }
 }

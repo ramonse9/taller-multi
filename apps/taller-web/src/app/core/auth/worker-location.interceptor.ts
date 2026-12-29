@@ -57,13 +57,10 @@ export const workerLocationInterceptor: HttpInterceptorFn = (request, next) => {
   return from(inject(WorkerLocationService).read(user)).pipe(
     catchError(locationFailure),
     switchMap((reading) => {
-      if (
-        auth.user() !== user ||
-        !user.subscription?.workerLocationRequired ||
-        !canAccessWorkerOrders(user)
-      ) {
-        return locationFailure(null);
+      if (auth.user() !== user || !canAccessWorkerOrders(user)) {
+        return throwError(() => new HttpErrorResponse({ status: 403 }));
       }
+      if (!user.subscription?.workerLocationRequired) return next(request);
       return next(
         request.clone({
           redirect: "error",
