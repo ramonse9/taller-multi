@@ -24,6 +24,7 @@ import { OrderAssignee1700000061000 } from '../../src/database/migrations/public
 import { WorkerAccounts1700000062000 } from '../../src/database/migrations/public/1700000062000-worker-accounts';
 import { OrderSupplyRequests1700000063000 } from '../../src/database/migrations/public/1700000063000-order-supply-requests';
 import { OrderObservations1700000064000 } from '../../src/database/migrations/public/1700000064000-order-observations';
+import { WorkerLocationSettings1700000065000 } from '../../src/database/migrations/public/1700000065000-worker-location-settings';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -919,6 +920,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         WorkerAccounts1700000062000,
         OrderSupplyRequests1700000063000,
         OrderObservations1700000064000,
+        WorkerLocationSettings1700000065000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,

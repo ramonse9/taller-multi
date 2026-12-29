@@ -34,6 +34,13 @@ export interface OrderAssignmentSettings {
 
 export type OrderAssignmentOverrides = Record<keyof OrderAssignmentSettings, boolean | null>;
 
+export const WORKER_LOCATION_RADIUS_METERS = 80;
+
+// Company-specific workshop settings. Coordinates are private and never part of the session.
+export type WorkerLocationSettings =
+  | { enabled: false; latitude: null; longitude: null }
+  | { enabled: boolean; latitude: number; longitude: number };
+
 export interface SubscriptionSummary {
   companyId: string;
   orderAssignment: OrderAssignmentSettings;
