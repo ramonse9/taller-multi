@@ -1,7 +1,11 @@
 import { assertOperationalEdit, assertOrderRead } from './order-access';
 import { workshopClock } from '../workshop-clock';
 import { adminObservationDetails } from './order-observations';
-import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
+import {
+  assigneePredicate,
+  isAssignmentChange,
+  OrderAssignmentService,
+} from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
   BadRequestException,
@@ -89,7 +93,6 @@ interface OrderRow {
 }
 
 interface LockedOrderRow {
-  assignee_id: string | null;
   id: string;
   folio: string;
   external_folio: string | null;
@@ -315,6 +318,10 @@ export class OrdersService {
   update(user: AuthenticatedUser, id: string, input: UpdateOrderDto): Promise<OrderResponseDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
+      if (isAssignmentChange(input)) {
+        await this.assignments.assign(runner, schema, user, 'monetary', id, input.assigneeId);
+        return this.getOrder(user, runner, schema, id);
+      }
       const order = await this.lockOrder(runner, schema, id);
       assertOperationalEdit(user, { mode: 'monetary', status: order.status, isPaid: order.is_paid });
       if (
@@ -322,8 +329,7 @@ export class OrdersService {
         input.vehicleId === undefined &&
         input.externalFolio === undefined &&
         input.mileageKm === undefined &&
-        input.items === undefined &&
-        input.assigneeId === undefined
+        input.items === undefined
       ) {
         throw new BadRequestException('No hay cambios para aplicar');
       }
@@ -334,20 +340,12 @@ export class OrdersService {
         input.customerId !== undefined ||
         input.vehicleId !== undefined ||
         input.externalFolio !== undefined ||
-        input.mileageKm !== undefined ||
-        input.assigneeId !== undefined
+        input.mileageKm !== undefined
       ) {
-        const assigneeId = await this.assignments.resolve(
-          runner,
-          schema,
-          user,
-          input.assigneeId,
-          order,
-        );
         await runner.query(
           `UPDATE ${schema}.orders
            SET customer_id = $1, vehicle_id = $2, external_folio = $3, mileage_km = $4,
-               updated_by_user_id = $5, assignee_id = $7, updated_at = now()
+               updated_by_user_id = $5, updated_at = now()
            WHERE id = $6`,
           [
             customerId,
@@ -356,7 +354,6 @@ export class OrdersService {
             input.mileageKm === undefined ? order.mileage_km : input.mileageKm,
             user.id,
             id,
-            assigneeId,
           ],
         );
       }
@@ -766,7 +763,7 @@ export class OrdersService {
     id: string,
   ): Promise<LockedOrderRow> {
     const rows = (await runner.query(
-      `SELECT id, folio::text AS folio, external_folio, mileage_km, assignee_id, customer_id, vehicle_id, status,
+      `SELECT id, folio::text AS folio, external_folio, mileage_km, customer_id, vehicle_id, status,
               inventory_applied_at,
               is_paid, total::text
        FROM ${schema}.orders WHERE id = $1 FOR UPDATE`,

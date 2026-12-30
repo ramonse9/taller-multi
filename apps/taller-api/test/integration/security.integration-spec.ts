@@ -1402,6 +1402,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const old = await create({});
       expect(old.status).toBe(201);
       expect(old.body.assignee).toBeNull();
+      const mode = planCode === 'history' ? 'simple' : 'monetary';
+      const assignmentPath = `/service-history/${mode}/${old.body.id}/assignee`;
+      const assign = (assigneeId: string | null, actor = token) =>
+        request('PATCH', assignmentPath, { token: actor, body: { assigneeId } });
       const edit = (fields: object, actor = token) =>
         request<Assigned>('PATCH', path + '/' + old.body.id, { token: actor, body: fields });
       await configure(tenant, true, true);
@@ -1433,6 +1437,13 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await create({ assigneeId: foreign.id })).status).toBe(422);
       expect((await create({ assigneeId: first.id }, reader)).status).toBe(403);
       expect((await edit({ assigneeId: first.id }, reader)).status).toBe(403);
+      expect((await assign(first.id, reader)).status).toBe(403);
+      expect((await assign(foreign.id, other.accessToken)).status).toBe(404);
+      expect((await assign(foreign.id)).status).toBe(422);
+      expect((await edit({ assigneeId: first.id, mileageKm: 500 })).status).toBe(400);
+      for (const body of [{}, { assigneeId: '' }, { assigneeId: first.id, mileageKm: 0 }]) {
+        expect((await request('PATCH', assignmentPath, { token, body })).status).toBe(400);
+      }
       expect((await request<{ totalItems: number }>('GET', path, { token })).body.totalItems).toBe(
         1,
       );
@@ -1440,12 +1451,14 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await create({ assigneeId: first.id })).body.assignee).toEqual(first);
       expect((await edit({ assigneeId: first.id })).body.assignee).toEqual(first);
       expect((await edit({ assigneeId: null })).status).toBe(400);
+      expect((await assign(null)).status).toBe(400);
       expect((await edit({ assigneeId: foreign.id })).status).toBe(422);
       expect(
         (await request('PATCH', '/collaborators/' + first.id, { token, body: { isActive: false } }))
           .status,
       ).toBe(200);
       expect((await create({ assigneeId: first.id })).status).toBe(422);
+      expect((await assign(first.id)).status).toBe(422);
       expect((await edit({ mileageKm: 300 })).body.assignee).toEqual({ ...first, isActive: false });
       expect((await edit({ assigneeId: second.id })).body.assignee).toEqual(second);
       const projectionPath = '/service-history/' + old.body.id;
@@ -1460,6 +1473,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         expect((await request('GET', route + '?assigneeId=unassigned', { token })).status).toBe(403);
       }
       expect((await edit({ assigneeId: null })).status).toBe(403);
+      expect((await assign(second.id)).status).toBe(403);
       expect((await create({ assigneeId: second.id })).status).toBe(403);
       expect((await edit({ externalFolio: 'Guardado' })).body.assignee).toBeNull();
       await configure(tenant, true, false);
@@ -2164,6 +2178,115 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   );
 
   it.each(['history', 'essential'] as const)(
+    'cambia solo el responsable de órdenes pagadas y de paquetes anteriores en %s',
+    async (planCode) => {
+      const { workshop, simple, path } = await workerOrderSetup(
+        planCode,
+        'Asignación independiente',
+      );
+      const local = await workshop('independiente' + planCode);
+      const { token } = local;
+      const ana = await local.worker('ana');
+      const eva = await local.worker('eva');
+      const mode = simple ? 'simple' : 'monetary';
+      const switchPlan = async (next: 'history' | 'essential') => {
+        const result = await request('PATCH', '/subscriptions/companies/' + local.companyId, {
+          token: platformToken,
+          body: {
+            planCode: next,
+            status: 'active',
+            ...(next === 'history'
+              ? { historyTrackPayment: true, historyTrackOperationalStatus: true }
+              : {}),
+          },
+        });
+        expect(result.status).toBe(200);
+      };
+      if (simple) await switchPlan('history');
+      const order = await local.order();
+      const openOrder = await local.order();
+      const detail = path + '/' + order.id;
+      const assignment = `/service-history/${mode}/${order.id}/assignee`;
+      const assign = (assigneeId: string | null, actor = token) =>
+        request('PATCH', assignment, { token: actor, body: { assigneeId } });
+      const patch = (body: object) => request('PATCH', detail, { token, body });
+      const schema = quoteIdentifier(local.schema);
+      const table = simple ? 'history_orders' : 'orders';
+      const events = simple ? 'history_order_events' : 'order_status_history';
+      const snapshot = async () => {
+        const [row] = await control.query<Array<{ assignee: string | null; data: unknown }>>(
+          `SELECT o.assignee_id AS assignee, jsonb_build_object(
+             'order', to_jsonb(o) - 'assignee_id',
+             'events', (SELECT jsonb_agg(e ORDER BY e.id) FROM ${schema}.${events} e WHERE e.order_id=o.id),
+             'items', (SELECT jsonb_agg(i ORDER BY i.id) FROM ${schema}.order_items i WHERE i.order_id=o.id),
+             'movements', (SELECT count(*) FROM ${schema}.inventory_movements),
+             'invoices', (SELECT count(*) FROM ${schema}.simulated_invoices)
+           ) AS data FROM ${schema}.${table} o WHERE o.id=$1`,
+          [order.id],
+        );
+        return row!;
+      };
+      if (!simple) {
+        expect(
+          (await patch({ items: [{ description: 'Servicio', quantity: 1, unitPrice: 90 }] }))
+            .status,
+        ).toBe(200);
+      }
+      expect(
+        (
+          await request('PATCH', detail + '/payment-status', {
+            token,
+            body: simple ? { paymentStatus: 'paid' } : { isPaid: true },
+          })
+        ).status,
+      ).toBe(200);
+      const paid = await snapshot();
+      expect((await assign(ana.id, eva.token)).status).toBe(403);
+      expect((await assign(ana.id)).status).toBe(204);
+      expect(await snapshot()).toEqual({ ...paid, assignee: ana.id });
+      expect(
+        (
+          await request('POST', detail + '/status', {
+            token,
+            body: { status: 'completed' },
+          })
+        ).status,
+      ).toBe(200);
+      const completed = await snapshot();
+      expect((await patch({ assigneeId: eva.id, externalFolio: null })).status).toBe(400);
+      expect((await patch({ mileageKm: 55 })).status).toBe(400);
+      expect((await patch({ assigneeId: eva.id })).status).toBe(200);
+      expect(await snapshot()).toEqual({ ...completed, assignee: eva.id });
+
+      await switchPlan(simple ? 'essential' : 'history');
+      const previous = `/service-history/${mode}/${openOrder.id}/assignee`;
+      expect(
+        (
+          await request('PATCH', previous, {
+            token,
+            body: { assigneeId: eva.id },
+          })
+        ).status,
+      ).toBe(204);
+      const visit = await request('GET', '/service-history/' + openOrder.id, { token });
+      expect(visit.body).toMatchObject({ mode, status: 'in_progress', assignee: { id: eva.id } });
+      if (!simple) expect((await patch({ assigneeId: ana.id })).status).toBe(403);
+      const changed = await assign(ana.id);
+      expect(changed.status).toBe(204);
+      expect(changed.body).toBeUndefined();
+      expect(await snapshot()).toEqual(completed);
+      expect((await assign(null)).status).toBe(204);
+      expect(await snapshot()).toEqual({ ...completed, assignee: null });
+      await switchPlan(planCode);
+      expect((await request('GET', detail, { token })).body).toMatchObject({
+        assignee: null,
+        status: 'completed',
+        ...(simple ? { paymentStatus: 'paid' } : { isPaid: true }),
+      });
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
     'separa consulta, edición y captura al cancelar una orden en %s',
     async (planCode) => {
       const { workshop, path } = await workerOrderSetup(planCode, 'Permisos de orden');
@@ -2183,6 +2306,16 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         body: { status: 'cancelled' },
       });
       expect(cancelled.status).toBe(200);
+      const mode = planCode === 'history' ? 'simple' : 'monetary';
+      const assignment = `/service-history/${mode}/${order.id}/assignee`;
+      expect(
+        (
+          await request('PATCH', assignment, {
+            token: local.token,
+            body: { assigneeId: null },
+          })
+        ).status,
+      ).toBe(400);
       expect((await request('GET', detail, { token: local.token })).status).toBe(200);
       for (const body of [{ mileageKm: 10 }, { assigneeId: null }]) {
         expect((await request('PATCH', detail, { token: local.token, body })).status).toBe(400);

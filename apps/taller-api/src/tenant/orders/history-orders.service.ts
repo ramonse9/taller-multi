@@ -1,7 +1,11 @@
 import { assertOperationalEdit, assertOrderRead } from './order-access';
 import { workshopClock } from '../workshop-clock';
 import { adminObservationDetails } from './order-observations';
-import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
+import {
+  assigneePredicate,
+  isAssignmentChange,
+  OrderAssignmentService,
+} from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
@@ -156,6 +160,10 @@ export class HistoryOrdersService {
   update(user: AuthenticatedUser, id: string, input: UpdateHistoryOrderDto) {
     return this.tenant.run(user, async (runner, name) => {
       const schema = quoteIdentifier(name);
+      if (isAssignmentChange(input)) {
+        await this.assignments.assign(runner, schema, user, 'simple', id, input.assigneeId);
+        return this.detail(runner, schema, id, user);
+      }
       const settings = await historyTracking(runner, user);
       const order = await this.lock(runner, schema, id);
       assertOperationalEdit(user, {
@@ -168,24 +176,16 @@ export class HistoryOrdersService {
         input.vehicleId === undefined &&
         input.workPerformed === undefined &&
         input.externalFolio === undefined &&
-        input.mileageKm === undefined &&
-        input.assigneeId === undefined
+        input.mileageKm === undefined
       )
         throw new BadRequestException('No hay cambios para aplicar');
       const customer = input.customerId ?? order.customer_id;
       const vehicle = input.vehicleId ?? order.vehicle_id;
       await validateCustomerVehicle(runner, schema, customer, vehicle);
-      const assigneeId = await this.assignments.resolve(
-        runner,
-        schema,
-        user,
-        input.assigneeId,
-        order,
-      );
       await runner.query(
         `UPDATE ${schema}.history_orders SET customer_id=$2, vehicle_id=$3,
         work_performed=coalesce($4,work_performed), external_folio=$5, mileage_km=$6,
-        updated_by_user_id=$7, assignee_id=$8, updated_at=now() WHERE id=$1`,
+        updated_by_user_id=$7, updated_at=now() WHERE id=$1`,
         [
           id,
           customer,
@@ -194,7 +194,6 @@ export class HistoryOrdersService {
           input.externalFolio === undefined ? order.external_folio : input.externalFolio,
           input.mileageKm === undefined ? order.mileage_km : input.mileageKm,
           user.id,
-          assigneeId,
         ],
       );
       return this.recordEvent(runner, schema, id, user, 'edited');
@@ -240,7 +239,6 @@ export class HistoryOrdersService {
   private async lock(runner: QueryRunner, schema: string, id: string) {
     const [order] = await runner.manager.query<
       Array<{
-        assignee_id: string | null;
         customer_id: string;
         vehicle_id: string;
         status: OrderStatus | null;
@@ -249,7 +247,7 @@ export class HistoryOrdersService {
         mileage_km: number | null;
       }>
     >(
-      `SELECT assignee_id, customer_id, vehicle_id, status, payment_status, external_folio, mileage_km FROM ${schema}.history_orders WHERE id=$1 FOR UPDATE`,
+      `SELECT customer_id, vehicle_id, status, payment_status, external_folio, mileage_km FROM ${schema}.history_orders WHERE id=$1 FOR UPDATE`,
       [id],
     );
     if (!order) throw new NotFoundException('Orden de historial no encontrada');

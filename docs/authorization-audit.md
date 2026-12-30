@@ -67,8 +67,21 @@ suscripción vigente. La transacción vuelve a comprobar el taller y el plan ant
 | Editar una orden de Historial | `orders.edit` y acceso a cualquiera de las dos modalidades. Si el seguimiento de estatus está activo, se admite en proceso o sin estatus. Si está desactivado se ignora el estatus anterior. |
 | Asignar o quitar responsable | `orders.edit`, asignación habilitada y orden sin cancelar. El nuevo responsable debe estar activo en el taller. Las reglas de obligatoriedad se validan al registrar o quitar al responsable. |
 
-Los endpoints generales de edición todavía exigen que la orden sea editable aunque solo
-cambie el responsable. La vista de servicio dentro de Historial sigue siendo de consulta.
+Para asignar, reasignar o quitar al responsable se usa
+`PATCH /service-history/:mode/:id/assignee`. La modalidad corresponde a la orden original
+(`simple` o `monetary`), incluso después de cambiar de paquete. El cuerpo debe contener
+únicamente `assigneeId`, con el UUID de un colaborador o `null` para quitarlo si es opcional.
+La respuesta exitosa es `204`, sin datos de la orden.
+
+La operación bloquea la orden en el taller de la sesión y valida el estatus almacenado,
+aunque el seguimiento esté oculto. Permite órdenes sin estatus, en proceso o terminadas,
+incluso pagadas. Solo actualiza `assignee_id`. Conserva los pagos, el estado, la fecha de
+edición y los eventos anteriores.
+
+Las rutas `PATCH /orders/:id` y `PATCH /history-orders/:id` conservan sus restricciones de
+paquete y su formato de respuesta. Si se envía solo `assigneeId`, utilizan la misma operación
+de asignación. Si se combina con otros cambios, rechazan la petición completa con `400`.
+En el alta se puede seguir enviando el responsable junto con los demás datos.
 
 ### Observaciones internas de órdenes
 

@@ -122,6 +122,17 @@ export class ServiceHistoryService {
     });
   }
 
+  assign(
+    user: AuthenticatedUser,
+    mode: 'simple' | 'monetary',
+    id: string,
+    assigneeId: string | null,
+  ): Promise<void> {
+    return this.tenant.run(user, (runner, name) =>
+      this.assignments.assign(runner, quoteIdentifier(name), user, mode, id, assigneeId),
+    );
+  }
+
   observations(
     user: AuthenticatedUser,
     mode: 'simple' | 'monetary',

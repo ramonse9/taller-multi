@@ -140,13 +140,25 @@ export class OrderItemInputDto {
   unitCost?: number | null;
 }
 
+export class ChangeOrderAssigneeDto {
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'Identificador del colaborador activo o null para quitar al responsable opcional.',
+  })
+  @ValidateIf((_object, value: unknown) => value !== null)
+  @IsUUID('4')
+  assigneeId!: string | null;
+}
+
 export class OrderIntakeDto {
   @ApiPropertyOptional({
     type: String,
     format: 'uuid',
     nullable: true,
     description:
-      'Identificador del colaborador. Omitir al editar conserva el responsable; null solicita quitarlo.',
+      'En una actualización, envía solo assigneeId para cambiar al responsable. Omitirlo conserva la asignación. null solicita quitarla.',
   })
   @IsOptional()
   @IsUUID('4')

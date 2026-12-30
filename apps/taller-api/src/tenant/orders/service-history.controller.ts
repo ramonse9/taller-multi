@@ -1,22 +1,29 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseEnumPipe,
   ParseUUIDPipe,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiForbiddenResponse,
   ApiBadRequestResponse,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiUnauthorizedResponse,
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
+  ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -30,6 +37,7 @@ import {
   VehicleServiceVisitDto,
 } from './dto/history-order.dto';
 import { OrderObservationSummaryDto } from './dto/order-observation.dto';
+import { ChangeOrderAssigneeDto } from './dto/order.dto';
 import { OrderReminderMode } from '../order-reminders/order-reminder.model';
 import { ServiceHistoryService } from './service-history.service';
 
@@ -39,7 +47,7 @@ import { ServiceHistoryService } from './service-history.service';
     'En Historial no se permite filtrar por estatus o pago cuando ese seguimiento está desactivado.',
 })
 @ApiUnauthorizedResponse({ description: 'Sesión inválida o compañía inactiva' })
-@ApiForbiddenResponse({ description: 'Se requiere una suscripción autorizada y orders.view' })
+@ApiForbiddenResponse({ description: 'Suscripción o permisos insuficientes' })
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
 @RequiresAnyFeature(...ORDER_FEATURES)
@@ -57,6 +65,28 @@ export class ServiceHistoryController {
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryOrderQueryDto) {
     return this.visits.list(user, query);
+  }
+
+  @Patch(':mode/:id/assignee')
+  @RequiresPermissions('orders.edit')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiParam({ name: 'mode', enum: OrderReminderMode })
+  @ApiOperation({
+    summary: 'Cambiar únicamente el responsable de una orden de cualquier paquete',
+    description:
+      'Usa la modalidad original de la orden. Admite órdenes terminadas o pagadas y excluye las canceladas.',
+  })
+  @ApiNoContentResponse({ description: 'Responsable actualizado' })
+  @ApiBadRequestResponse({ description: 'Orden cancelada, responsable obligatorio o datos inválidos' })
+  @ApiNotFoundResponse({ description: 'La orden no existe en esta modalidad del taller' })
+  @ApiUnprocessableEntityResponse({ description: 'El colaborador debe estar activo en el taller' })
+  assign(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('mode', new ParseEnumPipe(OrderReminderMode)) mode: OrderReminderMode,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: ChangeOrderAssigneeDto,
+  ) {
+    return this.visits.assign(user, mode, id, input.assigneeId);
   }
 
   @Get(':mode/:id/observations')

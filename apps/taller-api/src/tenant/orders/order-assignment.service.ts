@@ -1,15 +1,27 @@
 import { assertOrderAssignment, canViewAdminObservations } from './order-access';
-import { OrderStatus } from './dto/order.dto';
+import { ChangeOrderAssigneeDto, OrderStatus } from './dto/order.dto';
 import { assigneeObservationsSql } from './order-observations';
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
+
+// Existing PATCH clients send only assigneeId. Never let additional fields
+// bypass the edit rules, even when a field explicitly clears a value.
+export function isAssignmentChange(
+  input: Partial<ChangeOrderAssigneeDto>,
+): input is ChangeOrderAssigneeDto {
+  if (input.assigneeId === undefined) return false;
+  if (Object.entries(input).some(([key, value]) => key !== 'assigneeId' && value !== undefined))
+    throw new BadRequestException('Cambia el responsable por separado de los datos de la orden');
+  return true;
+}
 
 export function assigneePredicate(alias: 'o' | 'service_order', parameter: number): string {
   const value = '$' + parameter;
@@ -25,7 +37,30 @@ export function assigneeSql(schema: string, alias: 'o' | 'service_order'): strin
 export class OrderAssignmentService {
   constructor(private readonly subscriptions: SubscriptionsService) {}
 
-  // An omitted PATCH field preserves even a historical or subsequently inactive assignee.
+  async assign(
+    runner: QueryRunner,
+    schema: string,
+    user: AuthenticatedUser,
+    mode: 'simple' | 'monetary',
+    id: string,
+    requested: string | null,
+  ): Promise<void> {
+    const table = mode === 'simple' ? 'history_orders' : 'orders';
+    const [order] = await runner.manager.query<
+      Array<{ assignee_id: string | null; status: OrderStatus | null }>
+    >(`SELECT assignee_id, status FROM ${schema}.${table} WHERE id = $1 FOR UPDATE`, [id]);
+    if (!order) throw new NotFoundException('Orden no encontrada');
+
+    const assigneeId = await this.resolve(runner, schema, user, requested, order);
+    if (order.assignee_id === assigneeId) return;
+    await runner.query(`UPDATE ${schema}.${table} SET assignee_id = $2 WHERE id = $1`, [
+      id,
+      assigneeId,
+    ]);
+  }
+
+  // Creation may omit an optional assignee. Every explicit change, including
+  // clearing an already empty field, requires authorization.
   async resolve(
     runner: QueryRunner,
     schema: string,
@@ -33,16 +68,12 @@ export class OrderAssignmentService {
     requested: string | null | undefined,
     order?: { assignee_id: string | null; status: OrderStatus | null },
   ): Promise<string | null> {
-    const creating = order === undefined;
-    const current = order?.assignee_id ?? null;
-    if (!creating && requested === undefined) return current;
-    const removing = current != null && requested === null;
+    if (order && requested === undefined) return order.assignee_id;
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
-    if (requested != null || removing)
-      assertOrderAssignment(user, settings, order?.status ?? null);
+    if (order || requested != null) assertOrderAssignment(user, settings, order?.status ?? null);
     if (!settings.enabled) return null;
     if (requested == null) {
-      if (settings.assigneeRequired && (creating || removing))
+      if (settings.assigneeRequired && (!order || order.assignee_id !== null))
         throw new BadRequestException('Selecciona un responsable para la orden');
       return null;
     }

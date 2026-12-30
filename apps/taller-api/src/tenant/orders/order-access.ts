@@ -86,8 +86,8 @@ export function assertOperationalEdit(user: AuthenticatedUser, order: Operationa
   }
 }
 
-// The existing general PATCH still requires operational edit permission.
-// Assignment itself depends on the effective settings read inside the transaction.
+// Payment and completion do not prevent assignment. Use the stored status even
+// when the current plan hides operational tracking.
 export function assertOrderAssignment(
   user: AuthenticatedUser,
   settings: OrderAssignmentSettings,
