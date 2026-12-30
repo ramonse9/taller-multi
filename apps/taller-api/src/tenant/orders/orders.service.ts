@@ -1,4 +1,4 @@
-import { assertOperationalEdit, assertOrderRead } from './order-access';
+import { assertOperationalEdit, assertOrderRead, serviceOrderAccess } from './order-access';
 import { workshopClock } from '../workshop-clock';
 import { adminObservationDetails } from './order-observations';
 import {
@@ -10,6 +10,7 @@ import { phoneSearchPattern } from '../../common/search/phone-search';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnprocessableEntityException,
@@ -48,6 +49,8 @@ import {
 } from './order-rules';
 import { unknownOrderItemCostSql } from './order-cost-rules';
 
+type ServiceOrderAccess = ReturnType<typeof serviceOrderAccess>;
+
 interface OrderRow {
   assigneeHasObservations?: boolean;
   observationCount?: number;
@@ -75,7 +78,7 @@ interface OrderRow {
   inventory_applied_at: Date | null;
   has_unpriced_items: boolean;
   has_unknown_costs: boolean;
-  billing_status: OrderBillingStatus;
+  billing_status?: OrderBillingStatus;
   active_invoice_id: string | null;
   invoice_series: string | null;
   invoice_folio: string | null;
@@ -193,10 +196,20 @@ export class OrdersService {
     private readonly reminders: OrderRemindersService,
   ) {}
 
+  private run<T>(
+    user: AuthenticatedUser,
+    work: (runner: QueryRunner, schema: string, access: ServiceOrderAccess) => Promise<T>,
+  ): Promise<T> {
+    return this.tenant.run(user, (runner, name) =>
+      work(runner, quoteIdentifier(name), serviceOrderAccess(user)),
+    );
+  }
+
   list(user: AuthenticatedUser, query: OrderQueryDto): Promise<PaginatedOrdersResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
+    return this.run(user, async (runner, schema, access) => {
       assertOrderRead(user, 'service');
-      const schema = quoteIdentifier(schemaName);
+      if (query.pendingInvoicing && !access.billing)
+        throw new ForbiddenException('No tienes acceso al filtro de facturación');
       const offset = (query.page - 1) * query.limit;
       const filter = orderSearchPattern(query.search);
       const parameters = [
@@ -210,7 +223,14 @@ export class OrdersService {
         phoneSearchPattern(query.search ?? ''),
         query.assigneeId ?? null,
       ];
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order', query.assigneeId, 'monetary');
+      const assigneeColumn = await this.assignments.select(
+        runner,
+        schema,
+        user,
+        'service_order',
+        query.assigneeId,
+        'monetary',
+      );
       const where = `($1::text IS NULL OR service_order.status = $1)
         AND ($2::uuid IS NULL OR service_order.customer_id = $2)
         AND ($3::uuid IS NULL OR service_order.vehicle_id = $3)
@@ -247,7 +267,7 @@ export class OrdersService {
       )) as Array<{ total: string }>;
       const totalItems = Number(countRows[0]?.total ?? 0);
       const rows = (await runner.query(
-        `${this.orderSelect(schema, assigneeColumn)} WHERE ${where}
+        `${this.orderSelect(schema, assigneeColumn, access)} WHERE ${where}
          ORDER BY service_order.created_at DESC, service_order.id DESC LIMIT $10 OFFSET $11`,
         [...parameters, query.limit, offset],
       )) as OrderRow[];
@@ -263,17 +283,16 @@ export class OrdersService {
   }
 
   getOne(user: AuthenticatedUser, id: string): Promise<OrderResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
+    return this.run(user, async (runner, schema, access) => {
       assertOrderRead(user, 'service');
-      const order = await this.getOrder(user, runner, quoteIdentifier(schemaName), id);
+      const order = await this.getOrder(user, runner, schema, id, access);
       order.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
       return order;
     });
   }
 
   create(user: AuthenticatedUser, input: CreateOrderDto): Promise<OrderResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
-      const schema = quoteIdentifier(schemaName);
+    return this.run(user, async (runner, schema, access) => {
       await assertOrderCreationFeature(runner, user.companyId, 'service_orders');
       await validateCustomerVehicle(runner, schema, input.customerId, input.vehicleId);
       const assigneeId = await this.assignments.resolve(runner, schema, user, input.assigneeId);
@@ -311,19 +330,22 @@ export class OrdersService {
           input.reminder,
         );
       }
-      return this.getOrder(user, runner, schema, orderId);
+      return this.getOrder(user, runner, schema, orderId, access);
     });
   }
 
   update(user: AuthenticatedUser, id: string, input: UpdateOrderDto): Promise<OrderResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
-      const schema = quoteIdentifier(schemaName);
+    return this.run(user, async (runner, schema, access) => {
       if (isAssignmentChange(input)) {
         await this.assignments.assign(runner, schema, user, 'monetary', id, input.assigneeId);
-        return this.getOrder(user, runner, schema, id);
+        return this.getOrder(user, runner, schema, id, access);
       }
       const order = await this.lockOrder(runner, schema, id);
-      assertOperationalEdit(user, { mode: 'monetary', status: order.status, isPaid: order.is_paid });
+      assertOperationalEdit(user, {
+        mode: 'monetary',
+        status: order.status,
+        isPaid: order.is_paid,
+      });
       if (
         input.customerId === undefined &&
         input.vehicleId === undefined &&
@@ -362,7 +384,7 @@ export class OrdersService {
         await this.replaceItems(runner, schema, id, input.items, user);
         await this.recalculate(runner, schema, id, user.id);
       }
-      return this.getOrder(user, runner, schema, id);
+      return this.getOrder(user, runner, schema, id, access);
     });
   }
 
@@ -371,8 +393,7 @@ export class OrdersService {
     id: string,
     input: ChangeOrderStatusDto,
   ): Promise<OrderResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
-      const schema = quoteIdentifier(schemaName);
+    return this.run(user, async (runner, schema, access) => {
       const order = await this.lockOrder(runner, schema, id);
       if (!orderTransitions[order.status].includes(input.status)) {
         throw new BadRequestException(
@@ -380,14 +401,16 @@ export class OrdersService {
         );
       }
       if (order.status === OrderStatus.Completed && input.status !== OrderStatus.Completed) {
-        await this.assertNoActiveInvoice(runner, schema, order.id);
+        await this.assertNoActiveInvoice(runner, schema, order.id, access.billing);
       }
       if (input.status === OrderStatus.Cancelled && order.is_paid) {
         throw new BadRequestException('Marca la orden como pendiente antes de cancelarla');
       }
       if (input.status === OrderStatus.Completed) {
-        await this.applyInventory(runner, schema, order, user.id);
+        await this.applyInventory(runner, schema, order, user.id, access.inventory);
       } else if (order.status === OrderStatus.Completed) {
+        if (order.inventory_applied_at && !access.inventory)
+          throw new ForbiddenException('El plan actual no permite revertir inventario');
         await this.returnInventory(runner, schema, order, user.id);
       }
       await runner.query(
@@ -404,7 +427,7 @@ export class OrdersService {
          ) VALUES ($1, $2, $3, $4)`,
         [id, order.status, input.status, user.id],
       );
-      return this.getOrder(user, runner, schema, id);
+      return this.getOrder(user, runner, schema, id, access);
     });
   }
 
@@ -413,8 +436,7 @@ export class OrdersService {
     id: string,
     input: ChangeOrderPaymentStatusDto,
   ): Promise<OrderResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
-      const schema = quoteIdentifier(schemaName);
+    return this.run(user, async (runner, schema, access) => {
       const order = await this.lockOrder(runner, schema, id);
       if (order.status === OrderStatus.Cancelled && input.isPaid) {
         throw new BadRequestException('Una orden cancelada no puede marcarse como pagada');
@@ -437,6 +459,8 @@ export class OrdersService {
           [id],
         )) as Array<{ id: string }>;
         if (invoices[0]) {
+          if (!access.billing)
+            throw new ConflictException('No se puede modificar el pago de esta orden');
           throw new ConflictException(
             `No se puede marcar la orden como pendiente mientras exista la simulación PUE emitida (${invoices[0].id}). Cancélala primero.`,
           );
@@ -449,7 +473,7 @@ export class OrdersService {
          WHERE id = $1`,
         [id, input.isPaid, user.id],
       );
-      return this.getOrder(user, runner, schema, id);
+      return this.getOrder(user, runner, schema, id, access);
     });
   }
 
@@ -458,8 +482,7 @@ export class OrdersService {
     id: string,
     input: CreateOrderNoteDto,
   ): Promise<OrderNoteResponseDto> {
-    return this.tenant.run(user, async (runner, schemaName) => {
-      const schema = quoteIdentifier(schemaName);
+    return this.run(user, async (runner, schema) => {
       await this.lockOrder(runner, schema, id);
       const rows = (await runner.query(
         `WITH inserted AS (
@@ -488,10 +511,11 @@ export class OrdersService {
     runner: QueryRunner,
     schema: string,
     id: string,
+    access: ServiceOrderAccess,
   ): Promise<OrderResponseDto> {
     const assigneeColumn = await this.assignments.select(runner, schema, user, 'service_order');
     const rows = (await runner.query(
-      `${this.orderSelect(schema, assigneeColumn)} WHERE service_order.id = $1`,
+      `${this.orderSelect(schema, assigneeColumn, access)} WHERE service_order.id = $1`,
       [id],
     )) as OrderRow[];
     const row = rows[0];
@@ -502,8 +526,9 @@ export class OrdersService {
        FROM ${schema}.order_items WHERE order_id = $1 ORDER BY position`,
       [id],
     )) as OrderItemRow[];
-    const costLayers = (await runner.query(
-      `WITH latest_exit AS (
+    const costLayers = access.viewInventory
+      ? ((await runner.query(
+          `WITH latest_exit AS (
          SELECT DISTINCT ON (movement.order_item_id)
                 movement.order_item_id, movement.id
          FROM ${schema}.inventory_movements movement
@@ -520,8 +545,9 @@ export class OrdersService {
          ON allocation.movement_id = latest_exit.id
        JOIN ${schema}.inventory_lots lot ON lot.id = allocation.lot_id
        ORDER BY latest_exit.order_item_id, lot.received_at, lot.id`,
-      [id],
-    )) as OrderItemCostLayerRow[];
+          [id],
+        )) as OrderItemCostLayerRow[])
+      : [];
     const costLayersByItem = new Map<string, OrderItemCostLayerRow[]>();
     for (const layer of costLayers) {
       const current = costLayersByItem.get(layer.order_item_id) ?? [];
@@ -562,7 +588,7 @@ export class OrdersService {
         amount: item.total,
         unitCost: item.unit_cost,
         costAmount: item.cost_total,
-        tracksInventory: item.tracks_inventory,
+        tracksInventory: access.viewInventory && item.tracks_inventory,
         costLayers: (costLayersByItem.get(item.id) ?? []).map((layer) => ({
           lotId: layer.lot_id,
           quantity: layer.quantity,
@@ -777,6 +803,7 @@ export class OrdersService {
     runner: QueryRunner,
     schema: string,
     orderId: string,
+    canViewBilling: boolean,
   ): Promise<void> {
     const rows = (await runner.query(
       `SELECT id, status FROM ${schema}.simulated_invoices
@@ -786,6 +813,8 @@ export class OrdersService {
     )) as Array<{ id: string; status: 'draft' | 'issued' }>;
     const invoice = rows[0];
     if (!invoice) return;
+    if (!canViewBilling)
+      throw new ConflictException('No se puede modificar el estado de esta orden');
     throw new ConflictException(
       invoice.status === 'draft'
         ? `La orden está bloqueada por el borrador de factura (${invoice.id}). Descártalo primero.`
@@ -836,10 +865,12 @@ export class OrdersService {
     schema: string,
     order: LockedOrderRow,
     userId: string,
+    canApply: boolean,
   ): Promise<void> {
     if (order.inventory_applied_at) return;
     const items = await this.inventoryItems(runner, schema, order.id);
     if (items.length === 0) return;
+    if (!canApply) throw new ForbiddenException('El plan actual no permite aplicar inventario');
     for (const item of items) {
       const quantity = Number(item.quantity);
       const updated = (await runner.query(
@@ -1086,16 +1117,19 @@ export class OrdersService {
     )) as InventoryOrderItemRow[];
   }
 
-  private orderSelect(schema: string, assigneeColumn: string): string {
+  private orderSelect(schema: string, assigneeColumn: string, access: ServiceOrderAccess): string {
     return `SELECT ${assigneeColumn}, service_order.id, service_order.folio::text AS folio,
       service_order.external_folio, service_order.mileage_km,
       service_order.customer_id, customer.customer_type, customer.display_name AS customer_name, customer.phone AS customer_phone,
       service_order.vehicle_id, brand.name AS brand_name, model.name AS model_name,
       vehicle.model_year, vehicle.color, vehicle.serial_number, vehicle.license_plate,
       service_order.status, service_order.subtotal, service_order.total,
-      service_order.total_cost, service_order.gross_profit, service_order.inventory_applied_at,
+      service_order.total_cost, service_order.gross_profit,
+      ${access.viewInventory ? 'service_order.inventory_applied_at' : 'NULL'} AS inventory_applied_at,
       service_order.is_paid, service_order.paid_at,
-      CASE
+      ${
+        access.billing
+          ? `CASE
         WHEN billing_invoice.id IS NULL THEN 'not_invoiced'
         ELSE billing_invoice.status
       END AS billing_status,
@@ -1106,7 +1140,9 @@ export class OrdersService {
       billing_invoice.series AS invoice_series,
       billing_invoice.folio::text AS invoice_folio,
       billing_invoice.issued_at AS invoice_issued_at,
-      billing_invoice.payment_method_code,
+      billing_invoice.payment_method_code,`
+          : ''
+      }
       EXISTS(
         SELECT 1 FROM ${schema}.order_items unpriced
         WHERE unpriced.order_id = service_order.id
@@ -1128,7 +1164,9 @@ export class OrdersService {
       JOIN ${schema}.vehicles vehicle ON vehicle.id = service_order.vehicle_id
       JOIN public.vehicle_brands brand ON brand.id = vehicle.brand_id
       JOIN public.vehicle_models model ON model.id = vehicle.model_id
-      LEFT JOIN LATERAL (
+      ${
+        access.billing
+          ? `LEFT JOIN LATERAL (
         SELECT invoice.id, invoice.status, invoice.series, invoice.folio,
                invoice.issued_at, invoice.payment_method_code
         FROM ${schema}.simulated_invoices invoice
@@ -1136,7 +1174,9 @@ export class OrdersService {
         ORDER BY (invoice.status IN ('draft', 'issued')) DESC,
                  invoice.created_at DESC, invoice.id DESC
         LIMIT 1
-      ) billing_invoice ON true`;
+      ) billing_invoice ON true`
+          : ''
+      }`;
   }
 
   private toBaseResponse(row: OrderRow): OrderSummaryResponseDto {
@@ -1171,12 +1211,16 @@ export class OrdersService {
       hasUnpricedItems: row.has_unpriced_items,
       hasUnknownCosts: row.has_unknown_costs,
       isFinanciallyComplete: !row.has_unpriced_items && !row.has_unknown_costs,
-      billingStatus: row.billing_status,
-      activeInvoiceId: row.active_invoice_id,
-      invoiceSeries: row.invoice_series,
-      invoiceFolio: row.invoice_folio === null ? null : Number(row.invoice_folio),
-      invoiceIssuedAt: row.invoice_issued_at,
-      paymentMethodCode: row.payment_method_code,
+      ...(row.billing_status === undefined
+        ? {}
+        : {
+            billingStatus: row.billing_status,
+            activeInvoiceId: row.active_invoice_id,
+            invoiceSeries: row.invoice_series,
+            invoiceFolio: row.invoice_folio === null ? null : Number(row.invoice_folio),
+            invoiceIssuedAt: row.invoice_issued_at,
+            paymentMethodCode: row.payment_method_code,
+          }),
       isPaid: row.is_paid,
       paidAt: row.paid_at,
       openedAt: row.opened_at,

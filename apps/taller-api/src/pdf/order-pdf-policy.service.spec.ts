@@ -103,6 +103,16 @@ describe('Order PDF authorization', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it('never includes monetary data in Historial, even with a conflicting service capability', async () => {
+    current.features.push('service_orders');
+    for (const scope of ['order', 'customer-history'] as const) {
+      const result = await policy.run(user, scope, (_runner, _schema, visibility) =>
+        Promise.resolve(visibility),
+      );
+      expect(result.includeMonetaryAmounts).toBe(false);
+    }
+  });
+
   it('denies missing read permission, even for an admin with edit permission', async () => {
     user.role = PlatformRole.Admin;
     user.permissions = ['orders.edit', 'vehicles.view'];

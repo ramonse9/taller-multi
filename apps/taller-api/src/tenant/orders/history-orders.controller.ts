@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -69,6 +70,7 @@ export class HistoryOrdersController {
   ) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @RequiresPermissions('orders.view')
   @ApiOperation({ summary: 'Consultar órdenes simples, de la más reciente a la más antigua' })
   @ApiOkResponse({ type: PaginatedHistoryOrdersDto })
@@ -77,6 +79,7 @@ export class HistoryOrdersController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiNotFoundResponse({ description: 'No existe una orden simple con este ID en la compañía' })
   @RequiresPermissions('orders.view')
   @ApiOkResponse({ type: HistoryOrderDetailDto })

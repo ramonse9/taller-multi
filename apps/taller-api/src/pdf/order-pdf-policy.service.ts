@@ -5,6 +5,7 @@ import { PermissionsService } from '../permissions/permissions.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { SubscriptionPlanCode } from '../subscriptions/subscription.types';
 import { TenantSessionService } from '../tenant/tenant-session.service';
+import { assertOrderRead } from '../tenant/orders/order-access';
 import {
   ORDER_PDF_FEATURES,
   ORDER_PDF_ROLES,
@@ -54,13 +55,13 @@ export class OrderPdfPolicyService {
     this.subscriptions.assertFeature(subscription, feature ?? ORDER_PDF_FEATURES[0]);
     if (scope !== 'order') this.subscriptions.assertFeature(subscription, 'vehicle_history');
     const includeCustomer = scope !== 'vehicle-history';
+    const currentUser = { ...user, subscription };
+    const access = assertOrderRead(currentUser, 'history');
     const visibility: OrderPdfVisibility = {
       planCode: subscription.planCode,
       includeCustomer,
-      includeMonetaryAmounts: includeCustomer && subscription.features.includes('service_orders'),
+      includeMonetaryAmounts: includeCustomer && access.service,
     };
-    return this.tenant.run({ ...user, subscription }, (runner, schema) =>
-      query(runner, schema, visibility),
-    );
+    return this.tenant.run(currentUser, (runner, schema) => query(runner, schema, visibility));
   }
 }

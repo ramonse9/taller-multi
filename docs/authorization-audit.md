@@ -80,6 +80,24 @@ El historial y los PDF técnicos usan la corrección si existe. En su ausencia s
 las descripciones de los conceptos originales. Los conceptos, costos, importes y pagos
 permanecen intactos. La reversión se bloquea si hay correcciones guardadas.
 
+#### Información económica de órdenes anteriores
+
+La API comprueba el paquete vigente bajo el bloqueo de la compañía. Si el paquete
+cambia entre la autorización de la petición y la transacción, la operación se rechaza.
+Los listados y detalles de órdenes, el historial mixto y los PDF usan
+`Cache-Control: private, no-store`.
+
+| Información u operación | Acceso |
+| --- | --- |
+| Precios, importes y pagos de servicios anteriores | Historial solo recibe la información operativa. El cobro del servicio se devuelve como `paymentStatus: null` y se excluye de los filtros de pago. Los PDF de Historial omiten los importes incluso al seleccionar un cliente. |
+| Seguimiento de cobro de órdenes simples | Cuando se desactiva en Historial se ocultan el estado de pago y los eventos de cobro, incluidos los de órdenes anteriores. Reactivarlo recupera la información existente. |
+| Datos de facturación y filtro `pendingInvoicing=true` | Requieren `invoices.view` y acceso de lectura a facturación. Control conserva la consulta histórica cuando corresponda. Sin acceso, los bloqueos de edición siguen vigentes y los errores omiten los datos del documento. |
+| Inventario de la orden | La fecha de aplicación, el seguimiento y los lotes requieren el módulo de inventario y `inventory.view`. Los costos de lotes también requieren `catalog.view_costs`. Un cambio de estado que deba aplicar o revertir existencias se rechaza si el paquete ya no incluye inventario. |
+
+La protección se aplica a los campos estructurados. Los textos operativos se muestran tal
+como los registró el taller. Evita escribir importes o información privada en el trabajo
+realizado o en las descripciones que aparecen en documentos para clientes.
+
 Para asignar, reasignar o quitar al responsable se usa
 `PATCH /service-history/:mode/:id/assignee`. La modalidad corresponde a la orden original
 (`simple` o `monetary`), incluso después de cambiar de paquete. El cuerpo debe contener

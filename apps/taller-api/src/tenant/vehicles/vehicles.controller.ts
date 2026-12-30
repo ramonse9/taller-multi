@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -116,6 +117,7 @@ export class VehicleHistoryController {
   ) {}
 
   @Get(':vehicleId/service-history')
+  @Header('Cache-Control', 'private, no-store')
   @RequiresAnyFeature(...ORDER_FEATURES)
   @RequiresPermissions('vehicles.view', 'orders.view')
   @ApiOperation({

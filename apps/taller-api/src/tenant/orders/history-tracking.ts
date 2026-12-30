@@ -3,7 +3,7 @@ import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionCode } from '../../permissions/permission.types';
 import { hasPermission, ORDER_PAYMENT_PERMISSIONS } from '../../permissions/permission-policies';
-import { operationalEditBlock } from './order-access';
+import { operationalEditBlock, orderReadAccess } from './order-access';
 import { OrderStatus } from './dto/order.dto';
 import { orderTransitions } from './order-rules';
 
@@ -11,6 +11,13 @@ export interface HistoryTracking {
   operationalStatusEnabled: boolean;
   paymentEnabled: boolean;
 }
+
+// The optional Historial collection status belongs only to simple orders.
+// A service plan can still consult previously recorded statuses after an upgrade.
+export function canReadHistoryPayment(user: AuthenticatedUser, settings: HistoryTracking) {
+  return settings.paymentEnabled || orderReadAccess(user).service;
+}
+
 export async function historyTracking(
   runner: QueryRunner,
   user: AuthenticatedUser,

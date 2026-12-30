@@ -62,6 +62,7 @@ export class ServiceHistoryController {
   constructor(private readonly visits: ServiceHistoryService) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
     summary: 'Buscar trabajos de ambas modalidades por cliente, placa, serie o folio',
     description:
@@ -126,6 +127,7 @@ export class ServiceHistoryController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiNotFoundResponse({ description: 'La orden no existe en esta compañía' })
   @ApiOperation({
     summary: 'Consultar la parte de servicio de una orden por ID',

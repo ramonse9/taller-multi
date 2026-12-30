@@ -1,8 +1,17 @@
 import { workshopClock } from '../workshop-clock';
 import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
-import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
-import { OrderObservationSummaryDto, AdminOrderObservationDto, OrderObservationDto } from './dto/order-observation.dto';
+import {
+  historyTracking,
+  assertHistoryFilters,
+  historyActions,
+  canReadHistoryPayment,
+} from './history-tracking';
+import {
+  OrderObservationSummaryDto,
+  AdminOrderObservationDto,
+  OrderObservationDto,
+} from './dto/order-observation.dto';
 import {
   assertOperationalEdit,
   assertOrderRead,
@@ -32,13 +41,14 @@ import {
 import { orderSearchPattern, serialSearchPattern } from './order-rules';
 
 // Both branches select service data only. A downgrade also hides the old collection status.
-function visitsFrom(schema: string, canReadMonetary: boolean): string {
+function visitsFrom(schema: string, canReadMonetary: boolean, showSimplePayment: boolean): string {
   const monetaryPayment = canReadMonetary
     ? "CASE WHEN is_paid THEN 'paid' ELSE 'pending' END"
     : 'NULL::text';
   return `FROM (
     SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
-           payment_status, 'simple' AS mode, NULL::boolean AS is_paid FROM ${schema}.history_orders
+           ${showSimplePayment ? 'payment_status' : 'NULL::text'} AS payment_status,
+           'simple' AS mode, NULL::boolean AS is_paid FROM ${schema}.history_orders
     UNION ALL
     SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed_override,
            ${monetaryPayment}, 'monetary', is_paid FROM ${schema}.orders
@@ -85,7 +95,7 @@ export class ServiceHistoryService {
         );
         if (!vehicles.length) throw new NotFoundException('Vehículo no encontrado');
       }
-      const from = visitsFrom(schema, access.service);
+      const from = visitsFrom(schema, access.service, canReadHistoryPayment(user, settings));
       const assigneeColumn = await this.assignments.select(
         runner,
         schema,
@@ -226,7 +236,7 @@ export class ServiceHistoryService {
       const access = assertOrderRead(user, 'history');
       const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
-      const from = visitsFrom(schema, access.service);
+      const from = visitsFrom(schema, access.service, canReadHistoryPayment(user, settings));
       const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
       const [row] = await runner.manager.query<
         Array<VehicleServiceVisitDto & { isPaid: boolean | null }>

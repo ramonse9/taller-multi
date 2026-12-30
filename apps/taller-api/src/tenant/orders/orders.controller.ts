@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -62,6 +63,7 @@ export class OrdersController {
   ) {}
 
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @RequiresPermissions('orders.view')
   @ApiOperation({ summary: 'Listar órdenes de servicio de la compañía' })
   @ApiOkResponse({ type: PaginatedOrdersResponseDto })
@@ -78,6 +80,7 @@ export class OrdersController {
   }
 
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @RequiresPermissions('orders.view')
   @ApiOperation({ summary: 'Consultar orden, conceptos, notas e historial' })
   @ApiOkResponse({ type: OrderResponseDto })

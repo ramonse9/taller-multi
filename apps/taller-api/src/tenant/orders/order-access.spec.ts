@@ -11,6 +11,7 @@ import {
   assertOrderRead,
   operationalEditBlock,
   orderReadAccess,
+  serviceOrderAccess,
   workerOrderScope,
 } from './order-access';
 
@@ -30,6 +31,7 @@ function actor(
       planCode,
       usable: true,
       status: 'active',
+      readOnlyFeatures: [],
       features: [planCode === 'history' ? 'history_orders' : 'service_orders'],
       orderAssignment: assignment,
       ...overrides,
@@ -86,6 +88,40 @@ describe('Acceso a órdenes según la suscripción actual y la modalidad origina
         'Esta orden no permite modificar los datos del servicio',
       );
     }
+  });
+
+  it('Historial conserva su límite aunque se mezcle una capacidad monetaria anterior', () => {
+    const user = actor('history', PlatformRole.CompanyAdmin, [], {
+      features: ['history_orders', 'service_orders', 'inventory'],
+      readOnlyFeatures: ['invoicing'],
+    });
+    expect(orderReadAccess(user)).toEqual({ history: true, service: false });
+    expect(() => serviceOrderAccess(user)).toThrow(ForbiddenException);
+    expect(() => assertOperationalEdit(user, service)).toThrow(ForbiddenException);
+  });
+
+  it('exige el módulo y el permiso para los datos de inventario y facturación', () => {
+    const settings: Partial<SubscriptionSummary> = {
+      features: ['service_orders', 'inventory'],
+      readOnlyFeatures: ['invoicing'],
+    };
+    const viewer = actor('control', PlatformRole.User, ['orders.view'], settings);
+    expect(serviceOrderAccess(viewer)).toEqual({
+      inventory: true,
+      viewInventory: false,
+      billing: false,
+    });
+    const admin = actor('control', PlatformRole.CompanyAdmin, [], settings);
+    expect(serviceOrderAccess(admin)).toEqual({
+      inventory: true,
+      viewInventory: true,
+      billing: true,
+    });
+    expect(serviceOrderAccess(actor('essential', PlatformRole.CompanyAdmin))).toEqual({
+      inventory: false,
+      viewInventory: false,
+      billing: false,
+    });
   });
 
   it('separa consulta, edición, asignación y permisos de cobro', () => {

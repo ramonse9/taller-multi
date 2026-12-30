@@ -7,7 +7,12 @@ import {
   OrderAssignmentService,
 } from './order-assignment.service';
 import { phoneSearchPattern } from '../../common/search/phone-search';
-import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
+import {
+  historyTracking,
+  assertHistoryFilters,
+  historyActions,
+  canReadHistoryPayment,
+} from './history-tracking';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -39,12 +44,12 @@ function orderFrom(schema: string): string {
     JOIN ${schema}.vehicles v ON v.id=o.vehicle_id
     JOIN public.vehicle_brands b ON b.id=v.brand_id JOIN public.vehicle_models m ON m.id=v.model_id`;
 }
-const orderColumns = `'simple' AS mode, o.id, o.folio::text,
+const orderColumns = (showPayment: boolean) => `'simple' AS mode, o.id, o.folio::text,
   o.external_folio AS "externalFolio", o.mileage_km AS "mileageKm",
   json_build_object('id', c.id, 'type', c.customer_type, 'displayName', c.display_name, 'phone', c.phone) AS customer,
   json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
     'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,
-  o.work_performed AS "workPerformed", o.status, o.payment_status AS "paymentStatus",
+  o.work_performed AS "workPerformed", o.status, ${showPayment ? 'o.payment_status' : 'NULL'} AS "paymentStatus",
   o.opened_at AS "openedAt", o.closed_at AS "closedAt", o.updated_at AS "updatedAt",
   o.created_by_user_id AS "createdByUserId", o.updated_by_user_id AS "updatedByUserId"`;
 
@@ -93,7 +98,7 @@ export class HistoryOrdersService {
       const total = counts[0]!.total;
       const offset = (query.page - 1) * query.limit;
       const items = await runner.manager.query<HistoryOrderSummaryDto[]>(
-        `SELECT ${orderColumns}, ${assigneeColumn} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $9 OFFSET $10`,
+        `SELECT ${orderColumns(canReadHistoryPayment(user, settings))}, ${assigneeColumn} ${from} ORDER BY o.opened_at DESC, o.folio DESC LIMIT $9 OFFSET $10`,
         [...params, query.limit, offset],
       );
       return {
@@ -275,19 +280,22 @@ export class HistoryOrdersService {
     id: string,
     user: AuthenticatedUser,
   ): Promise<HistoryOrderDetailDto> {
+    const settings = await historyTracking(runner, user);
+    const showPayment = canReadHistoryPayment(user, settings);
     const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
     const [order] = await runner.manager.query<HistoryOrderSummaryDto[]>(
-      `SELECT ${orderColumns}, ${assigneeColumn} ${orderFrom(schema)} WHERE o.id=$1 FOR SHARE OF o`,
+      `SELECT ${orderColumns(showPayment)}, ${assigneeColumn} ${orderFrom(schema)} WHERE o.id=$1 FOR SHARE OF o`,
       [id],
     );
     if (!order) throw new NotFoundException('Orden de historial no encontrada');
     const events = await runner.manager.query<HistoryOrderEventDto[]>(
       `SELECT event_type AS "eventType",
-      status, payment_status AS "paymentStatus",changed_by_user_id AS "changedByUserId",changed_at AS "changedAt"
-      FROM ${schema}.history_order_events WHERE order_id=$1 ORDER BY id`,
+      status, ${showPayment ? 'payment_status' : 'NULL'} AS "paymentStatus",
+      changed_by_user_id AS "changedByUserId",changed_at AS "changedAt"
+      FROM ${schema}.history_order_events WHERE order_id=$1
+      ${showPayment ? '' : "AND event_type <> 'payment'"} ORDER BY id`,
       [id],
     );
-    const settings = await historyTracking(runner, user);
     return {
       ...order,
       ...(await adminObservationDetails(runner, schema, user, id, 'simple')),

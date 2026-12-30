@@ -467,24 +467,24 @@ export class OrderSummaryResponseDto {
     description: 'Indica si los conceptos cobrables tienen precio y todos los costos son conocidos',
   })
   isFinanciallyComplete!: boolean;
-  @ApiProperty({
+  @ApiPropertyOptional({
     enum: OrderBillingStatus,
     description:
-      'Estatus documental derivado de la simulación activa o, si no existe, de la última cancelada',
+      'Información documental disponible con acceso de consulta a facturación',
   })
-  billingStatus!: OrderBillingStatus;
-  @ApiProperty({
+  billingStatus?: OrderBillingStatus;
+  @ApiPropertyOptional({
     format: 'uuid',
     nullable: true,
     type: String,
     description: 'Simulación activa; es null cuando no existe o la última fue cancelada',
   })
-  activeInvoiceId!: string | null;
-  @ApiProperty({ nullable: true, type: String }) invoiceSeries!: string | null;
-  @ApiProperty({ nullable: true, type: Number }) invoiceFolio!: number | null;
-  @ApiProperty({ nullable: true, type: Date }) invoiceIssuedAt!: Date | null;
-  @ApiProperty({ nullable: true, enum: ['PUE', 'PPD'] })
-  paymentMethodCode!: 'PUE' | 'PPD' | null;
+  activeInvoiceId?: string | null;
+  @ApiPropertyOptional({ nullable: true, type: String }) invoiceSeries?: string | null;
+  @ApiPropertyOptional({ nullable: true, type: Number }) invoiceFolio?: number | null;
+  @ApiPropertyOptional({ nullable: true, type: Date }) invoiceIssuedAt?: Date | null;
+  @ApiPropertyOptional({ nullable: true, enum: ['PUE', 'PPD'] })
+  paymentMethodCode?: 'PUE' | 'PPD' | null;
   @ApiProperty() isPaid!: boolean;
   @ApiProperty({
     nullable: true,

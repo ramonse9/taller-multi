@@ -41,6 +41,7 @@ import { Workbook } from 'exceljs';
 import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
 import { ExpensesService } from '../../src/tenant/expenses/expenses.service';
+import { OrdersService } from '../../src/tenant/orders/orders.service';
 import { AppModule } from '../../src/app.module';
 import { HttpExceptionFilter } from '../../src/common/filters/http-exception.filter';
 import { PUBLIC_ENTITIES } from '../../src/database/database-options';
@@ -2234,7 +2235,25 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     }
     const edit = { externalFolio: '  EXT-01  ', mileageKm: 0 };
     expect((await correct(edit)).status).toBe(403);
-    await changePlan('history');
+    // The same session was authorized under Esencial, then downgraded before the write.
+    const orders = app.get(OrdersService);
+    const update = orders.update.bind(orders);
+    const stale = jest.spyOn(orders, 'update').mockImplementationOnce(async (actor, id, input) => {
+      expect(actor.subscription?.planCode).toBe('essential');
+      await changePlan('history');
+      return update(actor, id, input);
+    });
+    try {
+      const result = await request('PATCH', path, {
+        token,
+        body: { items: [{ description: 'No guardar', quantity: 1, unitPrice: 999 }] },
+      });
+      expect(result.status).toBe(403);
+      expect(stale).toHaveBeenCalledTimes(1);
+    } finally {
+      stale.mockRestore();
+    }
+    expect(await snapshot()).toEqual(before);
     await changePlan('history', other.companyId);
     const simple = await request<{ id: string }>('POST', '/history-orders', {
       token,
@@ -2248,6 +2267,39 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     }
     expect((await detail(viewer)).body).not.toHaveProperty('actions.edit', true);
     expect((await request('PATCH', path, { token, body: edit })).status).toBe(403);
+    for (const field of [
+      'unitPrice',
+      'unitCost',
+      'total',
+      'subtotal',
+      'tax',
+      'amount',
+      'totalCost',
+      'grossProfit',
+      'paidAt',
+      'paymentStatus',
+      'inventoryAppliedAt',
+      'tracksInventory',
+      'billingStatus',
+      'activeInvoiceId',
+      'invoiceFolio',
+      'paymentMethodCode',
+      'work_performed_override',
+    ]) {
+      const body = { ...edit, [field]: null };
+      expect((await correct(body)).status).toBe(400);
+      expect(
+        (await request('PATCH', '/history-orders/' + simple.body.id, { token, body })).status,
+      ).toBe(400);
+    }
+    const assignPath = '/service-history/monetary/' + order.id + '/assignee';
+    const combined = { assigneeId: null, items: [{ unitPrice: 0, unitCost: 0 }] };
+    expect((await request('PATCH', assignPath, { token, body: combined })).status).toBe(400);
+    expect((await request('PATCH', path, { token, body: { assigneeId: null } })).status).toBe(403);
+    expect((await request('GET', '/service-history?isPaid=true', { token })).status).toBe(400);
+    expect((await request('GET', '/service-history?pendingInvoicing=true', { token })).status).toBe(
+      400,
+    );
     for (const id of blocked) {
       expect((await detail(token, id)).body).not.toHaveProperty('actions.edit', true);
       expect((await correct(edit, token, id)).status).toBe(400);
@@ -2310,12 +2362,14 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       token,
     });
     expect(list.body.items).toMatchObject([{ id: order.id, workPerformed, mileageKm: 0 }]);
-    for (const route of [path + '/pdf', '/vehicles/' + local.vehicleId + '/orders/pdf']) {
+    const historyPdf = '/vehicles/' + local.vehicleId + '/orders/pdf';
+    for (const route of [path + '/pdf', historyPdf, historyPdf + '?clientId=' + local.clientId]) {
       const pdf = await requestBinary(route, token);
       expect(pdf.status).toBe(200);
       const text = pdfText(pdf.body);
       expect(text).toContain('Correccion operativa');
       expect(text).not.toContain('Concepto inicial');
+      expect(text).not.toMatch(/125\.00|250\.00|35\.00|70\.00|180\.00/);
     }
     expect(await snapshot()).toEqual(before);
     await changePlan('essential');
@@ -3506,10 +3560,28 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     expect(edit.status).toBe(200);
     expect(edit.body).toMatchObject({
       status: 'completed',
-      paymentStatus: 'paid',
+      paymentStatus: null,
       mileageKm: 0,
       actions: { edit: true, changePayment: false, allowedStatuses: [] },
     });
+    expect(
+      edit.body.events.every((e) => e.paymentStatus === null && e.eventType !== 'payment'),
+    ).toBe(true);
+    for (const path of [originalPath, '/service-history/' + original.id]) {
+      const result = await request('GET', path, { token });
+      expect(result.body).toMatchObject({ paymentStatus: null });
+      expect(JSON.stringify(result.body)).not.toMatch(/"paid"|"deposit"|"pending"|"payment"/);
+    }
+    for (const path of [
+      '/history-orders',
+      '/service-history',
+      '/vehicles/' + vehicle.body.id + '/service-history',
+    ]) {
+      const list = await request<VehicleServiceHistoryDto>('GET', path, { token });
+      expect(list.body.items.find((item) => item.id === original.id)).toMatchObject({
+        paymentStatus: null,
+      });
+    }
     for (const bad of [{ status: 'completed' }, { paymentStatus: 'paid' }]) {
       expect((await request('PATCH', originalPath, { token, body: bad })).status).toBe(400);
       expect(
@@ -3558,9 +3630,14 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       status: 'in_progress',
       paymentStatus: 'pending',
     });
-    expect(
-      (await request<HistoryOrderDetailDto>('GET', originalPath, { token })).body,
-    ).toMatchObject({
+    const visibleAgain = await request<HistoryOrderDetailDto>('GET', originalPath, { token });
+    expect(visibleAgain.body.events).toContainEqual(
+      expect.objectContaining({
+        eventType: 'payment',
+        paymentStatus: 'paid',
+      }),
+    );
+    expect(visibleAgain.body).toMatchObject({
       status: 'completed',
       paymentStatus: 'paid',
       workPerformed: 'Corregido sin reabrir',
@@ -6703,6 +6780,42 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     await change('control');
     expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
     expect((await request('PATCH', invoicePath, { token, body: invoicePayload })).status).toBe(403);
+    expect((await request('GET', path, { token })).body).toMatchObject({
+      billingStatus: 'draft',
+      activeInvoiceId: draft.body.id,
+    });
+    const checkHiddenBilling = async (actor: string) => {
+      const response = await request('GET', path, { token: actor });
+      const page = await request<{ items: OrderResponse[] }>('GET', '/orders', { token: actor });
+      expect(response.status).toBe(200);
+      expect(page.status).toBe(200);
+      const listed = page.body.items.find((item) => item.id === order.body.id);
+      for (const result of [response.body, listed]) {
+        expect(result).toMatchObject({ id: order.body.id, total: '200.00' });
+        for (const key of [
+          'activeInvoiceId',
+          'billingStatus',
+          'invoiceSeries',
+          'invoiceFolio',
+          'invoiceIssuedAt',
+          'paymentMethodCode',
+        ])
+          expect(result).not.toHaveProperty(key);
+      }
+      expect((await request('GET', '/orders?pendingInvoicing=true', { token: actor })).status).toBe(
+        403,
+      );
+    };
+    await checkHiddenBilling(viewer);
+    await change('essential');
+    await checkHiddenBilling(token);
+    const reopen = await request('POST', path + '/status', {
+      token,
+      body: { status: 'in_progress' },
+    });
+    expect(reopen.status).toBe(409);
+    expect(JSON.stringify(reopen.body)).not.toContain(draft.body.id);
+    expect(JSON.stringify(reopen.body)).not.toMatch(/borrador|factura|simulación/i);
     await change('history');
 
     const projection = {
@@ -6731,6 +6844,19 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     };
     const detailProjection = { ...projection, workshopTime };
     const safePath = `/service-history/${order.body.id}`;
+    for (const route of [
+      safePath,
+      '/service-history',
+      `/vehicles/${ids.vehicleId}/service-history`,
+    ]) {
+      const response = await requestBinary(route, token);
+      expect(response.status).toBe(200);
+      expect(response.cacheControl).toBe('private, no-store');
+      expect(response.body.toString()).not.toContain(draft.body.id);
+      expect(response.body.toString()).not.toMatch(
+        /Cobro privado|"(?:activeInvoiceId|unitPrice|unitCost|totalCost|inventoryAppliedAt|billingStatus|isPaid|paidAt)":/,
+      );
+    }
     expect((await request('GET', safePath, { token: viewer })).body).toEqual(detailProjection);
     for (const lookup of [
       '/service-history?search=B3-111',
@@ -6878,7 +7004,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       (await request('GET', '/service-history?search=B3-111', { token: foreign.accessToken })).body,
     ).toMatchObject({ items: [], totalItems: 0 });
     await change('invoicing');
-    expect((await request('GET', path, { token })).body).toEqual({ ...original.body, workshopTime });
+    expect((await request('GET', path, { token })).body).toEqual({
+      ...original.body,
+      workshopTime,
+    });
     expect((await request('GET', invoicePath, { token })).body).toEqual(draft.body);
     const restoredReport = await request<ProfitabilityReportResponse>('GET', '/profitability', {
       token: viewer,
@@ -6905,9 +7034,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     });
     expect((await request('GET', safePath, { token })).body).toEqual(detailProjection);
     await configureTracking(true, true);
-    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual(
-      { ...untrackedSnapshot.body, workshopTime },
-    );
+    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual({
+      ...untrackedSnapshot.body,
+      workshopTime,
+    });
     await change('history', 'suspended');
     for (const route of [safePath, '/service-history', '/history-orders', invoicePath]) {
       expect((await request('GET', route, { token: viewer })).status).toBe(401);
@@ -13549,6 +13679,33 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       unitCost: '100.00',
     });
 
+    const switchInventoryPlan = async (planCode: SubscriptionPlanCode) => {
+      const result = await request('PATCH', '/subscriptions/companies/' + tenant.company.id, {
+        token: platformToken,
+        body: { planCode, status: 'active' },
+      });
+      expect(result.status).toBe(200);
+    };
+    const orderPath = '/orders/' + created.body.id;
+    const changeStatus = (status: string) =>
+      request('POST', orderPath + '/status', { token: tenant.accessToken, body: { status } });
+    const orderSnapshot = () => {
+      const s = quoteIdentifier(tenant.company.schemaName);
+      return control.query<unknown[]>(
+        `SELECT to_jsonb(o) AS original,
+          (SELECT jsonb_agg(i ORDER BY i.id) FROM ${s}.order_items i WHERE i.order_id=o.id) AS items,
+          (SELECT jsonb_agg(m ORDER BY m.id) FROM ${s}.inventory_movements m) AS movements,
+          (SELECT jsonb_agg(l ORDER BY l.id) FROM ${s}.inventory_lots l) AS lots,
+          (SELECT stock FROM ${s}.products_services WHERE id=$2) AS stock
+         FROM ${s}.orders o WHERE o.id=$1`,
+        [created.body.id, product.body.id],
+      );
+    };
+    const beforeClosing = await orderSnapshot();
+    await switchInventoryPlan('essential');
+    expect((await changeStatus('completed')).status).toBe(403);
+    expect(await orderSnapshot()).toEqual(beforeClosing);
+    await switchInventoryPlan('control');
     const completed = await request<OrderResponse>('POST', `/orders/${created.body.id}/status`, {
       token: tenant.accessToken,
       body: { status: 'completed' },
@@ -13567,6 +13724,28 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect.objectContaining({ quantity: '1.000', unitCost: '80.00', costAmount: '80.00' }),
       expect.objectContaining({ quantity: '1.000', unitCost: '100.00', costAmount: '100.00' }),
     ]);
+    const afterClosing = await orderSnapshot();
+    await switchInventoryPlan('essential');
+    const limited = await request<OrderResponse>('GET', orderPath, { token: tenant.accessToken });
+    expect(limited.body.inventoryAppliedAt).toBeNull();
+    expect(limited.body.items[0]).toMatchObject({ tracksInventory: false, costLayers: [] });
+    expect((await changeStatus('in_progress')).status).toBe(403);
+    await switchInventoryPlan('history');
+    expect((await changeStatus('cancelled')).status).toBe(403);
+    const visit = await request('GET', '/service-history/' + created.body.id, {
+      token: tenant.accessToken,
+    });
+    expect(visit.body).toMatchObject({ mode: 'monetary', paymentStatus: null });
+    expect(JSON.stringify(visit.body)).not.toMatch(
+      /inventory|costLayers|unitCost|unitPrice|grossProfit|lotId|tracksInventory|productServiceId/i,
+    );
+    expect(await orderSnapshot()).toEqual(afterClosing);
+    await switchInventoryPlan('control');
+    const restoredInventory = await request<OrderResponse>('GET', orderPath, {
+      token: tenant.accessToken,
+    });
+    expect(restoredInventory.body.items).toEqual(completed.body.items);
+    expect(restoredInventory.body.inventoryAppliedAt).toEqual(completed.body.inventoryAppliedAt);
     expect(
       (
         await request<InventoryProductResponse>('GET', `/inventory/products/${product.body.id}`, {

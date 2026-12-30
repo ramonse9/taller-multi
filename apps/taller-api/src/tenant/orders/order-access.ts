@@ -2,7 +2,10 @@ import { BadRequestException, ForbiddenException, UnauthorizedException } from '
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { hasPermission } from '../../permissions/permission-policies';
 import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
-import { OrderAssignmentSettings } from '../../subscriptions/subscription.types';
+import {
+  OrderAssignmentSettings,
+  SubscriptionSummary,
+} from '../../subscriptions/subscription.types';
 import { OrderStatus } from './dto/order.dto';
 
 export const ORDER_FEATURES = ['history_orders', 'service_orders'] as const;
@@ -25,6 +28,26 @@ function workshopOrders(user: AuthenticatedUser) {
   return activeOrders(user);
 }
 
+// Only active service plans may use the monetary table as a full order.
+// History can still use its dedicated, limited projection of a past service.
+function allowsServiceOrders(plan: SubscriptionSummary) {
+  return plan.planCode !== 'history' && plan.features.includes('service_orders');
+}
+
+export function serviceOrderAccess(user: AuthenticatedUser) {
+  const plan = workshopOrders(user);
+  if (!plan || !allowsServiceOrders(plan))
+    throw new ForbiddenException('El plan actual no permite operar órdenes de servicio');
+  const inventory = plan.features.includes('inventory');
+  return {
+    inventory,
+    viewInventory: inventory && hasPermission(user, 'inventory.view'),
+    billing:
+      (plan.features.includes('invoicing') || plan.readOnlyFeatures.includes('invoicing')) &&
+      hasPermission(user, 'invoices.view'),
+  };
+}
+
 // A visit from either modality can appear in the mixed history. Full service
 // order data, including its payment flag, requires the current service feature.
 export function orderReadAccess(user: AuthenticatedUser) {
@@ -32,7 +55,7 @@ export function orderReadAccess(user: AuthenticatedUser) {
   const history = !!plan && hasPermission(user, 'orders.view');
   return {
     history,
-    service: history && plan.features.includes('service_orders'),
+    service: history && allowsServiceOrders(plan),
   };
 }
 
@@ -70,7 +93,7 @@ export function operationalEditBlock(user: AuthenticatedUser, order: Operational
   if (order.view === 'service_history') {
     if (plan.planCode !== 'history' || !plan.features.includes('history_orders'))
       return 'forbidden';
-  } else if (!plan.features.includes('service_orders')) return 'forbidden';
+  } else if (!allowsServiceOrders(plan)) return 'forbidden';
   if (order.status !== OrderStatus.InProgress) return 'closed';
   return order.isPaid ? 'paid' : null;
 }
