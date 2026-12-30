@@ -1,3 +1,4 @@
+import { orderWorkOverrideStatement } from './order-work-override-schema';
 import { orderObservationStatements } from './order-observation-schema';
 import { orderSupplyRequestStatements } from './order-supply-request-schema';
 import { historyTrackingStatements } from './history-tracking-schema';
@@ -15,8 +16,8 @@ export interface TenantMigration {
   up(queryRunner: QueryRunner, schemaName: string): Promise<void>;
 }
 
-export const TENANT_BASE_VERSION = 38;
-export const TENANT_BASE_NAME = 'tenant-base-v38';
+export const TENANT_BASE_VERSION = 39;
+export const TENANT_BASE_NAME = 'tenant-base-v39';
 
 /**
  * Dynamic tenant migrations deliberately use qualified identifiers everywhere.
@@ -470,6 +471,7 @@ export class TenantMigrator {
       ...orderAssigneeStatements(s),
       ...orderSupplyRequestStatements(s),
       ...orderObservationStatements(s),
+      orderWorkOverrideStatement(s),
     );
     return includeSimulatedInvoices
       ? statements

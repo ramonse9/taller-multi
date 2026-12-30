@@ -30,8 +30,13 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ORDER_FEATURES } from './order-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionGuard, RequiresPermissions } from '../../permissions/permission.guard';
-import { RequiresAnyFeature, SubscriptionGuard } from '../../subscriptions/subscription.guard';
 import {
+  RequiresAnyFeature,
+  RequiresFeature,
+  SubscriptionGuard,
+} from '../../subscriptions/subscription.guard';
+import {
+  CorrectServiceVisitDto,
   HistoryOrderQueryDto,
   VehicleServiceHistoryDto,
   VehicleServiceVisitDto,
@@ -65,6 +70,26 @@ export class ServiceHistoryController {
   @ApiOkResponse({ type: VehicleServiceHistoryDto })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryOrderQueryDto) {
     return this.visits.list(user, query);
+  }
+
+  @Patch('monetary/:id')
+  @RequiresFeature('history_orders')
+  @RequiresPermissions('orders.edit')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Corregir los datos operativos de una orden de servicio anterior desde Historial',
+    description:
+      'Permite folio externo, kilometraje y trabajo realizado. Los campos omitidos se conservan. El texto corregido se guarda aparte de los conceptos originales.',
+  })
+  @ApiNoContentResponse({ description: 'Corrección guardada' })
+  @ApiBadRequestResponse({ description: 'Datos inválidos o servicio no editable' })
+  @ApiNotFoundResponse({ description: 'Orden de servicio no encontrada' })
+  correctService(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() input: CorrectServiceVisitDto,
+  ) {
+    return this.visits.correctService(user, id, input);
   }
 
   @Patch(':mode/:id/assignee')

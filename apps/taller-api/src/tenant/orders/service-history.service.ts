@@ -3,14 +3,27 @@ import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { OrderObservationSummaryDto, AdminOrderObservationDto, OrderObservationDto } from './dto/order-observation.dto';
-import { assertOrderRead, canViewAdminObservations } from './order-access';
+import {
+  assertOperationalEdit,
+  assertOrderRead,
+  canViewAdminObservations,
+  operationalEditBlock,
+} from './order-access';
+import { operationalWorkSql } from './order-work';
+import { OrderStatus } from './dto/order.dto';
 import { observationList } from './order-observations';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { quoteIdentifier } from '../../database/schema-name';
 import { TenantSessionService } from '../tenant-session.service';
 import {
+  CorrectServiceVisitDto,
   HistoryOrderQueryDto,
   HistoryPageQueryDto,
   VehicleServiceHistoryDto,
@@ -25,10 +38,10 @@ function visitsFrom(schema: string, canReadMonetary: boolean): string {
     : 'NULL::text';
   return `FROM (
     SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed,
-           payment_status, 'simple' AS mode FROM ${schema}.history_orders
+           payment_status, 'simple' AS mode, NULL::boolean AS is_paid FROM ${schema}.history_orders
     UNION ALL
-    SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, NULL,
-           ${monetaryPayment}, 'monetary' FROM ${schema}.orders
+    SELECT id, assignee_id, folio, external_folio, mileage_km, customer_id, vehicle_id, opened_at, closed_at, status, work_performed_override,
+           ${monetaryPayment}, 'monetary', is_paid FROM ${schema}.orders
   ) o
   JOIN ${schema}.customers c ON c.id = o.customer_id
   JOIN ${schema}.vehicles v ON v.id = o.vehicle_id
@@ -44,8 +57,7 @@ function serviceColumns(schema: string): string {
     json_build_object('id', v.id, 'brandName', b.name, 'modelName', m.name, 'year', v.model_year,
       'color', v.color, 'numeroSerie', v.serial_number, 'licensePlate', v.license_plate) AS vehicle,
     o.payment_status AS "paymentStatus",
-    COALESCE(o.work_performed, (SELECT string_agg(i.description, E'\\n' ORDER BY i.position, i.id)
-      FROM ${schema}.order_items i WHERE i.order_id = o.id), '') AS "workPerformed"`;
+    ${operationalWorkSql(schema, 'work_performed')} AS "workPerformed"`;
 }
 
 @Injectable()
@@ -74,11 +86,19 @@ export class ServiceHistoryService {
         if (!vehicles.length) throw new NotFoundException('Vehículo no encontrado');
       }
       const from = visitsFrom(schema, access.service);
-      const assigneeColumn = await this.assignments.select(runner, schema, user, 'o', query.assigneeId, 'mixed');
+      const assigneeColumn = await this.assignments.select(
+        runner,
+        schema,
+        user,
+        'o',
+        query.assigneeId,
+        'mixed',
+      );
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
         AND ($4::text IS NULL OR o.payment_status = $4)
         AND ($5 = '%%' OR o.folio::text ILIKE $5 ESCAPE '\\' OR c.display_name ILIKE $5 ESCAPE '\\'
+          OR o.external_folio ILIKE $5 ESCAPE '\\'
           OR ($7::text IS NOT NULL AND regexp_replace(c.phone, '[^0-9]', '', 'g') LIKE $7) OR v.license_plate ILIKE $5 ESCAPE '\\'
           OR v.serial_number ILIKE $6 ESCAPE '\\' OR b.name ILIKE $5 ESCAPE '\\' OR m.name ILIKE $5 ESCAPE '\\')
         AND ${assigneePredicate('o', 8)}`;
@@ -119,6 +139,48 @@ export class ServiceHistoryService {
             : visit,
         ),
       };
+    });
+  }
+
+  correctService(
+    user: AuthenticatedUser,
+    id: string,
+    input: CorrectServiceVisitDto,
+  ): Promise<void> {
+    const { externalFolio, mileageKm, workPerformed } = input;
+    if (externalFolio === undefined && mileageKm === undefined && workPerformed === undefined)
+      throw new BadRequestException('No hay cambios para aplicar');
+
+    return this.tenant.run(user, async (runner, name) => {
+      const schema = quoteIdentifier(name);
+      const [order] = await runner.manager.query<
+        Array<{
+          status: OrderStatus;
+          isPaid: boolean;
+          externalFolio: string | null;
+          mileageKm: number | null;
+        }>
+      >(
+        `SELECT status, is_paid AS "isPaid", external_folio AS "externalFolio", mileage_km AS "mileageKm"
+         FROM ${schema}.orders WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      if (!order) throw new NotFoundException('Orden de servicio no encontrada');
+      assertOperationalEdit(user, { ...order, mode: 'monetary', view: 'service_history' });
+      await runner.query(
+        `UPDATE ${schema}.orders
+         SET external_folio = $2, mileage_km = $3,
+             work_performed_override = COALESCE($4, work_performed_override),
+             updated_by_user_id = $5, updated_at = now()
+         WHERE id = $1`,
+        [
+          id,
+          externalFolio === undefined ? order.externalFolio : externalFolio,
+          mileageKm === undefined ? order.mileageKm : mileageKm,
+          workPerformed,
+          user.id,
+        ],
+      );
     });
   }
 
@@ -166,11 +228,15 @@ export class ServiceHistoryService {
       const schema = quoteIdentifier(name);
       const from = visitsFrom(schema, access.service);
       const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
-      const [visit] = await runner.manager.query<VehicleServiceVisitDto[]>(
-        `SELECT ${serviceColumns(schema)}, ${assigneeColumn} ${from} WHERE o.id = $1`,
+      const [row] = await runner.manager.query<
+        Array<VehicleServiceVisitDto & { isPaid: boolean | null }>
+      >(
+        `SELECT ${serviceColumns(schema)}, ${assigneeColumn}, o.is_paid AS "isPaid" ${from} WHERE o.id = $1`,
         [id],
       );
-      if (!visit) throw new NotFoundException('Orden no encontrada');
+      if (!row) throw new NotFoundException('Orden no encontrada');
+      // Never return the original payment flag in the history projection.
+      const { isPaid, ...visit } = row;
       if (user.subscription?.orderAssignment.enabled && canViewAdminObservations(user)) {
         visit.observations = await runner.manager.query<OrderObservationDto[]>(
           observationList(schema, visit.mode === 'simple'),
@@ -178,9 +244,25 @@ export class ServiceHistoryService {
         );
       }
       visit.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
-      return visit.mode === 'simple'
-        ? { ...visit, tracking: settings, actions: historyActions(user, settings, visit.status) }
-        : visit;
+      if (visit.mode === 'simple')
+        return {
+          ...visit,
+          tracking: settings,
+          actions: historyActions(user, settings, visit.status),
+        };
+      if (
+        visit.status !== null &&
+        isPaid !== null &&
+        operationalEditBlock(user, {
+          mode: 'monetary',
+          view: 'service_history',
+          status: visit.status,
+          isPaid,
+        }) === null
+      ) {
+        visit.actions = { edit: true, changePayment: false, allowedStatuses: [] };
+      }
+      return visit;
     });
   }
 }

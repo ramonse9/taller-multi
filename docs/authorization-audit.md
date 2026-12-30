@@ -64,8 +64,21 @@ suscripción vigente. La transacción vuelve a comprobar el taller y el plan ant
 | Consultar el historial mixto | `orders.view` y acceso a Historial o a órdenes de servicio. Historial muestra los trabajos de servicio anteriores sin importes ni estado de cobro de esas órdenes. |
 | Consultar la orden de servicio completa | `orders.view` y `service_orders`. La consulta de costos mantiene sus permisos específicos. |
 | Editar una orden de servicio | `orders.edit`, `service_orders`, en proceso y pendiente de pago. |
+| Corregir un servicio anterior desde Historial | `orders.edit`, plan Historial activo con `history_orders`, servicio en proceso y sin pagar. Se comprueban el estado y el pago originales incluso con el seguimiento desactivado. |
 | Editar una orden de Historial | `orders.edit` y acceso a cualquiera de las dos modalidades. Si el seguimiento de estatus está activo, se admite en proceso o sin estatus. Si está desactivado se ignora el estatus anterior. |
 | Asignar o quitar responsable | `orders.edit`, asignación habilitada y orden sin cancelar. El nuevo responsable debe estar activo en el taller. Las reglas de obligatoriedad se validan al registrar o quitar al responsable. |
+
+En Historial, `PATCH /service-history/monetary/:id` acepta únicamente `externalFolio`,
+`mileageKm` y `workPerformed`. Se requiere al menos un campo. Los campos omitidos se
+conservan y se puede borrar el folio externo o el kilometraje con `null`. El trabajo
+requiere entre 1 y 4000 caracteres después de recortar espacios. La API devuelve `204`
+y el detalle de `GET /service-history/:id` indica `actions.edit = true` si se permite
+la corrección. Las órdenes simples siguen usando `PATCH /history-orders/:id`.
+
+La migración `1700000066000` agrega `orders.work_performed_override` en cada taller.
+El historial y los PDF técnicos usan la corrección si existe. En su ausencia se leen
+las descripciones de los conceptos originales. Los conceptos, costos, importes y pagos
+permanecen intactos. La reversión se bloquea si hay correcciones guardadas.
 
 Para asignar, reasignar o quitar al responsable se usa
 `PATCH /service-history/:mode/:id/assignee`. La modalidad corresponde a la orden original

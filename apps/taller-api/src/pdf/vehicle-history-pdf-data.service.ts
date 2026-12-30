@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { quoteIdentifier } from '../database/schema-name';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
 import { historyTracking } from '../tenant/orders/history-tracking';
+import { operationalWorkSql } from '../tenant/orders/order-work';
 import { OrderPdfPolicyService } from './order-pdf-policy.service';
 import {
   VehicleHistoryCustomersDto,
@@ -21,12 +22,7 @@ function visitsSql(schema: string, details = false, amounts = false): string {
     FROM ${schema}.history_orders o ${where}
     UNION ALL
     SELECT o.id, o.customer_id, 'monetary' AS mode ${columns}
-      ${
-        details
-          ? `, COALESCE((SELECT string_agg(i.description, E'\\n' ORDER BY i.position, i.id)
-        FROM ${schema}.order_items i WHERE i.order_id = o.id), '') AS work_performed`
-          : ''
-      }
+      ${details ? `, ${operationalWorkSql(schema)} AS work_performed` : ''}
       ${amounts ? ', o.total' : ''}
     FROM ${schema}.orders o ${where}`;
 }

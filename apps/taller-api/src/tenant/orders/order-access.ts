@@ -52,7 +52,7 @@ export function canViewAdminObservations(user: AuthenticatedUser): boolean {
 
 type OperationalOrder =
   | { mode: 'simple'; status: OrderStatus | null; operationalStatusEnabled: boolean }
-  | { mode: 'monetary'; status: OrderStatus; isPaid: boolean };
+  | { mode: 'monetary'; status: OrderStatus; isPaid: boolean; view?: 'service_history' };
 
 // Shared by the actions displayed in history and the write under the order lock.
 // An untracked simple order can retain an old status and payment in storage.
@@ -66,13 +66,25 @@ export function operationalEditBlock(user: AuthenticatedUser, order: Operational
       ? 'closed'
       : null;
   }
-  if (!plan.features.includes('service_orders')) return 'forbidden';
+  // A history correction must never grant permission to use the full service PATCH.
+  if (order.view === 'service_history') {
+    if (plan.planCode !== 'history' || !plan.features.includes('history_orders'))
+      return 'forbidden';
+  } else if (!plan.features.includes('service_orders')) return 'forbidden';
   if (order.status !== OrderStatus.InProgress) return 'closed';
   return order.isPaid ? 'paid' : null;
 }
 
 export function assertOperationalEdit(user: AuthenticatedUser, order: OperationalOrder) {
-  switch (operationalEditBlock(user, order)) {
+  const block = operationalEditBlock(user, order);
+  if (
+    order.mode === 'monetary' &&
+    order.view === 'service_history' &&
+    (block === 'paid' || block === 'closed')
+  ) {
+    throw new BadRequestException('Esta orden no permite modificar los datos del servicio');
+  }
+  switch (block) {
     case 'forbidden':
       throw new ForbiddenException('No tienes permiso para modificar esta orden');
     case 'closed':

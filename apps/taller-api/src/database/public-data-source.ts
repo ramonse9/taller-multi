@@ -67,6 +67,7 @@ import { WorkerAccounts1700000062000 } from './migrations/public/1700000062000-w
 import { OrderSupplyRequests1700000063000 } from './migrations/public/1700000063000-order-supply-requests';
 import { OrderObservations1700000064000 } from './migrations/public/1700000064000-order-observations';
 import { WorkerLocationSettings1700000065000 } from './migrations/public/1700000065000-worker-location-settings';
+import { OrderWorkOverride1700000066000 } from './migrations/public/1700000066000-order-work-override';
 
 export default new DataSource({
   type: 'postgres',
@@ -140,6 +141,7 @@ export default new DataSource({
     OrderSupplyRequests1700000063000,
     OrderObservations1700000064000,
     WorkerLocationSettings1700000065000,
+    OrderWorkOverride1700000066000,
   ],
   migrationsTableName: 'public_schema_migrations',
   synchronize: false,

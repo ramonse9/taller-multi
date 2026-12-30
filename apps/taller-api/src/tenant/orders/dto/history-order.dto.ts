@@ -44,6 +44,12 @@ export class UpdateHistoryOrderDto extends PartialType(
   OmitType(CreateHistoryOrderDto, ['reminder'] as const),
   { skipNullProperties: false },
 ) {}
+
+export class CorrectServiceVisitDto extends PartialType(
+  PickType(CreateHistoryOrderDto, ['externalFolio', 'mileageKm', 'workPerformed'] as const),
+  { skipNullProperties: false },
+) {}
+
 export class ChangeHistoryPaymentDto {
   @ApiProperty({
     enum: HistoryPaymentStatus,
@@ -66,7 +72,7 @@ export class HistoryOrderQueryDto extends PickType(OrderQueryDto, [
     default: '',
     maxLength: 100,
     description:
-      'Search ausente, vacío o solo espacios consulta sin filtro de texto. Admite búsquedas desde tres caracteres, hasta 100, con coincidencia parcial literal por folio, cliente, placa, serie, marca o modelo. La serie participa con fragmentos de 1 a 17 caracteres. Los teléfonos se comparan sin formato desde cuatro dígitos.',
+      'Search ausente, vacío o solo espacios consulta sin filtro de texto. Admite búsquedas desde tres caracteres, hasta 100, con coincidencia parcial literal por folio, cliente, placa, serie, marca o modelo. El historial mixto también admite el folio externo. La serie participa con fragmentos de 1 a 17 caracteres. Los teléfonos se comparan sin formato desde cuatro dígitos.',
   })
   override search = '';
 
@@ -165,13 +171,17 @@ export class VehicleServiceVisitDto extends PickType(HistoryOrderSummaryDto, [
 ] as const) {
   @ApiPropertyOptional({ example: '10:35', description: 'Hora local de consulta del detalle.' })
   workshopTime?: string;
-  @ApiPropertyOptional({ type: [OrderObservationDto], description: 'Solo en el detalle administrativo.' })
+  @ApiPropertyOptional({
+    type: [OrderObservationDto],
+    description: 'Solo en el detalle administrativo.',
+  })
   observations?: OrderObservationDto[];
   @ApiPropertyOptional({ type: HistoryTrackingDto, description: 'Solo órdenes simples.' })
   tracking?: HistoryTrackingDto;
   @ApiPropertyOptional({
     type: HistoryOrderActionsDto,
-    description: 'Solo órdenes simples. Usar endpoints /history-orders para editar.',
+    description:
+      'Acciones disponibles. En servicios anteriores de Historial solo se permite la corrección operativa.',
   })
   actions?: HistoryOrderActionsDto;
   @ApiProperty({

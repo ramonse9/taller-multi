@@ -175,6 +175,7 @@ export class OrderIntakeDto {
   @Transform(optionalNormalizedString)
   @IsOptional()
   @IsString()
+  @NotContains('\u0000')
   @Length(1, 50)
   externalFolio?: string | null;
 

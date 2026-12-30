@@ -64,6 +64,30 @@ describe('Acceso a órdenes según la suscripción actual y la modalidad origina
     expect(() => assertOperationalEdit(admin, simple)).not.toThrow();
   });
 
+  it('limita la corrección operativa al editor de Historial sin habilitar la edición general', () => {
+    const correction = { ...service, view: 'service_history' } as const;
+    const editor = actor('history');
+    expect(() => assertOperationalEdit(editor, correction)).not.toThrow();
+    expect(operationalEditBlock(editor, service)).toBe('forbidden');
+    for (const denied of [
+      actor('essential'),
+      actor('history', PlatformRole.User, ['orders.view']),
+      actor('history', PlatformRole.Worker),
+      actor('history', PlatformRole.User, ['orders.edit'], { companyId: 'otro' }),
+    ]) {
+      expect(() => assertOperationalEdit(denied, correction)).toThrow(ForbiddenException);
+    }
+    for (const blocked of [
+      { ...correction, isPaid: true },
+      { ...correction, status: OrderStatus.Completed },
+      { ...correction, status: OrderStatus.Cancelled },
+    ]) {
+      expect(() => assertOperationalEdit(editor, blocked)).toThrow(
+        'Esta orden no permite modificar los datos del servicio',
+      );
+    }
+  });
+
   it('separa consulta, edición, asignación y permisos de cobro', () => {
     const viewer = actor('essential', PlatformRole.Admin, ['orders.view', 'orders.manage_payment']);
     expect(orderReadAccess(viewer).service).toBe(true);

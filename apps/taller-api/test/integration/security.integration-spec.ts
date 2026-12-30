@@ -25,6 +25,7 @@ import { WorkerAccounts1700000062000 } from '../../src/database/migrations/publi
 import { OrderSupplyRequests1700000063000 } from '../../src/database/migrations/public/1700000063000-order-supply-requests';
 import { OrderObservations1700000064000 } from '../../src/database/migrations/public/1700000064000-order-observations';
 import { WorkerLocationSettings1700000065000 } from '../../src/database/migrations/public/1700000065000-worker-location-settings';
+import { OrderWorkOverride1700000066000 } from '../../src/database/migrations/public/1700000066000-order-work-override';
 import type { OrderReminderNotificationsDto } from '../../src/tenant/order-reminders/dto/order-reminder-notifications.dto';
 import { CloudinaryLogoService } from '../../src/tenant/company-logo/cloudinary-logo.service';
 import { LogoCleanupService } from '../../src/tenant/company-logo/logo-cleanup.service';
@@ -921,6 +922,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         OrderSupplyRequests1700000063000,
         OrderObservations1700000064000,
         WorkerLocationSettings1700000065000,
+        OrderWorkOverride1700000066000,
       ],
       migrationsTableName: 'public_schema_migrations',
       synchronize: false,
@@ -2176,6 +2178,163 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await list(eva.token)).body.items.map((row) => row.id)).toEqual([another.id]);
     },
   );
+
+  it('corrige servicios anteriores desde Historial sin tocar conceptos, pagos ni otros talleres', async () => {
+    const { workshop } = await workerOrderSetup('essential', 'Corrección operativa');
+    const local = await workshop('correccionlocal');
+    const other = await workshop('correccionajena');
+    const { token } = local;
+    const worker = await local.worker('ana');
+    const viewer = await createViewer(local.companyId, ['orders.view']);
+    const order = await local.order(worker.id);
+    const path = '/orders/' + order.id;
+    const changePlan = async (planCode: 'history' | 'essential', companyId = local.companyId) => {
+      const result = await request('PATCH', '/subscriptions/companies/' + companyId, {
+        token: platformToken,
+        body: {
+          planCode,
+          status: 'active',
+          ...(planCode === 'history'
+            ? { historyTrackPayment: false, historyTrackOperationalStatus: false }
+            : {}),
+        },
+      });
+      expect(result.status).toBe(200);
+    };
+    const correct = (body: object, actor = token, id = order.id) =>
+      request('PATCH', '/service-history/monetary/' + id, { token: actor, body });
+    const detail = (actor = token, id = order.id) =>
+      request('GET', '/service-history/' + id, { token: actor });
+    const schema = quoteIdentifier(local.schema);
+    const snapshot = () =>
+      control.query<unknown[]>(
+        `SELECT to_jsonb(o) - ARRAY['external_folio','mileage_km','work_performed_override',
+            'updated_at','updated_by_user_id'] AS original,
+          (SELECT jsonb_agg(i ORDER BY i.id) FROM ${schema}.order_items i WHERE i.order_id=o.id) AS items
+         FROM ${schema}.orders o WHERE o.id=$1`,
+        [order.id],
+      );
+    const original = await request<OrderResponse>('PATCH', path, {
+      token,
+      body: {
+        items: [{ description: 'Concepto inicial', quantity: 2, unitPrice: 125, unitCost: 35 }],
+      },
+    });
+    expect(original.status).toBe(200);
+    const before = await snapshot();
+    const blocked = [];
+    for (const status of ['completed', 'cancelled']) {
+      const { id } = await local.order();
+      const result = await request('POST', '/orders/' + id + '/status', {
+        token,
+        body: { status },
+      });
+      expect(result.status).toBe(200);
+      blocked.push(id);
+    }
+    const edit = { externalFolio: '  EXT-01  ', mileageKm: 0 };
+    expect((await correct(edit)).status).toBe(403);
+    await changePlan('history');
+    await changePlan('history', other.companyId);
+    const simple = await request<{ id: string }>('POST', '/history-orders', {
+      token,
+      body: { customerId: local.clientId, vehicleId: local.vehicleId, workPerformed: 'Revision' },
+    });
+    expect(simple.status).toBe(201);
+    expect((await correct(edit, token, simple.body.id)).status).toBe(404);
+    expect((await correct(edit, other.token)).status).toBe(404);
+    for (const actor of [viewer, worker.token]) {
+      expect((await correct(edit, actor)).status).toBe(403);
+    }
+    expect((await detail(viewer)).body).not.toHaveProperty('actions.edit', true);
+    expect((await request('PATCH', path, { token, body: edit })).status).toBe(403);
+    for (const id of blocked) {
+      expect((await detail(token, id)).body).not.toHaveProperty('actions.edit', true);
+      expect((await correct(edit, token, id)).status).toBe(400);
+    }
+    for (const invalid of [
+      {},
+      { workPerformed: ' \n ' },
+      { workPerformed: null },
+      { workPerformed: 'x'.repeat(4001) },
+      { mileageKm: -1 },
+      { mileageKm: 2147483648 },
+      { externalFolio: 'x'.repeat(51) },
+      { externalFolio: 'abc\u0000' },
+      { workPerformed: 'abc\u0000' },
+      { ...edit, items: [] },
+      { ...edit, customerId: local.clientId },
+      { ...edit, isPaid: true },
+      { ...edit, status: 'completed' },
+      { ...edit, assigneeId: null },
+    ]) {
+      expect((await correct(invalid)).status).toBe(400);
+    }
+    expect((await detail()).body).toMatchObject({
+      mode: 'monetary',
+      mileageKm: 83000,
+      externalFolio: null,
+      workPerformed: 'Concepto inicial',
+      actions: { edit: true, changePayment: false, allowedStatuses: [] },
+    });
+    expect((await correct(edit)).status).toBe(204);
+    expect((await detail()).body).toMatchObject({
+      externalFolio: 'EXT-01',
+      mileageKm: 0,
+      workPerformed: 'Concepto inicial',
+    });
+    expect(
+      (await correct({ externalFolio: ' ', mileageKm: null, workPerformed: 'x'.repeat(4000) }))
+        .status,
+    ).toBe(204);
+    expect((await detail()).body).toMatchObject({
+      externalFolio: null,
+      mileageKm: null,
+      workPerformed: 'x'.repeat(4000),
+    });
+    const workPerformed = 'Correccion operativa\nAjuste de frenos';
+    expect((await correct({ workPerformed: '  ' + workPerformed + '  ' })).status).toBe(204);
+    expect((await correct(edit)).status).toBe(204);
+    const saved = (await detail()).body;
+    expect(saved).toMatchObject({
+      workPerformed,
+      externalFolio: 'EXT-01',
+      mileageKm: 0,
+      paymentStatus: null,
+      assignee: { id: worker.id },
+    });
+    for (const key of ['isPaid', 'total', 'items', 'unitCost', 'work_performed_override']) {
+      expect(saved).not.toHaveProperty(key);
+    }
+    const list = await request<VehicleServiceHistoryDto>('GET', '/service-history?search=EXT-01', {
+      token,
+    });
+    expect(list.body.items).toMatchObject([{ id: order.id, workPerformed, mileageKm: 0 }]);
+    for (const route of [path + '/pdf', '/vehicles/' + local.vehicleId + '/orders/pdf']) {
+      const pdf = await requestBinary(route, token);
+      expect(pdf.status).toBe(200);
+      const text = pdfText(pdf.body);
+      expect(text).toContain('Correccion operativa');
+      expect(text).not.toContain('Concepto inicial');
+    }
+    expect(await snapshot()).toEqual(before);
+    await changePlan('essential');
+    const restored = await request<OrderResponse>('GET', path, { token });
+    expect(restored.body.items).toEqual(original.body.items);
+    expect(restored.body.total).toEqual(original.body.total);
+    expect(pdfText((await requestBinary(path + '/pdf', token)).body)).toContain('Concepto inicial');
+    const payment = await request('PATCH', path + '/payment-status', {
+      token,
+      body: { isPaid: true },
+    });
+    expect(payment.status).toBe(200);
+    await changePlan('history');
+    const paid = await snapshot();
+    expect((await correct({ workPerformed: 'Cambio denegado' })).status).toBe(400);
+    expect((await detail()).body).toMatchObject({ workPerformed, paymentStatus: null });
+    expect((await detail()).body).not.toHaveProperty('actions.edit', true);
+    expect(await snapshot()).toEqual(paid);
+  });
 
   it.each(['history', 'essential'] as const)(
     'cambia solo el responsable de órdenes pagadas y de paquetes anteriores en %s',

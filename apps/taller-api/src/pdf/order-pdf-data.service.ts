@@ -3,6 +3,7 @@ import { isUUID } from 'class-validator';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { quoteIdentifier } from '../database/schema-name';
 import { CompanyLogoService } from '../tenant/company-logo/company-logo.service';
+import { operationalWorkSql } from '../tenant/orders/order-work';
 import { OrderPdfPolicyService } from './order-pdf-policy.service';
 import { OrderPdfData, OrderPdfMode } from './order-pdf-data';
 import { readPdfWorkshop } from './pdf-workshop';
@@ -30,7 +31,7 @@ export class OrderPdfDataService {
         'affectsOrderTotal', i.affects_order_total, 'unitPrice', i.unit_price::text,
         'amount', i.total::text`
         : '';
-      const items =
+      const originalItems =
         mode === 'simple'
           ? "'[]'::json"
           : `(
@@ -39,13 +40,13 @@ export class OrderPdfDataService {
         ) ORDER BY i.position, i.id), '[]'::json)
         FROM ${schema}.order_items i WHERE i.order_id = o.id
       )`;
-      const work =
-        mode === 'simple'
-          ? 'o.work_performed'
-          : `COALESCE((
-        SELECT string_agg(i.description, E'\\n' ORDER BY i.position, i.id)
-        FROM ${schema}.order_items i WHERE i.order_id = o.id
-      ), '')`;
+      // The technical template renders workPerformed when there is no item table.
+      // An authorized monetary PDF always keeps the original lines and totals.
+      const items =
+        mode === 'monetary' && !monetary
+          ? `CASE WHEN o.work_performed_override IS NOT NULL THEN '[]'::json ELSE ${originalItems} END`
+          : originalItems;
+      const work = mode === 'simple' ? 'o.work_performed' : operationalWorkSql(schema);
       const [row] = await runner.manager.query<OrderPdfData['order'][]>(
         `SELECT o.id, o.folio::text, o.external_folio AS "externalFolio",
           o.mileage_km AS "mileageKm", o.opened_at AS "openedAt", o.status,
