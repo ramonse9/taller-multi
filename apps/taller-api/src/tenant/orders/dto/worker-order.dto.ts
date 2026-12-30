@@ -50,13 +50,17 @@ export class WorkerOrderItemDto {
 }
 
 export class WorkerOrderDetailDto extends WorkerOrderSummaryDto {
+  @ApiProperty({ description: 'Permite agregar observaciones, incluso si el estatus está oculto.' })
+  canAddObservations!: boolean;
   @ApiProperty({ type: [OrderObservationDto] }) observations!: OrderObservationDto[];
-  @ApiProperty({ enum: ['simple', 'monetary'] }) mode!: 'simple' | 'monetary';
+  @ApiProperty({ enum: ['simple', 'monetary'], description: 'Modalidad original de la orden.' })
+  mode!: 'simple' | 'monetary';
   @ApiProperty({ type: String, nullable: true }) externalFolio!: string | null;
   @ApiProperty() openedAt!: Date;
   @ApiProperty({ enum: OrderStatus, nullable: true }) status!: OrderStatus | null;
   @ApiProperty() color!: string;
   @ApiProperty({ type: Number, nullable: true }) mileageKm!: number | null;
-  @ApiPropertyOptional({ description: 'Trabajo registrado en Historial.' }) workPerformed?: string;
+  @ApiPropertyOptional({ description: 'Trabajo de Historial o corrección operativa del servicio.' })
+  workPerformed?: string;
   @ApiPropertyOptional({ type: [WorkerOrderItemDto] }) items?: WorkerOrderItemDto[];
 }

@@ -180,7 +180,7 @@ describe('Acceso a órdenes según la suscripción actual y la modalidad origina
       expect(() => assertOrderAssignment(worker, assignment, null)).toThrow(ForbiddenException);
       expect(workerOrderScope(worker, assignment, 'empleado')).toEqual({
         employeeId: 'empleado',
-        simple: plan === 'history',
+        historyOnly: plan === 'history',
       });
       expect(() => workerOrderScope(worker, assignment, null)).toThrow(UnauthorizedException);
       expect(() =>

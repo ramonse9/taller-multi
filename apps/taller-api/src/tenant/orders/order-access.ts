@@ -153,11 +153,16 @@ export function workerOrderScope(
   ) {
     throw new UnauthorizedException('Acceso de trabajador inactivo');
   }
-  return { employeeId, simple: plan.features.includes('history_orders') };
+  // The current plan controls the projection, never which assignments exist.
+  return { employeeId, historyOnly: !allowsServiceOrders(plan) };
 }
 
 // Only evaluate status after locking an order assigned to the current worker.
+export function canCaptureObservations(status: OrderStatus | null) {
+  return status === null || status === OrderStatus.InProgress || status === OrderStatus.Completed;
+}
+
 export function assertObservationCapture(status: OrderStatus | null) {
-  if (status === OrderStatus.Cancelled)
+  if (!canCaptureObservations(status))
     throw new BadRequestException('No se pueden agregar observaciones a una orden cancelada');
 }

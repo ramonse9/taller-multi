@@ -6,7 +6,8 @@ import {
   observationOrderColumn,
 } from './order-observations';
 import { OrderStatus } from './dto/order.dto';
-import { assertObservationCapture, workerOrderScope } from './order-access';
+import { assertObservationCapture, canCaptureObservations, workerOrderScope } from './order-access';
+import { operationalWorkSql } from './order-work';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { activeWorkerEmployee } from '../../auth/worker-access';
@@ -29,6 +30,12 @@ const vehicleName = "concat_ws(' ', b.name, m.name, v.model_year)";
 const summary = `o.id, o.folio::text, ${vehicleName} AS vehicle,
   v.license_plate AS "licensePlate", v.serial_number AS "numeroSerie"`;
 
+function vehicleJoins(tenant: string) {
+  return `JOIN ${tenant}.vehicles v ON v.id = o.vehicle_id
+          JOIN public.vehicle_brands b ON b.id = v.brand_id
+          JOIN public.vehicle_models m ON m.id = v.model_id`;
+}
+
 @Injectable()
 export class WorkerOrdersService {
   constructor(
@@ -39,26 +46,24 @@ export class WorkerOrdersService {
   private async assignedOrders(runner: QueryRunner, schema: string, user: AuthenticatedUser) {
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
     const activeId = await activeWorkerEmployee(runner.manager, user.id, user.companyId!, schema);
-    const { employeeId, simple } = workerOrderScope(user, settings, activeId);
-    const tenant = quoteIdentifier(schema);
-    const table = simple ? 'history_orders' : 'orders';
-    const from = `FROM ${tenant}.${table} o
-      JOIN ${tenant}.vehicles v ON v.id = o.vehicle_id
-      JOIN public.vehicle_brands b ON b.id = v.brand_id
-      JOIN public.vehicle_models m ON m.id = v.model_id
-      WHERE o.assignee_id = $1`;
-    return { employeeId, tenant, simple, from };
+    return { ...workerOrderScope(user, settings, activeId), tenant: quoteIdentifier(schema) };
   }
 
   list(user: AuthenticatedUser, query: WorkerOrderQueryDto): Promise<WorkerOrderPageDto> {
     return this.tenants.run(user, async (runner, schema) => {
-      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+      const { employeeId, tenant } = await this.assignedOrders(runner, schema, user);
       const rows = await runner.manager.query<WorkerOrderListItemDto[]>(
         `SELECT ${summary},
-           ${assigneeObservationsSql(tenant, 'o', simple ? 'simple' : 'monetary')} AS "hasOwnObservations",
-           ${assigneeObservationsSql(tenant, 'o', simple ? 'simple' : 'monetary', 'count')} AS "observationCount"
-         ${from}
-         AND ($2 = '%%' OR o.folio::text ILIKE $2 ESCAPE '\\'
+           ${assigneeObservationsSql(tenant, 'o', 'mixed')} AS "hasOwnObservations",
+           ${assigneeObservationsSql(tenant, 'o', 'mixed', 'count')} AS "observationCount"
+         FROM (
+           SELECT id, folio, vehicle_id, opened_at, assignee_id, 'simple' AS mode
+           FROM ${tenant}.history_orders WHERE assignee_id = $1
+           UNION ALL
+           SELECT id, folio, vehicle_id, opened_at, assignee_id, 'monetary' AS mode
+           FROM ${tenant}.orders WHERE assignee_id = $1
+         ) o ${vehicleJoins(tenant)}
+         WHERE ($2 = '%%' OR o.folio::text ILIKE $2 ESCAPE '\\'
            OR v.license_plate ILIKE $2 ESCAPE '\\' OR ${vehicleName} ILIKE $2 ESCAPE '\\')
          ORDER BY o.opened_at DESC, o.id DESC LIMIT $3 OFFSET $4`,
         [
@@ -74,22 +79,29 @@ export class WorkerOrdersService {
 
   getOne(user: AuthenticatedUser, id: string): Promise<WorkerOrderDetailDto> {
     return this.tenants.run(user, async (runner, schema) => {
-      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
-      const showStatus = !simple || (await historyTracking(runner, user)).operationalStatusEnabled;
-      // Hold the assignment while reading the internal observations.
+      const { employeeId, tenant, simple, status, historyOnly, corrected } =
+        await this.lockAssignedOrder(runner, schema, user, id);
+      const showStatus =
+        !historyOnly || (await historyTracking(runner, user)).operationalStatusEnabled;
+      const table = simple ? 'history_orders' : 'orders';
       const work = simple
-        ? `'simple' AS mode, o.work_performed AS "workPerformed"`
-        : `'monetary' AS mode, COALESCE((
+        ? 'o.work_performed AS "workPerformed"'
+        : historyOnly || corrected
+          ? `${operationalWorkSql(tenant)} AS "workPerformed"`
+          : `COALESCE((
              SELECT json_agg(json_build_object(
                'kind', i.kind, 'description', i.description,
                'quantity', i.quantity::text, 'unitSymbol', i.unit_symbol
              ) ORDER BY i.position)
              FROM ${tenant}.order_items i WHERE i.order_id = o.id
            ), '[]'::json) AS items`;
-      const [order] = await runner.manager.query<Omit<WorkerOrderDetailDto, 'observations'>[]>(
+      const [order] = await runner.manager.query<
+        Omit<WorkerOrderDetailDto, 'observations' | 'mode' | 'status' | 'canAddObservations'>[]
+      >(
         `SELECT ${summary}, o.external_folio AS "externalFolio", o.opened_at AS "openedAt",
-                v.color, o.mileage_km AS "mileageKm", ${showStatus ? 'o.status' : 'NULL'} AS status,
-                ${work} ${from} AND o.id = $2 FOR SHARE OF o`,
+                v.color, o.mileage_km AS "mileageKm", ${work}
+         FROM ${tenant}.${table} o ${vehicleJoins(tenant)}
+         WHERE o.assignee_id = $1 AND o.id = $2`,
         [employeeId, id],
       );
       if (!order) throw new NotFoundException('Orden no encontrada');
@@ -97,7 +109,13 @@ export class WorkerOrdersService {
         observationList(tenant, simple),
         [id],
       );
-      return { ...order, observations };
+      return {
+        ...order,
+        mode: simple ? 'simple' : 'monetary',
+        status: showStatus ? status : null,
+        canAddObservations: canCaptureObservations(status),
+        observations,
+      };
     });
   }
 
@@ -109,13 +127,25 @@ export class WorkerOrdersService {
     user: AuthenticatedUser,
     id: string,
   ) {
-    const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
-    const [order] = await runner.manager.query<{ status: OrderStatus | null }[]>(
-      `SELECT o.status ${from} AND o.id = $2 FOR SHARE OF o`,
-      [employeeId, id],
+    const scope = await this.assignedOrders(runner, schema, user);
+    // PostgreSQL locks each base row before combining the two possible sources.
+    const matches = await runner.manager.query<
+      Array<{ simple: boolean; status: OrderStatus | null; corrected: boolean }>
+    >(
+      `WITH history AS (
+         SELECT status FROM ${scope.tenant}.history_orders
+         WHERE assignee_id = $1 AND id = $2 FOR SHARE
+       ), service AS (
+         SELECT status, work_performed_override IS NOT NULL AS corrected
+         FROM ${scope.tenant}.orders WHERE assignee_id = $1 AND id = $2 FOR SHARE
+       )
+       SELECT true AS simple, status, false AS corrected FROM history
+       UNION ALL
+       SELECT false, status, corrected FROM service`,
+      [scope.employeeId, id],
     );
-    if (!order) throw new NotFoundException('Orden no encontrada');
-    return { employeeId, tenant, simple, status: order.status };
+    if (matches.length !== 1) throw new NotFoundException('Orden no encontrada');
+    return { ...scope, ...matches[0]! };
   }
 
   observationSummary(user: AuthenticatedUser, id: string): Promise<WorkerObservationSummaryDto> {

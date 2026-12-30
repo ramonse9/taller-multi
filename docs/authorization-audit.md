@@ -121,10 +121,16 @@ El permiso operativo `orders.view` por sí solo no concede acceso a las observac
 - `company_admin` y `admin` con permiso de consulta pueden leerlas en el detalle de la orden.
   El rol `user` no puede consultar el contenido ni los conteos.
 - `worker` necesita una cuenta activa vinculada al colaborador y acceso habilitado en la
-  suscripción. Mis órdenes consulta la modalidad del paquete vigente y solo las órdenes
-  asignadas al colaborador dentro de su taller. La API verifica la ubicación cuando corresponde
-  y comprueba la asignación en cada solicitud. Al guardar, mantiene bloqueada la orden
-  hasta terminar la transacción. Una cancelación impide nuevas capturas y conserva la consulta.
+  suscripción. Mis órdenes combina las órdenes de servicio y de Historial asignadas al
+  colaborador en su taller. La búsqueda y la paginación abarcan ambas modalidades.
+  La API verifica la ubicación cuando corresponde y comprueba la asignación en cada petición.
+- El UUID de la orden determina la modalidad original. El paquete actual determina la
+  información operativa visible. En Historial, un servicio anterior muestra el texto
+  corregido o las descripciones originales, sin precios, cantidades ni costos.
+- El detalle indica `canAddObservations` según el estado real de la orden. Las órdenes
+  en proceso, terminadas y sin seguimiento admiten capturas. Las canceladas son de solo
+  lectura incluso si el estado está oculto. Al guardar, la API vuelve a comprobar la
+  asignación y el estado bajo bloqueo hasta que termina la transacción.
 - Una reasignación conserva las observaciones y cambia el acceso al nuevo responsable.
   El detalle administrativo conserva las observaciones anteriores si se retira el acceso
   a los trabajadores.

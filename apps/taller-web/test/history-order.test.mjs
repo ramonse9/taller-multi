@@ -2984,6 +2984,7 @@ function workerDetail(t, mode = "simple") {
   const original = { id: "1", observation: "Filtro — 1 pza", createdByName: "Eva" };
   const detail = {
     id: "visit", folio: "104", vehicle: "Ford 2020", mode, observations: [original],
+    canAddObservations: true,
     ...(mode === "simple" ? { workPerformed: "Servicio" } : { items: [] }),
   };
   f.request("GET", "worker-orders/visit").flush(detail);
@@ -2995,6 +2996,35 @@ function workerDetail(t, mode = "simple") {
 }
 
 for (const mode of ["simple", "monetary"]) {
+  test("Mis órdenes deja en solo lectura una orden anterior cancelada en " + mode, t => {
+    const { page, detail, request, http, post } = workerDetail(t, mode);
+    page.save();
+    post().flush(null, { status: 400, statusText: "Bad Request" });
+    request("GET", "worker-orders/visit").flush({
+      ...detail, status: null, canAddObservations: false,
+    });
+    assert.equal(page.canAddObservations(), false);
+    assert.equal(page.editing(), false);
+    assert.deepEqual(page.order().observations, detail.observations);
+    page.edit();
+    page.save();
+    assert.equal(page.editing(), false);
+    http.expectNone(() => true);
+  });
+
+  test("Mis órdenes conserva el trabajo operativo y permite observar una orden terminada en " + mode, t => {
+    const { page, detail, request, post, input } = workerDetail(t, mode);
+    page.load();
+    request("GET", "worker-orders/visit").flush({
+      ...detail, items: undefined, workPerformed: "Trabajo corregido", status: "completed",
+    });
+    assert.equal(page.order().workPerformed, "Trabajo corregido");
+    assert.ok(page.canAddObservations());
+    page.save();
+    post().flush([{ ...input, id: "2" }]);
+    assert.equal(page.order().observations.length, 2);
+  });
+
   test("Observaciones en " + mode + " conserva lo anterior y guarda varios renglones una sola vez", t => {
     const { page, post, input, detail } = workerDetail(t, mode);
     page.addRow();
@@ -3046,6 +3076,25 @@ test("Observaciones valida texto, límite Unicode y número de campos antes de e
   assert.equal(page.rows.length, 49);
   page.cancel();
   assert.equal(page.rows.length, 1);
+});
+
+test("Una cancelación al volver oculta el borrador y solo permite retomarlo al reabrir la misma orden", t => {
+  const { page, detail, request, http, input, post } = workerDetail(t, "monetary");
+  page.onVisibilityChange();
+  request("GET", "worker-orders/visit").flush({
+    ...detail, status: "cancelled", canAddObservations: false,
+  });
+  assert.equal(page.editing(), false);
+  page.edit();
+  page.save();
+  http.expectNone(() => true);
+  page.load();
+  request("GET", "worker-orders/visit").flush({ ...detail, status: "in_progress" });
+  page.edit();
+  assert.equal(page.rows.at(0).value.trim(), input.observation);
+  page.save();
+  post().flush([{ ...input, id: "2" }]);
+  assert.equal(page.order().observations.length, 2);
 });
 
 test("Observaciones limita lo insertado sin borrar el final ni separar caracteres Unicode", t => {

@@ -42,6 +42,7 @@ import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
 import { ExpensesService } from '../../src/tenant/expenses/expenses.service';
 import { OrdersService } from '../../src/tenant/orders/orders.service';
+import { WorkerOrderPageDto } from '../../src/tenant/orders/dto/worker-order.dto';
 import { AppModule } from '../../src/app.module';
 import { HttpExceptionFilter } from '../../src/common/filters/http-exception.filter';
 import { PUBLIC_ENTITIES } from '../../src/database/database-options';
@@ -2084,6 +2085,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const assigned = await detail(ana.token, own.id);
       expect(assigned.status).toBe(200);
       expect(assigned.body).toEqual({
+        canAddObservations: true,
         observations: [],
         id: own.id,
         folio: own.folio,
@@ -2177,6 +2179,155 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await assign(null)).status).toBe(200);
       expect((await detail(eva.token, own.id)).status).toBe(404);
       expect((await list(eva.token)).body.items.map((row) => row.id)).toEqual([another.id]);
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
+    'Mis órdenes conserva las asignaciones y observaciones al salir de %s',
+    async (planCode) => {
+      const { workshop, path, simple } = await workerOrderSetup(planCode, 'Visitas mixtas');
+      const local = await workshop('asignaciones' + planCode);
+      const ana = await local.worker('ana');
+      const eva = await local.worker('eva');
+      const token = local.token;
+      const active = await local.order(ana.id);
+      const finished = await local.order(ana.id);
+      const cancelled = await local.order(ana.id);
+      const unassigned = await local.order();
+      const originalMode = simple ? 'simple' : 'monetary';
+      const next = simple ? 'essential' : 'history';
+      const url = (id: string) => '/worker-orders/' + id;
+      const body = { items: [{ observation: 'Revisar frenos' }] };
+      const submit = (id: string, actor = ana.token) =>
+        request('POST', url(id) + '/observations', { token: actor, body });
+      const detail = (id: string, actor = ana.token) => request('GET', url(id), { token: actor });
+      const list = (actor: string, params = '') =>
+        request<WorkerOrderPageDto>('GET', '/worker-orders' + params, { token: actor });
+      expect((await submit(cancelled.id)).status).toBe(201);
+      for (const [id, status] of [
+        [finished.id, 'completed'],
+        [cancelled.id, 'cancelled'],
+      ] as const) {
+        const result = await request('POST', path + '/' + id + '/status', {
+          token,
+          body: { status },
+        });
+        expect(result.status).toBe(200);
+      }
+      const configure = async (settings: object) => {
+        const response = await request('PATCH', '/subscriptions/companies/' + local.companyId, {
+          token: platformToken,
+          body: { planCode: next, status: 'active', ...settings },
+        });
+        expect(response.status).toBe(200);
+      };
+      await configure(simple ? {} : { historyTrackOperationalStatus: false });
+      const current = await request<{ id: string }>(
+        'POST',
+        simple ? '/orders' : '/history-orders',
+        {
+          token,
+          body: {
+            vehicleId: local.vehicleId,
+            customerId: local.clientId,
+            assigneeId: ana.id,
+            ...(simple
+              ? { items: [{ description: 'Servicio actual', quantity: 1, unitPrice: 95 }] }
+              : { workPerformed: 'Servicio actual' }),
+          },
+        },
+      );
+      expect(current.status).toBe(201);
+      const pages = await Promise.all(
+        [1, 2].map((page) => list(ana.token, '?search=MIS&limit=2&page=' + page)),
+      );
+      expect(pages.map((result) => result.body.hasNextPage)).toEqual([true, false]);
+      expect(pages.flatMap((result) => result.body.items.map((item) => item.id)).sort()).toEqual(
+        [active.id, finished.id, cancelled.id, current.body.id].sort(),
+      );
+      expect((await submit(current.body.id)).status).toBe(201);
+      expect((await detail(unassigned.id)).status).toBe(404);
+      expect((await detail(active.id, eva.token)).status).toBe(404);
+      expect((await submit(active.id, eva.token)).status).toBe(404);
+      if (!simple) {
+        expect(
+          (
+            await request('PATCH', '/service-history/monetary/' + active.id, {
+              token,
+              body: { workPerformed: 'Trabajo corregido' },
+            })
+          ).status,
+        ).toBe(204);
+      }
+      const previous = await detail(active.id);
+      expect(previous.body).toMatchObject({
+        mode: originalMode,
+        status: simple ? 'in_progress' : null,
+        canAddObservations: true,
+        workPerformed: simple ? 'Cambiar balatas' : 'Trabajo corregido',
+      });
+      expect((await detail(finished.id)).body).toMatchObject({
+        mode: originalMode,
+        status: simple ? 'completed' : null,
+        canAddObservations: true,
+        workPerformed: simple ? 'Cambiar balatas' : 'Cambiar balatas\nBalatas',
+      });
+      expect(JSON.stringify(previous.body)).not.toMatch(
+        /"items"|"customer"|cost|price|amount|total|invoice|payment|isPaid/i,
+      );
+      expect((await submit(active.id)).status).toBe(201);
+      expect((await submit(finished.id)).status).toBe(201);
+      expect((await detail(cancelled.id)).body).toMatchObject({
+        mode: originalMode,
+        status: simple ? 'cancelled' : null,
+        canAddObservations: false,
+        observations: [{ observation: 'Revisar frenos' }],
+      });
+      expect((await submit(cancelled.id)).status).toBe(400);
+      const assigned = await list(ana.token);
+      expect(assigned.body.items).toHaveLength(4);
+      for (const item of assigned.body.items) {
+        expect(item).toMatchObject({ observationCount: 1, hasOwnObservations: true });
+      }
+      const reassignment = '/service-history/' + originalMode + '/' + finished.id + '/assignee';
+      expect(
+        (await request('PATCH', reassignment, { token, body: { assigneeId: eva.id } })).status,
+      ).toBe(204);
+      expect((await detail(finished.id)).status).toBe(404);
+      expect((await submit(finished.id)).status).toBe(404);
+      const summary = url(finished.id) + '/observations';
+      expect((await request('GET', summary, { token: ana.token })).status).toBe(404);
+      expect((await list(eva.token)).body.items).toMatchObject([
+        { id: finished.id, observationCount: 1, hasOwnObservations: false },
+      ]);
+      expect((await submit(finished.id, eva.token)).status).toBe(201);
+      expect((await request('GET', summary, { token: eva.token })).body).toMatchObject({
+        observations: [
+          { createdByName: 'ana', isCurrent: false },
+          { createdByName: 'eva', isCurrent: true },
+        ],
+      });
+      const authors = '/service-history/' + originalMode + '/' + finished.id + '/observations';
+      expect((await request('GET', authors, { token })).body).toMatchObject({
+        observations: [{ createdByEmployeeId: ana.id }, { createdByEmployeeId: eva.id }],
+      });
+      await configure({ workerLocation: { enabled: true, latitude: 15, longitude: -100 } });
+      expect((await list(eva.token)).status).toBe(403);
+      expect((await detail(finished.id, eva.token)).status).toBe(403);
+      expect((await request('GET', summary, { token: eva.token })).status).toBe(403);
+      expect((await submit(finished.id, eva.token)).status).toBe(403);
+      const headers = {
+        'X-Worker-Latitude': '15',
+        'X-Worker-Longitude': '-100',
+        'X-Worker-Accuracy': '5',
+        'X-Worker-Timestamp': String(Date.now()),
+      };
+      expect((await request('POST', summary, { token: eva.token, headers, body })).status).toBe(
+        201,
+      );
+      await configure({ orderAssignmentOverrides: { enabled: true, workerAccessEnabled: false } });
+      expect((await detail(finished.id, eva.token)).status).toBe(401);
+      expect((await submit(finished.id, eva.token)).status).toBe(401);
     },
   );
 
@@ -2539,6 +2690,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
           token: worker.token,
         });
         expect(result.status).toBe(200);
+        if (url === assigned)
+          expect(result.body).toMatchObject({ canAddObservations: false, status: 'cancelled' });
         expect(result.body.observations).toHaveLength(1);
       }
     },

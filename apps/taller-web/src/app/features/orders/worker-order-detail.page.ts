@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   DOCUMENT,
   HostListener,
@@ -80,6 +81,10 @@ export class WorkerOrderDetailPage {
   readonly observationLimit = observationLimit;
   readonly statuses = ORDER_STATUS_NAMES;
   readonly order = signal<WorkerOrder | null>(null);
+  readonly canAddObservations = computed(() => {
+    const order = this.order();
+    return order?.canAddObservations === true && order.status !== "cancelled";
+  });
   readonly loading = signal(false);
   readonly error = signal("");
   readonly restriction = signal<string | null>(null);
@@ -150,6 +155,10 @@ export class WorkerOrderDetailPage {
             this.clearDraft();
           this.restriction.set(null);
           this.order.set(order);
+          if (!this.canAddObservations()) {
+            this.editing.set(false);
+            this.notice.set("");
+          }
         },
         error: (error) => {
           if (this.restrict(error)) return;
@@ -192,9 +201,10 @@ export class WorkerOrderDetailPage {
 
   edit() {
     const order = this.order();
-    if (!order) return;
+    if (!order || !this.canAddObservations()) return;
     this.draftMode = order.mode;
     this.notice.set("");
+    this.saveError.set("");
     this.editing.set(true);
   }
 
@@ -214,7 +224,7 @@ export class WorkerOrderDetailPage {
 
   save() {
     const order = this.order();
-    if (!order || !this.editing() || this.saving()) return;
+    if (!order || !this.canAddObservations() || !this.editing() || this.saving()) return;
     if (!this.sameWorker()) return this.deny();
     this.saveError.set("");
     if (this.form.invalid) {
@@ -258,7 +268,8 @@ export class WorkerOrderDetailPage {
           this.saveError.set(
             "No pudimos guardar las observaciones. Conservamos tu borrador para que puedas volver a intentarlo.",
           );
-          if (!this.document.hidden && !this.order()) this.load();
+          // A cancellation may have occurred while the observation was being written.
+          if (!this.document.hidden && (error?.status === 400 || !this.order())) this.load();
         },
       });
   }

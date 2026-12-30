@@ -112,11 +112,12 @@ export interface WorkerOrders {
 export type WorkerOrder = WorkerOrderSummary & OrderIntake & {
   openedAt: string;
   status: OrderStatus | null;
+  canAddObservations: boolean;
   color: string;
   observations: OrderObservation[];
 } & (
-  | { mode: "simple"; workPerformed: string }
-  | { mode: "monetary"; items: Pick<OrderItem, "kind" | "description" | "quantity" | "unitSymbol">[] }
+  | { mode: "simple" | "monetary"; workPerformed: string; items?: never }
+  | { mode: "monetary"; items: Pick<OrderItem, "kind" | "description" | "quantity" | "unitSymbol">[]; workPerformed?: never }
 );
 
 export interface HistoryOrder extends OrderIntake {
