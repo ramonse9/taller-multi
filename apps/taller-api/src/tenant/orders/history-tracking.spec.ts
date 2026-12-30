@@ -5,7 +5,12 @@ import { OrderStatus } from './dto/order.dto';
 import { assertHistoryFilters, historyActions } from './history-tracking';
 
 const user = (...permissions: PermissionCode[]) =>
-  ({ role: PlatformRole.User, permissions }) as AuthenticatedUser;
+  ({
+    role: PlatformRole.User,
+    permissions,
+    companyId: 'tenant',
+    subscription: { companyId: 'tenant', usable: true, features: ['history_orders'] },
+  }) as AuthenticatedUser;
 
 describe('History tracking rules', () => {
   it.each([

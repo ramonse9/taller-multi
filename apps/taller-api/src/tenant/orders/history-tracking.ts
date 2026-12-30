@@ -2,7 +2,8 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionCode } from '../../permissions/permission.types';
-import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
+import { hasPermission, ORDER_PAYMENT_PERMISSIONS } from '../../permissions/permission-policies';
+import { operationalEditBlock } from './order-access';
 import { OrderStatus } from './dto/order.dto';
 import { orderTransitions } from './order-rules';
 
@@ -40,15 +41,15 @@ export function historyActions(
   settings: HistoryTracking,
   status: OrderStatus | null,
 ) {
-  const has = (permission: PermissionCode) =>
-    user.role === PlatformRole.CompanyAdmin ||
-    user.role === PlatformRole.PlatformAdmin ||
-    user.permissions.includes(permission);
+  const has = (permission: PermissionCode) => hasPermission(user, permission);
   return {
     edit:
-      has('orders.edit') &&
-      (!settings.operationalStatusEnabled || status === null || status === OrderStatus.InProgress),
-    changePayment: settings.paymentEnabled && (has('orders.edit') || has('orders.manage_payment')),
+      operationalEditBlock(user, {
+        mode: 'simple',
+        status,
+        operationalStatusEnabled: settings.operationalStatusEnabled,
+      }) === null,
+    changePayment: settings.paymentEnabled && ORDER_PAYMENT_PERMISSIONS.some(has),
     allowedStatuses:
       settings.operationalStatusEnabled && has('orders.change_status')
         ? (status === null ? Object.values(OrderStatus) : orderTransitions[status]).filter(

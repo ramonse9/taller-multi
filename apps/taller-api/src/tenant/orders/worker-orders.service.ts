@@ -5,7 +5,9 @@ import {
   observationList,
   observationOrderColumn,
 } from './order-observations';
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { OrderStatus } from './dto/order.dto';
+import { assertObservationCapture, workerOrderScope } from './order-access';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { activeWorkerEmployee } from '../../auth/worker-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -36,12 +38,9 @@ export class WorkerOrdersService {
 
   private async assignedOrders(runner: QueryRunner, schema: string, user: AuthenticatedUser) {
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
-    const employeeId = await activeWorkerEmployee(runner.manager, user.id, user.companyId!, schema);
-    if (!settings.workerAccessEnabled || !employeeId)
-      throw new UnauthorizedException('Acceso de trabajador inactivo');
-
+    const activeId = await activeWorkerEmployee(runner.manager, user.id, user.companyId!, schema);
+    const { employeeId, simple } = workerOrderScope(user, settings, activeId);
     const tenant = quoteIdentifier(schema);
-    const simple = user.subscription?.planCode === 'history';
     const table = simple ? 'history_orders' : 'orders';
     const from = `FROM ${tenant}.${table} o
       JOIN ${tenant}.vehicles v ON v.id = o.vehicle_id
@@ -102,15 +101,26 @@ export class WorkerOrdersService {
     });
   }
 
+  // Hold the assignment and status until the tenant transaction ends. A waiting
+  // request must still match the assignee after a concurrent reassignment.
+  private async lockAssignedOrder(
+    runner: QueryRunner,
+    schema: string,
+    user: AuthenticatedUser,
+    id: string,
+  ) {
+    const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
+    const [order] = await runner.manager.query<{ status: OrderStatus | null }[]>(
+      `SELECT o.status ${from} AND o.id = $2 FOR SHARE OF o`,
+      [employeeId, id],
+    );
+    if (!order) throw new NotFoundException('Orden no encontrada');
+    return { employeeId, tenant, simple, status: order.status };
+  }
+
   observationSummary(user: AuthenticatedUser, id: string): Promise<WorkerObservationSummaryDto> {
     return this.tenants.run(user, async (runner, schema) => {
-      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
-      const [order] = await runner.manager.query<{ id: string }[]>(
-        `SELECT o.id ${from} AND o.id = $2 FOR SHARE OF o`,
-        [employeeId, id],
-      );
-      if (!order) throw new NotFoundException('Orden no encontrada');
-
+      const { employeeId, tenant, simple } = await this.lockAssignedOrder(runner, schema, user, id);
       // Separate namesakes without exposing employee or account identifiers.
       const observations = await runner.manager.query<WorkerObservationItemDto[]>(
         `SELECT ${observationColumns},
@@ -130,20 +140,22 @@ export class WorkerOrdersService {
     input: CreateOrderObservationsDto,
   ): Promise<OrderObservationDto[]> {
     return this.tenants.run(user, async (runner, schema) => {
-      const { employeeId, tenant, simple, from } = await this.assignedOrders(runner, schema, user);
-      // Serialize against reassignment. A worker waiting on a changed order must
-      // still match the assignee predicate before any of the batch is inserted.
+      const { employeeId, tenant, simple, status } = await this.lockAssignedOrder(
+        runner,
+        schema,
+        user,
+        id,
+      );
+      assertObservationCapture(status);
       const created = await runner.manager.query<OrderObservationDto[]>(
-        `WITH assigned AS (
-           SELECT o.id ${from} AND o.id = $2 FOR SHARE OF o
-         ), inserted AS (
+        `WITH inserted AS (
            INSERT INTO ${tenant}.order_observations
              (${observationOrderColumn(simple)}, observation,
               created_by_user_id, created_by_employee_id, created_by_name)
-           SELECT a.id, items.observation, $3, e.id, e.full_name
-           FROM assigned a
-           JOIN ${tenant}.employees e ON e.id = $1
+           SELECT $2, items.observation, $3, e.id, e.full_name
+           FROM ${tenant}.employees e
            CROSS JOIN unnest($4::text[]) WITH ORDINALITY AS items(observation, position)
+           WHERE e.id = $1 AND e.is_active
            ORDER BY position
            RETURNING *
          )

@@ -2164,6 +2164,41 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   );
 
   it.each(['history', 'essential'] as const)(
+    'separa consulta, edición y captura al cancelar una orden en %s',
+    async (planCode) => {
+      const { workshop, path } = await workerOrderSetup(planCode, 'Permisos de orden');
+      const local = await workshop('permisosorden' + planCode);
+      const worker = await local.worker('ana');
+      const order = await local.order(worker.id);
+      const detail = path + '/' + order.id;
+      const assigned = '/worker-orders/' + order.id;
+      const capture = () =>
+        request('POST', assigned + '/observations', {
+          token: worker.token,
+          body: { items: [{ observation: 'Revisión previa' }] },
+        });
+      expect((await capture()).status).toBe(201);
+      const cancelled = await request('POST', detail + '/status', {
+        token: local.token,
+        body: { status: 'cancelled' },
+      });
+      expect(cancelled.status).toBe(200);
+      expect((await request('GET', detail, { token: local.token })).status).toBe(200);
+      for (const body of [{ mileageKm: 10 }, { assigneeId: null }]) {
+        expect((await request('PATCH', detail, { token: local.token, body })).status).toBe(400);
+      }
+      expect((await capture()).status).toBe(400);
+      for (const url of [assigned, assigned + '/observations']) {
+        const result = await request<{ observations: OrderObservationDto[] }>('GET', url, {
+          token: worker.token,
+        });
+        expect(result.status).toBe(200);
+        expect(result.body.observations).toHaveLength(1);
+      }
+    },
+  );
+
+  it.each(['history', 'essential'] as const)(
     'Observaciones conservan autoría, aislamiento y cobros en %s',
     async (planCode) => {
       const { path, workshop, simple } = await workerOrderSetup(planCode, 'Observaciones');

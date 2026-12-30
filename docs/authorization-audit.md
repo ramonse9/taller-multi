@@ -53,6 +53,23 @@ Estas sí requieren el rol además del permiso:
 - Modificar la configuración fiscal del emisor.
 - Administrar compañías, suscripciones y usuarios desde la plataforma.
 
+### Órdenes al cambiar de paquete
+
+La API conserva la modalidad original de cada orden. La política de
+[`order-access.ts`](../apps/taller-api/src/tenant/orders/order-access.ts) usa las funciones de la
+suscripción vigente. La transacción vuelve a comprobar el taller y el plan antes de consultar o escribir.
+
+| Acción | Condiciones |
+| --- | --- |
+| Consultar el historial mixto | `orders.view` y acceso a Historial o a órdenes de servicio. Historial muestra los trabajos de servicio anteriores sin importes ni estado de cobro de esas órdenes. |
+| Consultar la orden de servicio completa | `orders.view` y `service_orders`. La consulta de costos mantiene sus permisos específicos. |
+| Editar una orden de servicio | `orders.edit`, `service_orders`, en proceso y pendiente de pago. |
+| Editar una orden de Historial | `orders.edit` y acceso a cualquiera de las dos modalidades. Si el seguimiento de estatus está activo, se admite en proceso o sin estatus. Si está desactivado se ignora el estatus anterior. |
+| Asignar o quitar responsable | `orders.edit`, asignación habilitada y orden sin cancelar. El nuevo responsable debe estar activo en el taller. Las reglas de obligatoriedad se validan al registrar o quitar al responsable. |
+
+Los endpoints generales de edición todavía exigen que la orden sea editable aunque solo
+cambie el responsable. La vista de servicio dentro de Historial sigue siendo de consulta.
+
 ### Observaciones internas de órdenes
 
 El permiso operativo `orders.view` por sí solo no concede acceso a las observaciones internas.
@@ -60,8 +77,10 @@ El permiso operativo `orders.view` por sí solo no concede acceso a las observac
 - `company_admin` y `admin` con permiso de consulta pueden leerlas en el detalle de la orden.
   El rol `user` no puede consultar el contenido ni los conteos.
 - `worker` necesita una cuenta activa vinculada al colaborador y acceso habilitado en la
-  suscripción. Solo puede consultar y agregar observaciones en las órdenes asignadas a él
-  dentro de su taller. La API vuelve a comprobar la asignación en cada solicitud.
+  suscripción. Mis órdenes consulta la modalidad del paquete vigente y solo las órdenes
+  asignadas al colaborador dentro de su taller. La API verifica la ubicación cuando corresponde
+  y comprueba la asignación en cada solicitud. Al guardar, mantiene bloqueada la orden
+  hasta terminar la transacción. Una cancelación impide nuevas capturas y conserva la consulta.
 - Una reasignación conserva las observaciones y cambia el acceso al nuevo responsable.
   El detalle administrativo conserva las observaciones anteriores si se retira el acceso
   a los trabajadores.

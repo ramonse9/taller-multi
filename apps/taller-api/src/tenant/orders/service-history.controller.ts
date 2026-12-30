@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ORDER_FEATURES } from './order-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import { PermissionGuard, RequiresPermissions } from '../../permissions/permission.guard';
 import { RequiresAnyFeature, SubscriptionGuard } from '../../subscriptions/subscription.guard';
@@ -41,7 +42,7 @@ import { ServiceHistoryService } from './service-history.service';
 @ApiForbiddenResponse({ description: 'Se requiere una suscripción autorizada y orders.view' })
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
-@RequiresAnyFeature('history_orders', 'service_orders')
+@RequiresAnyFeature(...ORDER_FEATURES)
 @RequiresPermissions('orders.view')
 @Controller('service-history')
 export class ServiceHistoryController {

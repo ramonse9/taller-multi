@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
-import { PlatformRole } from '../platform-users/entities/platform-user.entity';
+import { hasPermission } from './permission-policies';
 import { PermissionCode } from './permission.types';
 
 export const REQUIRED_PERMISSIONS_KEY = 'required_permissions';
@@ -35,15 +35,11 @@ export class PermissionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<{ user?: AuthenticatedUser }>();
     const user = request.user;
     if (!user) throw new ForbiddenException('Sesión sin contexto de permisos');
-    if (user.role === PlatformRole.PlatformAdmin || user.role === PlatformRole.CompanyAdmin) {
-      return true;
-    }
-    const granted = new Set(user.permissions);
-    const missing = (required ?? []).filter((permission) => !granted.has(permission));
+    const missing = (required ?? []).filter((permission) => !hasPermission(user, permission));
     if (missing.length > 0) {
       throw new ForbiddenException(`Permiso requerido: ${missing.join(', ')}`);
     }
-    if (requiredAny?.length && !requiredAny.some((permission) => granted.has(permission))) {
+    if (requiredAny?.length && !requiredAny.some((permission) => hasPermission(user, permission))) {
       throw new ForbiddenException(
         `Se requiere al menos uno de estos permisos: ${requiredAny.join(', ')}`,
       );

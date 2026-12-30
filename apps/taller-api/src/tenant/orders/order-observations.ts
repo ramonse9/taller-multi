@@ -1,6 +1,6 @@
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
-import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
+import { canViewAdminObservations } from './order-access';
 import { AdminOrderObservationDto } from './dto/order-observation.dto';
 
 export const observationColumns = `id::text, observation,
@@ -26,13 +26,6 @@ export function assigneeObservationsSql(
   return mode === 'mixed'
     ? `CASE WHEN ${alias}.mode = 'simple' THEN ${query(true)} ELSE ${query(false)} END`
     : query(mode === 'simple');
-}
-
-export function canViewAdminObservations(user: AuthenticatedUser): boolean {
-  return (
-    user.role === PlatformRole.CompanyAdmin ||
-    (user.role === PlatformRole.Admin && user.permissions.includes('orders.view'))
-  );
 }
 
 export function observationList(schema: string, simple: boolean, admin = false) {

@@ -1,0 +1,128 @@
+import { BadRequestException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { AuthenticatedUser } from '../../common/types/authenticated-user';
+import { hasPermission } from '../../permissions/permission-policies';
+import { PlatformRole } from '../../platform-users/entities/platform-user.entity';
+import { OrderAssignmentSettings } from '../../subscriptions/subscription.types';
+import { OrderStatus } from './dto/order.dto';
+
+export const ORDER_FEATURES = ['history_orders', 'service_orders'] as const;
+
+function activeOrders(user: AuthenticatedUser) {
+  const plan = user.subscription;
+  if (
+    user.mustChangePassword ||
+    !user.companyId ||
+    !plan?.usable ||
+    plan.companyId !== user.companyId ||
+    !ORDER_FEATURES.some((feature) => plan.features.includes(feature))
+  )
+    return null;
+  return plan;
+}
+
+function workshopOrders(user: AuthenticatedUser) {
+  if (user.role === PlatformRole.Worker || user.role === PlatformRole.PlatformAdmin) return null;
+  return activeOrders(user);
+}
+
+// A visit from either modality can appear in the mixed history. Full service
+// order data, including its payment flag, requires the current service feature.
+export function orderReadAccess(user: AuthenticatedUser) {
+  const plan = workshopOrders(user);
+  const history = !!plan && hasPermission(user, 'orders.view');
+  return {
+    history,
+    service: history && plan.features.includes('service_orders'),
+  };
+}
+
+export function assertOrderRead(user: AuthenticatedUser, scope: 'history' | 'service') {
+  const access = orderReadAccess(user);
+  if (!access[scope])
+    throw new ForbiddenException('No tienes permiso para consultar estas órdenes');
+  return access;
+}
+
+export function canViewAdminObservations(user: AuthenticatedUser): boolean {
+  return (
+    (user.role === PlatformRole.CompanyAdmin || user.role === PlatformRole.Admin) &&
+    hasPermission(user, 'orders.view')
+  );
+}
+
+type OperationalOrder =
+  | { mode: 'simple'; status: OrderStatus | null; operationalStatusEnabled: boolean }
+  | { mode: 'monetary'; status: OrderStatus; isPaid: boolean };
+
+// Shared by the actions displayed in history and the write under the order lock.
+// An untracked simple order can retain an old status and payment in storage.
+export function operationalEditBlock(user: AuthenticatedUser, order: OperationalOrder) {
+  const plan = workshopOrders(user);
+  if (!plan || !hasPermission(user, 'orders.edit')) return 'forbidden';
+  if (order.mode === 'simple') {
+    return order.operationalStatusEnabled &&
+      order.status !== null &&
+      order.status !== OrderStatus.InProgress
+      ? 'closed'
+      : null;
+  }
+  if (!plan.features.includes('service_orders')) return 'forbidden';
+  if (order.status !== OrderStatus.InProgress) return 'closed';
+  return order.isPaid ? 'paid' : null;
+}
+
+export function assertOperationalEdit(user: AuthenticatedUser, order: OperationalOrder) {
+  switch (operationalEditBlock(user, order)) {
+    case 'forbidden':
+      throw new ForbiddenException('No tienes permiso para modificar esta orden');
+    case 'closed':
+      throw new BadRequestException(
+        order.mode === 'simple'
+          ? 'Reabre la orden para editar sus datos'
+          : 'La orden ya no permite modificar sus datos o conceptos',
+      );
+    case 'paid':
+      throw new BadRequestException('Marca la orden como pendiente antes de modificarla');
+  }
+}
+
+// The existing general PATCH still requires operational edit permission.
+// Assignment itself depends on the effective settings read inside the transaction.
+export function assertOrderAssignment(
+  user: AuthenticatedUser,
+  settings: OrderAssignmentSettings,
+  status: OrderStatus | null,
+) {
+  if (!settings.enabled)
+    throw new ForbiddenException('La asignación de órdenes está deshabilitada');
+  if (!workshopOrders(user) || !hasPermission(user, 'orders.edit'))
+    throw new ForbiddenException('Permiso requerido: orders.edit');
+  if (status === OrderStatus.Cancelled)
+    throw new BadRequestException('No se puede asignar una orden cancelada');
+}
+
+// Never take a worker identifier or a modality from the request. Keep the
+// assignment predicate inside the locking query, including on observation writes.
+export function workerOrderScope(
+  user: AuthenticatedUser,
+  settings: OrderAssignmentSettings,
+  employeeId: string | null,
+) {
+  const plan = activeOrders(user);
+  if (
+    user.role !== PlatformRole.Worker ||
+    !plan ||
+    !settings.enabled ||
+    !settings.workerAccessEnabled ||
+    !employeeId
+  ) {
+    throw new UnauthorizedException('Acceso de trabajador inactivo');
+  }
+  return { employeeId, simple: plan.features.includes('history_orders') };
+}
+
+// Only evaluate status after locking an order assigned to the current worker.
+export function assertObservationCapture(status: OrderStatus | null) {
+  if (status === OrderStatus.Cancelled)
+    throw new BadRequestException('No se pueden agregar observaciones a una orden cancelada');
+}

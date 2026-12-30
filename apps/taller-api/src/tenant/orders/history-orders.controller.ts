@@ -24,6 +24,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ORDER_FEATURES } from './order-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import {
   RequiresAnyFeature,
@@ -59,7 +60,7 @@ import { HistoryOrdersService } from './history-orders.service';
 })
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, SubscriptionGuard, PermissionGuard)
-@RequiresAnyFeature('history_orders', 'service_orders')
+@RequiresAnyFeature(...ORDER_FEATURES)
 @Controller('history-orders')
 export class HistoryOrdersController {
   constructor(

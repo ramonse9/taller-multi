@@ -3,7 +3,8 @@ import { assigneePredicate, assigneeSql, OrderAssignmentService } from './order-
 import { phoneSearchPattern } from '../../common/search/phone-search';
 import { historyTracking, assertHistoryFilters, historyActions } from './history-tracking';
 import { OrderObservationSummaryDto, AdminOrderObservationDto, OrderObservationDto } from './dto/order-observation.dto';
-import { canViewAdminObservations, observationList } from './order-observations';
+import { assertOrderRead, canViewAdminObservations } from './order-access';
+import { observationList } from './order-observations';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
@@ -61,6 +62,7 @@ export class ServiceHistoryService {
     vehicleId?: string,
   ): Promise<VehicleServiceHistoryDto> {
     return this.tenant.run(user, async (runner, name) => {
+      const access = assertOrderRead(user, 'history');
       const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
       if (user.subscription?.planCode === 'history') assertHistoryFilters(settings, query);
@@ -71,7 +73,7 @@ export class ServiceHistoryService {
         );
         if (!vehicles.length) throw new NotFoundException('Vehículo no encontrado');
       }
-      const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
+      const from = visitsFrom(schema, access.service);
       const assigneeColumn = await this.assignments.select(runner, schema, user, 'o', query.assigneeId, 'mixed');
       const where = `WHERE ($1::uuid IS NULL OR o.customer_id = $1)
         AND ($2::uuid IS NULL OR o.vehicle_id = $2) AND ($3::text IS NULL OR o.status = $3)
@@ -148,9 +150,10 @@ export class ServiceHistoryService {
 
   getOne(user: AuthenticatedUser, id: string): Promise<VehicleServiceVisitDto> {
     return this.tenant.run(user, async (runner, name) => {
+      const access = assertOrderRead(user, 'history');
       const settings = await historyTracking(runner, user);
       const schema = quoteIdentifier(name);
-      const from = visitsFrom(schema, !!user.subscription?.features.includes('service_orders'));
+      const from = visitsFrom(schema, access.service);
       const assigneeColumn = await this.assignments.select(runner, schema, user, 'o');
       const [visit] = await runner.manager.query<VehicleServiceVisitDto[]>(
         `SELECT ${serviceColumns(schema)}, ${assigneeColumn} ${from} WHERE o.id = $1`,

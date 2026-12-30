@@ -1,3 +1,4 @@
+import { assertOperationalEdit, assertOrderRead } from './order-access';
 import { workshopClock } from '../workshop-clock';
 import { adminObservationDetails } from './order-observations';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
@@ -191,6 +192,7 @@ export class OrdersService {
 
   list(user: AuthenticatedUser, query: OrderQueryDto): Promise<PaginatedOrdersResponseDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
+      assertOrderRead(user, 'service');
       const schema = quoteIdentifier(schemaName);
       const offset = (query.page - 1) * query.limit;
       const filter = orderSearchPattern(query.search);
@@ -259,6 +261,7 @@ export class OrdersService {
 
   getOne(user: AuthenticatedUser, id: string): Promise<OrderResponseDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
+      assertOrderRead(user, 'service');
       const order = await this.getOrder(user, runner, quoteIdentifier(schemaName), id);
       order.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
       return order;
@@ -313,10 +316,7 @@ export class OrdersService {
     return this.tenant.run(user, async (runner, schemaName) => {
       const schema = quoteIdentifier(schemaName);
       const order = await this.lockOrder(runner, schema, id);
-      this.assertEditable(order.status);
-      if (order.is_paid) {
-        throw new BadRequestException('Marca la orden como pendiente antes de modificarla');
-      }
+      assertOperationalEdit(user, { mode: 'monetary', status: order.status, isPaid: order.is_paid });
       if (
         input.customerId === undefined &&
         input.vehicleId === undefined &&
@@ -342,7 +342,7 @@ export class OrdersService {
           schema,
           user,
           input.assigneeId,
-          order.assignee_id,
+          order,
         );
         await runner.query(
           `UPDATE ${schema}.orders
@@ -794,12 +794,6 @@ export class OrdersService {
         ? `La orden está bloqueada por el borrador de factura (${invoice.id}). Descártalo primero.`
         : `La orden está bloqueada por la simulación emitida (${invoice.id}). Cancélala primero.`,
     );
-  }
-
-  private assertEditable(status: OrderStatus): void {
-    if (status === OrderStatus.Completed || status === OrderStatus.Cancelled) {
-      throw new BadRequestException('La orden ya no permite modificar sus datos o conceptos');
-    }
   }
 
   private assertNewFreeItemPrices(items: OrderItemInputDto[]): void {

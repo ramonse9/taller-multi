@@ -1,3 +1,4 @@
+import { assertOperationalEdit, assertOrderRead } from './order-access';
 import { workshopClock } from '../workshop-clock';
 import { adminObservationDetails } from './order-observations';
 import { assigneePredicate, OrderAssignmentService } from './order-assignment.service';
@@ -53,6 +54,7 @@ export class HistoryOrdersService {
 
   list(user: AuthenticatedUser, query: HistoryOrderQueryDto): Promise<PaginatedHistoryOrdersDto> {
     return this.tenant.run(user, async (runner, schemaName) => {
+      assertOrderRead(user, 'history');
       const settings = await historyTracking(runner, user);
       assertHistoryFilters(settings, query);
       const assigneeColumn = await this.assignments.select(
@@ -107,6 +109,7 @@ export class HistoryOrdersService {
 
   getOne(user: AuthenticatedUser, id: string) {
     return this.tenant.run(user, async (runner, name) => {
+      assertOrderRead(user, 'history');
       const order = await this.detail(runner, quoteIdentifier(name), id, user);
       order.workshopTime = (await workshopClock(runner, user.companyId!)).localTime;
       return order;
@@ -155,12 +158,11 @@ export class HistoryOrdersService {
       const schema = quoteIdentifier(name);
       const settings = await historyTracking(runner, user);
       const order = await this.lock(runner, schema, id);
-      if (
-        settings.operationalStatusEnabled &&
-        order.status !== null &&
-        order.status !== OrderStatus.InProgress
-      )
-        throw new BadRequestException('Reabre la orden para editar sus datos');
+      assertOperationalEdit(user, {
+        mode: 'simple',
+        status: order.status,
+        operationalStatusEnabled: settings.operationalStatusEnabled,
+      });
       if (
         input.customerId === undefined &&
         input.vehicleId === undefined &&
@@ -178,7 +180,7 @@ export class HistoryOrdersService {
         schema,
         user,
         input.assigneeId,
-        order.assignee_id,
+        order,
       );
       await runner.query(
         `UPDATE ${schema}.history_orders SET customer_id=$2, vehicle_id=$3,

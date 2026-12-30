@@ -1,3 +1,4 @@
+import { hasPermission } from './permission-policies';
 import {
   BadRequestException,
   ForbiddenException,
@@ -60,11 +61,7 @@ export class PermissionsService {
   constructor(private readonly dataSource: DataSource) {}
 
   has(user: AuthenticatedUser, permission: PermissionCode): boolean {
-    return (
-      user.role === PlatformRole.PlatformAdmin ||
-      user.role === PlatformRole.CompanyAdmin ||
-      user.permissions.includes(permission)
-    );
+    return hasPermission(user, permission);
   }
 
   hasAny(user: AuthenticatedUser, permissions: readonly PermissionCode[]): boolean {

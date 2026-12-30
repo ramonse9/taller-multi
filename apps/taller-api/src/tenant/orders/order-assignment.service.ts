@@ -1,4 +1,6 @@
-import { assigneeObservationsSql, canViewAdminObservations } from './order-observations';
+import { assertOrderAssignment, canViewAdminObservations } from './order-access';
+import { OrderStatus } from './dto/order.dto';
+import { assigneeObservationsSql } from './order-observations';
 import {
   BadRequestException,
   ForbiddenException,
@@ -7,7 +9,6 @@ import {
 } from '@nestjs/common';
 import { QueryRunner } from 'typeorm';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
-import { PermissionsService } from '../../permissions/permissions.service';
 import { SubscriptionsService } from '../../subscriptions/subscriptions.service';
 
 export function assigneePredicate(alias: 'o' | 'service_order', parameter: number): string {
@@ -22,10 +23,7 @@ export function assigneeSql(schema: string, alias: 'o' | 'service_order'): strin
 
 @Injectable()
 export class OrderAssignmentService {
-  constructor(
-    private readonly subscriptions: SubscriptionsService,
-    private readonly permissions: PermissionsService,
-  ) {}
+  constructor(private readonly subscriptions: SubscriptionsService) {}
 
   // An omitted PATCH field preserves even a historical or subsequently inactive assignee.
   async resolve(
@@ -33,18 +31,16 @@ export class OrderAssignmentService {
     schema: string,
     user: AuthenticatedUser,
     requested: string | null | undefined,
-    current?: string | null,
+    order?: { assignee_id: string | null; status: OrderStatus | null },
   ): Promise<string | null> {
-    const creating = current === undefined;
+    const creating = order === undefined;
+    const current = order?.assignee_id ?? null;
     if (!creating && requested === undefined) return current;
     const removing = current != null && requested === null;
     const settings = await this.subscriptions.orderAssignmentSettings(runner, user.companyId);
-    if (!settings.enabled) {
-      if (requested != null || removing)
-        throw new ForbiddenException('La asignación de órdenes está deshabilitada');
-      return null;
-    }
-    if (requested != null || removing) this.permissions.assert(user, 'orders.edit');
+    if (requested != null || removing)
+      assertOrderAssignment(user, settings, order?.status ?? null);
+    if (!settings.enabled) return null;
     if (requested == null) {
       if (settings.assigneeRequired && (creating || removing))
         throw new BadRequestException('Selecciona un responsable para la orden');

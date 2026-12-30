@@ -19,6 +19,7 @@ import {
 import { JwtAuthGuard } from '../../auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { HistoryPageQueryDto, VehicleServiceHistoryDto } from '../orders/dto/history-order.dto';
+import { ORDER_FEATURES } from '../orders/order-access';
 import { AuthenticatedUser } from '../../common/types/authenticated-user';
 import {
   RequiresAnyFeature,
@@ -115,7 +116,7 @@ export class VehicleHistoryController {
   ) {}
 
   @Get(':vehicleId/service-history')
-  @RequiresAnyFeature('history_orders', 'service_orders')
+  @RequiresAnyFeature(...ORDER_FEATURES)
   @RequiresPermissions('vehicles.view', 'orders.view')
   @ApiOperation({
     summary:
