@@ -1,6 +1,6 @@
 import { HttpErrorResponse, HttpInterceptorFn } from "@angular/common/http";
 import { inject } from "@angular/core";
-import { catchError, from, switchMap, throwError } from "rxjs";
+import { catchError, from, map, of, switchMap, throwError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { canAccessWorkerOrders } from "./auth.models";
 import { AuthService } from "./auth.service";
@@ -46,32 +46,30 @@ function locationFailure(cause: unknown) {
 export const workerLocationInterceptor: HttpInterceptorFn = (request, next) => {
   if (!isWorkerRequest(request.method, request.url)) return next(request);
   const auth = inject(AuthService);
-  const user = auth.user();
-  if (
-    user?.subscription?.workerLocationRequired !== true ||
-    !canAccessWorkerOrders(user)
-  ) {
-    return next(request);
-  }
+  if (!canAccessWorkerOrders(auth.user())) return next(request);
+  const locations = inject(WorkerLocationService);
 
-  return from(inject(WorkerLocationService).read(user)).pipe(
-    catchError(locationFailure),
-    switchMap((reading) => {
-      if (auth.user() !== user || !canAccessWorkerOrders(user)) {
-        return throwError(() => new HttpErrorResponse({ status: 403 }));
-      }
-      if (!user.subscription?.workerLocationRequired) return next(request);
-      return next(
-        request.clone({
-          redirect: "error",
-          setHeaders: {
-            "X-Worker-Latitude": decimal.format(reading.latitude),
-            "X-Worker-Longitude": decimal.format(reading.longitude),
-            "X-Worker-Accuracy": decimal.format(reading.accuracy),
-            "X-Worker-Timestamp": String(reading.timestamp),
-          },
+  return auth.reloadWorkerContext().pipe(
+    switchMap((user) => {
+      if (user.subscription?.workerLocationRequired !== true) return of(request);
+      return from(locations.read(user)).pipe(
+        catchError(locationFailure),
+        map((reading) => {
+          if (auth.user() !== user || !canAccessWorkerOrders(user)) {
+            throw new HttpErrorResponse({ status: 403 });
+          }
+          return request.clone({
+            redirect: "error",
+            setHeaders: {
+              "X-Worker-Latitude": decimal.format(reading.latitude),
+              "X-Worker-Longitude": decimal.format(reading.longitude),
+              "X-Worker-Accuracy": decimal.format(reading.accuracy),
+              "X-Worker-Timestamp": String(reading.timestamp),
+            },
+          });
         }),
       );
     }),
+    switchMap(next),
   );
 };

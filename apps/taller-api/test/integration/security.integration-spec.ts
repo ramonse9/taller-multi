@@ -2578,6 +2578,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         'X-Worker-Accuracy': '50',
         'X-Worker-Timestamp': String(Date.now()),
       });
+      const north = (meters: number, accuracy = 50) => ({
+        ...headers(),
+        'X-Worker-Latitude': String(point.latitude + (meters / 6_371_000) * (180 / Math.PI)),
+        'X-Worker-Accuracy': String(accuracy),
+      });
       const denied = (result: HttpResult<unknown>, url: string) => {
         expect(result.status).toBe(403);
         expect(result.body).toEqual({
@@ -2610,7 +2615,11 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         detail,
         observations,
       ]) {
-        expect((await request('GET', url, { token, headers: headers() })).status).toBe(200);
+        for (const meters of [79, 80]) {
+          expect((await request('GET', url, { token, headers: north(meters) })).status).toBe(200);
+        }
+        denied(await request('GET', url, { token, headers: north(81) }), url);
+        denied(await request('GET', url, { token, headers: north(79, 50.01) }), url);
         denied(await request('GET', url, { token }), url);
       }
       for (const missing of Object.keys(headers())) {
@@ -2638,11 +2647,12 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         );
       }
       denied(await request('POST', observations, { token, body }), observations);
+      denied(await request('POST', observations, { token, headers: north(81), body }), observations);
       expect((await request('GET', observations, { token, headers: headers() })).body).toEqual({
         observations: [],
       });
       expect(
-        (await request('POST', observations, { token, headers: headers(), body })).status,
+        (await request('POST', observations, { token, headers: north(80), body })).status,
       ).toBe(201);
       denied(await request('GET', observations, { token }), observations);
       for (const url of [list + '/' + outside.id, detail]) {

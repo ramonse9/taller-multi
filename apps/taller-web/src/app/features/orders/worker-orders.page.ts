@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { HttpErrorResponse } from "@angular/common/http";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import { finalize, of, Subscription, switchMap } from "rxjs";
+import { finalize, Subscription } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import {
   workerAccessMessage,
@@ -130,12 +130,8 @@ export class WorkerOrdersPage {
         search: this.appliedSearch || null,
       },
     });
-    const context = this.restriction()
-      ? this.auth.reloadWorkerContext()
-      : of(undefined);
-    this.request = context
+    this.request = this.orders.workerOrders(page, this.appliedSearch)
       .pipe(
-        switchMap(() => this.orders.workerOrders(page, this.appliedSearch)),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )

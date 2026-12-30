@@ -13,6 +13,7 @@ import {
   shareReplay,
   switchMap,
   tap,
+  throwError,
 } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { SubscriptionFeature } from "../subscriptions/subscription.models";
@@ -41,6 +42,7 @@ export class AuthService {
   private accessToken: string | null = null;
   private refreshInFlight: Observable<string> | null = null;
   private restoreInFlight: Observable<SessionUser> | null = null;
+  private workerContextInFlight?: { token: string; request: Observable<SessionUser> };
   private logoutInFlight = false;
   private sessionEpoch = 0;
 
@@ -198,20 +200,37 @@ export class AuthService {
     return restore;
   }
 
-  // A workshop can change the location requirement while the worker is signed in.
-  reloadWorkerContext(): Observable<void> {
+  // Check current policy before requesting location. Share concurrent reads only.
+  reloadWorkerContext(): Observable<SessionUser> {
+    const token = this.accessToken;
+    if (!token) return throwError(() => new HttpErrorResponse({ status: 401 }));
+    if (this.workerContextInFlight?.token === token) return this.workerContextInFlight.request;
     const epoch = this.sessionEpoch;
-    return this.http.get<SessionUser>(`${environment.apiUrl}/auth/me`).pipe(
+    const request = this.sessionHttp.get<SessionUser>(`${environment.apiUrl}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      withCredentials: true,
+      cache: "no-store",
+      redirect: "error",
+    }).pipe(
       map((user) => {
         const current = this.userState();
-        if (epoch !== this.sessionEpoch || current?.role !== "worker" ||
-            user.role !== "worker" || user.id !== current.id || user.companyId !== current.companyId) {
+        if (epoch !== this.sessionEpoch || current?.role !== "worker" || !canAccessWorkerOrders(user) ||
+            user.id !== current.id || user.companyId !== current.companyId) {
           throw new HttpErrorResponse({ status: 403 });
         }
+        if (current.subscription?.workerLocationRequired === user.subscription?.workerLocationRequired) {
+          return current;
+        }
         this.userState.set(user);
-        this.contextUpdates.next();
+        return user;
       }),
+      finalize(() => {
+        if (this.workerContextInFlight?.request === request) this.workerContextInFlight = undefined;
+      }),
+      shareReplay({ bufferSize: 1, refCount: true }),
     );
+    this.workerContextInFlight = { token, request };
+    return request;
   }
 
   logout(redirect = true): void {
@@ -262,6 +281,7 @@ export class AuthService {
     this.userState.set(null);
     this.refreshInFlight = null;
     this.restoreInFlight = null;
+    this.workerContextInFlight = undefined;
     if (wasWorker) this.contextUpdates.next();
   }
 

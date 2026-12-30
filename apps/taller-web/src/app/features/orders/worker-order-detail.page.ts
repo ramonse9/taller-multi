@@ -20,9 +20,7 @@ import {
   distinctUntilChanged,
   finalize,
   map,
-  of,
   Subscription,
-  switchMap,
 } from "rxjs";
 import { canAccessWorkerOrders } from "../../core/auth/auth.models";
 import { AuthService } from "../../core/auth/auth.service";
@@ -140,12 +138,8 @@ export class WorkerOrderDetailPage {
     this.order.set(null);
     this.error.set("");
     this.loading.set(true);
-    const context = this.restriction()
-      ? this.auth.reloadWorkerContext()
-      : of(undefined);
-    this.request = context
+    this.request = this.orders.workerOrder(this.id)
       .pipe(
-        switchMap(() => this.orders.workerOrder(this.id)),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => this.loading.set(false)),
       )

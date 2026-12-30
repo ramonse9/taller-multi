@@ -2425,7 +2425,7 @@ test("detalle descarta la orden al cambiar el contexto durante la renovación", 
   assert.equal(page.order(), null);
 });
 
-test("renovar el token recarga el contexto confirmado de compañía antes de notificar", async t => {
+async function authHttpFixture(t) {
   const { firstValueFrom } = await import("rxjs");
   const originalChannel = globalThis.BroadcastChannel;
   globalThis.BroadcastChannel = class {
@@ -2450,6 +2450,35 @@ test("renovar el token recarga el contexto confirmado de compañía antes de not
   const http = injector.get(HttpTestingController);
   t.after(() => { try { http.verify(); } finally { injector.destroy(); } });
   const auth = injector.get(AuthService);
+  return { auth, http, firstValueFrom };
+}
+
+test("el colaborador comparte la consulta de configuración en curso y rechaza cambios de identidad", async t => {
+  const { auth, http, firstValueFrom } = await authHttpFixture(t);
+  const user = workerUser();
+  const login = firstValueFrom(auth.login("test", "Password7"));
+  http.expectOne(r => r.url.endsWith("/auth/login")).flush({ accessToken: "original", user });
+  await login;
+  const context = () => firstValueFrom(auth.reloadWorkerContext());
+  const concurrent = Promise.all([context(), context()]);
+  const me = http.expectOne(r => r.url.endsWith("/auth/me"));
+  assert.equal(me.request.cache, "no-store");
+  assert.equal(me.request.headers.get("Authorization"), "Bearer original");
+  me.flush({ ...user, subscription: { ...user.subscription, workerLocationRequired: true } });
+  const [a, b] = await concurrent;
+  assert.equal(a, b);
+  assert.equal(auth.user(), a);
+  assert.equal(a.subscription.workerLocationRequired, true);
+  for (const mismatch of [{ companyId: "otro" }, { id: "eva" }]) {
+    const rejected = context();
+    http.expectOne(r => r.url.endsWith("/auth/me")).flush({ ...user, ...mismatch });
+    await assert.rejects(rejected, error => error.status === 403);
+    assert.equal(auth.user(), a);
+  }
+});
+
+test("renovar el token recarga el contexto confirmado de compañía antes de notificar", async t => {
+  const { auth, http, firstValueFrom } = await authHttpFixture(t);
   const oldUser = { role: "company_admin", subscription: { planCode: "history", historyTrackPayment: true } };
   const login = firstValueFrom(auth.login("test", "Password7"));
   http.expectOne(r => r.url.endsWith("/auth/login")).flush({ accessToken: "old", user: oldUser });
@@ -2602,6 +2631,7 @@ async function locationFixture(t) {
   };
   const auth = {
     user: signal(worker), token: "original",
+    reloadWorkerContext() { return of(this.user()); },
     refreshAccessToken() { this.token = "nuevo"; return of(this.token); },
   };
   const injector = createEnvironmentInjector([
@@ -2630,6 +2660,29 @@ async function locationFixture(t) {
     settle: () => new Promise(resolve => setImmediate(resolve)),
   };
 }
+
+test("la primera petición tras desactivar o activar la restricción respeta el cambio sin recargar", async t => {
+  const { auth, worker, http, orders, readings, fix, settle } = await locationFixture(t);
+  for (const required of [false, true]) {
+    const context = new Subject();
+    auth.reloadWorkerContext = () => context;
+    orders.workerOrder("id").subscribe();
+    http.expectNone(() => true);
+    assert.equal(readings.length, 0);
+    auth.user.set({ ...worker, subscription: { ...worker.subscription, workerLocationRequired: required } });
+    context.next(auth.user());
+    context.complete();
+    assert.equal(readings.length, required ? 1 : 0);
+    if (required) {
+      http.expectNone(() => true);
+      readings[0].success(fix());
+      await settle();
+    }
+    const detail = http.expectOne(r => r.url.endsWith("/worker-orders/id"));
+    assert.equal(detail.request.headers.has("X-Worker-Latitude"), required);
+    detail.flush({});
+  }
+});
 
 test("ubicación comparte solo una lectura pendiente entre órdenes y observaciones del colaborador", async t => {
   const { http, orders, readings, fix, settle } = await locationFixture(t);
@@ -2926,7 +2979,6 @@ const { canAccessWorkerOrders } = await import("../src/app/core/auth/auth.models
 function workerDetail(t, mode = "simple") {
   const f = fixture(t, []);
   f.auth.user = workerUser;
-  f.auth.reloadWorkerContext = () => of(undefined);
   f.route.paramMap = new BehaviorSubject(convertToParamMap({ id: "visit" }));
   const page = f.component(WorkerOrderDetailPage);
   const original = { id: "1", observation: "Filtro — 1 pza", createdByName: "Eva" };
@@ -3264,8 +3316,6 @@ test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al
 test("ubicación cierra el diálogo y oculta el listado hasta revalidar la búsqueda y la página", t => {
   const f = fixture(t, []);
   f.auth.user = workerUser;
-  const context = new Subject();
-  f.auth.reloadWorkerContext = () => context;
   const page = f.component(WorkerOrdersPage);
   const dialog = f.component(ObservationDialogComponent);
   dialog.workerAccessDenied.subscribe(error => page.handleError(error));
@@ -3283,9 +3333,8 @@ test("ubicación cierra el diálogo y oculta el listado hasta revalidar la búsq
   assert.equal(page.result(), null);
   assert.equal(page.restriction(), "Información no disponible");
   page.load(page.page());
-  f.http.expectNone(() => true);
-  context.next();
-  context.complete();
+  assert.equal(page.result(), null);
+  assert.equal(page.restriction(), "Información no disponible");
   const retry = list();
   assert.equal(retry.request.params.get("page"), "2");
   assert.equal(retry.request.params.get("search"), "ABC");
