@@ -1,4 +1,5 @@
 import { DOCUMENT, inject, Injectable } from "@angular/core";
+import { PhoneDeviceService } from "./phone-device.service";
 import { workerLocationMessages } from "./worker-location-error";
 
 const maxAgeMs = 60_000;
@@ -23,6 +24,7 @@ export class LocationReadError extends Error {
 @Injectable({ providedIn: "root" })
 export class WorkerLocationService {
   private readonly document = inject(DOCUMENT);
+  private readonly devices = inject(PhoneDeviceService);
   private pending?: {
     session: object;
     reading: Promise<WorkerLocationReading>;
@@ -30,6 +32,7 @@ export class WorkerLocationService {
 
   // Share only a pending browser request, never a previous fix or another session's reading.
   read(session: object): Promise<WorkerLocationReading> {
+    if (!this.devices.isPhone()) return Promise.reject(new LocationReadError());
     if (this.pending?.session === session) return this.pending.reading;
     const reading = this.requestPosition().finally(() => {
       if (this.pending?.reading === reading) this.pending = undefined;

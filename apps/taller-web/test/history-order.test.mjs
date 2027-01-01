@@ -2856,15 +2856,23 @@ test("filtrar por responsable reinicia la página y conserva la búsqueda en amb
   }
 });
 
+const androidPhone = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1";
+
 async function locationFixture(t) {
   const { authInterceptor } = await import("../src/app/core/auth/auth.interceptor.ts");
   const { workerLocationInterceptor } = await import("../src/app/core/auth/worker-location.interceptor.ts");
   const { WorkerLocationService } = await import("../src/app/core/auth/worker-location.service.ts");
+  const { PhoneDeviceService } = await import("../src/app/core/auth/phone-device.service.ts");
   const { environment } = await import("../src/environments/environment.ts");
   const readings = [];
-  const navigator = { geolocation: {
-    getCurrentPosition(success, fail, options) { readings.push({ success, fail, options }); },
-  } };
+  const navigator = {
+    userAgent: androidPhone, platform: "Linux armv8l", maxTouchPoints: 5,
+    geolocation: {
+      getCurrentPosition(success, fail, options) { readings.push({ success, fail, options }); },
+    },
+  };
+  const view = { navigator, screen: { width: 390, height: 844 } };
   const worker = {
     id: "ana", role: "worker", companyId: "taller",
     subscription: { usable: true, workerLocationRequired: true,
@@ -2877,8 +2885,9 @@ async function locationFixture(t) {
   };
   const injector = createEnvironmentInjector([
     ...provideHttpClientTesting(),
-    { provide: DOCUMENT, useValue: { defaultView: { navigator } } },
+    { provide: DOCUMENT, useValue: { defaultView: view } },
     { provide: AuthService, useValue: auth },
+    { provide: PhoneDeviceService, useFactory: () => new PhoneDeviceService() },
     { provide: WorkerLocationService, useFactory: () => new WorkerLocationService() },
     { provide: HttpClient, useFactory: () => {
       const backend = inject(HttpBackend);
@@ -2896,11 +2905,93 @@ async function locationFixture(t) {
     coords: { latitude, longitude: -0.0000001, accuracy: 8.5 }, timestamp,
   });
   return {
-    http, auth, readings, fix, navigator, worker, api: environment.apiUrl,
+    http, auth, readings, fix, navigator, view, worker, api: environment.apiUrl,
+    devices: injector.get(PhoneDeviceService),
     orders: injector.get(OrdersService), client: injector.get(HttpClient),
     settle: () => new Promise(resolve => setImmediate(resolve)),
   };
 }
+
+test("el teléfono sigue reconocido en horizontal, desplegado y con distintas resoluciones", async t => {
+  const { view, navigator, devices } = await locationFixture(t);
+  for (const [userAgent, platform, userAgentData] of [
+    [androidPhone, "Linux armv8l", { platform: "Android", mobile: true }],
+    [androidPhone.replace("10; K", "14; SM-F946B"), "Linux armv8l"],
+    ["Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0", "Linux armv8l"],
+    [iphone, "iPhone"],
+    [iphone.replace("Version/18.3", "CriOS/133.0.6943.84"), "iPhone"],
+    [iphone.replace("Version/18.3", "FxiOS/134.0"), "iPhone"],
+  ]) {
+    Object.assign(navigator, { userAgent, platform, userAgentData });
+    for (const [width, height] of [[320, 568], [844, 390], [920, 904], [1440, 3200]]) {
+      view.screen = { width, height };
+      assert.equal(devices.isPhone(), true, userAgent);
+    }
+  }
+});
+
+test("una pantalla pequeña o táctil no convierte PC, Mac, tablets o perfiles ambiguos en teléfonos", async t => {
+  const { devices, view, navigator } = await locationFixture(t);
+  view.screen = { width: 320, height: 560 };
+  view.matchMedia = () => ({ matches: true });
+  for (const [userAgent, platform, userAgentData] of [
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36", "Win32"],
+    ["Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", "Linux x86_64"],
+    [iphone.replace("iPhone; CPU iPhone OS 18_3 like Mac OS X", "Macintosh; Intel Mac OS X 10_15_7"), "MacIntel"],
+    [iphone.replace("iPhone; CPU iPhone", "iPad; CPU"), "iPad"],
+    [androidPhone.replace(" Mobile", ""), "Linux armv8l"],
+    [androidPhone.replace("10; K", "14; SM-X700"), "Linux armv8l"],
+    ["Mozilla/5.0 (Android 14; Tablet; rv:133.0) Gecko/133.0 Firefox/133.0", "Linux armv8l"],
+    [androidPhone, "Win32"],
+    [iphone, "MacIntel"],
+    [androidPhone, "Linux armv8l", { mobile: false, platform: "Android" }],
+    [androidPhone, "Linux armv8l", { mobile: true, platform: "Windows" }],
+    ["", "", { mobile: true, platform: "Android" }],
+    ["Android Mobile", ""],
+  ]) {
+    Object.assign(navigator, { userAgent, platform, userAgentData });
+    assert.equal(devices.isPhone(), false, userAgent);
+  }
+});
+
+test("comprueba el soporte táctil y solo usa el lado corto como apoyo en navegadores antiguos", async t => {
+  const { devices, view, navigator } = await locationFixture(t);
+  navigator.maxTouchPoints = 0;
+  view.ontouchstart = null;
+  assert.equal(devices.isPhone(), false);
+  delete navigator.maxTouchPoints;
+  view.screen = { width: 844, height: 390 };
+  assert.equal(devices.isPhone(), true);
+  delete view.ontouchstart;
+  assert.equal(devices.isPhone(), false);
+  view.screen = { width: 920, height: 904 };
+  view.matchMedia = query => ({ matches: query === "(any-pointer: coarse)" });
+  assert.equal(devices.isPhone(), true);
+  view.navigator = undefined;
+  assert.equal(devices.isPhone(), false);
+});
+
+test("el dispositivo rechazado no solicita ubicación ni envía órdenes u observaciones", async t => {
+  const { navigator, orders, readings, settle, http, auth, worker } = await locationFixture(t);
+  navigator.platform = "Win32";
+  const errors = [];
+  for (const request of [
+    orders.workerOrders(1, "MIS"), orders.workerOrder("id"),
+    orders.workerObservationSummary("id"), orders.addObservations("id", [{ observation: "Revisar" }]),
+  ]) request.subscribe({ error: error => errors.push(error) });
+  await settle();
+  assert.equal(readings.length, 0);
+  http.expectNone(() => true);
+  assert.equal(errors.length, 4);
+  for (const error of errors) {
+    assert.equal(error.status, 403);
+    assert.deepEqual(error.error, { code: "WORKER_LOCATION_DENIED", message: "Información no disponible" });
+  }
+  auth.user.set({ ...worker, subscription: { ...worker.subscription, workerLocationRequired: false } });
+  orders.workerOrder("id").subscribe();
+  http.expectOne(r => r.url.endsWith("/worker-orders/id")).flush({});
+  assert.equal(readings.length, 0);
+});
 
 test("la primera petición tras desactivar o activar la restricción respeta el cambio sin recargar", async t => {
   const { auth, worker, http, orders, readings, fix, settle } = await locationFixture(t);
