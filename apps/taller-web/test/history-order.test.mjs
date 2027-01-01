@@ -1190,7 +1190,7 @@ for (const [Page, path, mode, feature] of [
   });
 }
 
-test("una visita monetaria anterior usa únicamente la proyección de servicio", (t) => {
+test("una visita monetaria anterior sin autorización usa únicamente la proyección de consulta", (t) => {
   const f = fixture(
     t,
     ["orders.edit", "orders.change_status", "orders.manage_payment"],
@@ -1202,6 +1202,7 @@ test("una visita monetaria anterior usa únicamente la proyección de servicio",
     ...order,
     view: "service_history",
     mode: "monetary",
+    actions: undefined,
     paymentStatus: null,
     workPerformed: "Cambio de bomba\nRevisión de mangueras",
   };
@@ -1215,6 +1216,138 @@ test("una visita monetaria anterior usa únicamente la proyección de servicio",
   page.edit();
   page.pay("paid");
   page.changeStatus("completed");
+});
+
+function previousService(t, overrides = {}, {
+  permissions = ["orders.view", "orders.edit", "orders.manage_payment", "orders.change_status"],
+  feature = "history_orders", trackStatus = true,
+} = {}) {
+  const f = fixture(t, permissions, feature, { serviceProjection: true });
+  const user = f.auth.user();
+  f.auth.user = signal({ ...user, subscription: { ...user.subscription, historyTrackOperationalStatus: trackStatus } });
+  const page = f.component(HistoryOrderDetailPage);
+  const visit = {
+    id: "visit", mode: "monetary", view: "service_history", folio: "75", status: "in_progress",
+    paymentStatus: null, externalFolio: "A-75", mileageKm: 58000, workPerformed: "Frenos\nAceite",
+    actions: { edit: true, changePayment: false, allowedStatuses: [] },
+    ...overrides,
+  };
+  f.request("GET", "service-history/visit").flush(visit);
+  return { ...f, page, visit };
+}
+
+test("Historial corrige solo el servicio anterior y actualiza la proyección tras un 204", t => {
+  const { page, visit, request, http } = previousService(t, {}, { trackStatus: false });
+  assert.equal(page.canEdit(), true);
+  assert.equal(page.editRestriction(), "");
+  assert.equal(page.relatedRecordsEditable(), false);
+  assert.equal(page.showStatus(), false);
+  assert.equal(page.showPayment(), false);
+  assert.equal(page.canPay(), false);
+  assert.deepEqual(page.transitions(), []);
+  page.pay("paid");
+  page.changeStatus("completed");
+  page.edit();
+  assert.equal(page.draft(), visit.workPerformed);
+  assert.deepEqual(page.intake.getRawValue(), { externalFolio: "A-75", mileageKm: "58000" });
+  page.intake.patchValue({ externalFolio: "  B   16  ", mileageKm: "0" });
+  page.draft.set("  Cambio de aceite\nRevisión  ");
+  page.refresh();
+  page.saveWork();
+  page.saveWork();
+  const changes = { externalFolio: "B 16", mileageKm: 0, workPerformed: "Cambio de aceite\nRevisión" };
+  request("PATCH", "service-history/monetary/visit", changes).flush(null, { status: 204, statusText: "No Content" });
+  assert.equal(page.editing(), false);
+  assert.equal(page.notice(), "Servicio actualizado.");
+  assert.deepEqual(page.order(), { ...visit, ...changes });
+  request("GET", "service-history/visit").flush({ ...visit, ...changes, actions: undefined, workshopTime: "14:15" });
+  assert.equal(page.canEdit(), false);
+  assert.equal(page.updatedAt(), "2:15 p. m.");
+  http.expectNone(() => true);
+});
+
+test("editar la entrada no reemplaza un trabajo original extenso ni envía campos sin cambios", t => {
+  const { page, visit, request, http } = previousService(t, { workPerformed: "Concepto\n".repeat(500) });
+  page.edit();
+  page.saveWork();
+  assert.equal(page.editing(), false);
+  http.expectNone(() => true);
+  page.edit();
+  page.intake.patchValue({ externalFolio: "", mileageKm: "" });
+  page.saveWork();
+  request("PATCH", "service-history/monetary/visit", { externalFolio: null, mileageKm: null })
+    .flush(null, { status: 204, statusText: "No Content" });
+  request("GET", "service-history/visit").flush(null, { status: 0, statusText: "Offline" });
+  assert.deepEqual(page.order(), { ...visit, externalFolio: null, mileageKm: null });
+  assert.equal(page.editing(), false);
+  assert.ok(page.error());
+});
+
+test("la corrección valida la entrada, protege errores y conserva el borrador para reintentar", t => {
+  const { page, visit, http, request } = previousService(t);
+  page.edit();
+  for (const text of ["   ", "a\u0000b", "a".repeat(4001)]) {
+    page.draft.set(text);
+    page.saveWork();
+    assert.equal(page.validDraft(), false);
+  }
+  page.draft.set("a".repeat(4000));
+  assert.equal(page.validDraft(), true);
+  page.intake.controls.mileageKm.setValue("2147483648");
+  page.saveWork();
+  page.intake.patchValue({ mileageKm: "58000", externalFolio: "f".repeat(51) });
+  page.saveWork();
+  http.expectNone(() => true);
+  page.intake.controls.externalFolio.setValue(visit.externalFolio);
+  page.draft.set("Solo trabajo");
+  page.saveWork();
+  const patch = () => request("PATCH", "service-history/monetary/visit", { workPerformed: "Solo trabajo" });
+  patch().flush({ message: "Pagada, importe 500" }, { status: 400, statusText: "Bad Request" });
+  assert.ok(page.workError());
+  assert.doesNotMatch(page.workError(), /pagada|importe|500/i);
+  assert.equal(page.order(), visit);
+  assert.equal(page.editing(), true);
+  assert.equal(page.draft(), "Solo trabajo");
+  page.saveWork();
+  patch().flush(null, { status: 204, statusText: "No Content" });
+  request("GET", "service-history/visit").flush({ ...visit, workPerformed: "Solo trabajo" });
+  assert.equal(page.workError(), "");
+});
+
+test("el motivo de bloqueo solo menciona el estatus cuando el taller puede verlo", t => {
+  for (const status of ["completed", "cancelled"]) {
+    const { page } = previousService(t, { status, actions: undefined });
+    assert.match(page.editRestriction(), status === "completed" ? /terminada/ : /cancelada/);
+  }
+  for (const status of ["completed", "cancelled", "in_progress"]) {
+    const { page, http } = previousService(t, { status, actions: undefined }, { trackStatus: false });
+    assert.ok(page.editRestriction());
+    assert.doesNotMatch(page.editRestriction(), /terminada|cancelada|pag|importe|costo|precio/i);
+    page.edit();
+    page.saveWork();
+    assert.equal(page.editing(), false);
+    http.expectNone(() => true);
+  }
+  const viewer = previousService(t, {}, { permissions: ["orders.view"] });
+  assert.match(viewer.page.editRestriction(), /permiso/);
+  const essential = previousService(t, {}, { feature: "service_orders" });
+  assert.equal(essential.page.canEdit(), false);
+  assert.match(essential.page.editRestriction(), /Órdenes/);
+});
+
+test("cambiar de taller cancela la corrección anterior y elimina el borrador", t => {
+  const { auth, page, request } = previousService(t);
+  page.edit();
+  page.draft.set("Borrador");
+  page.saveWork();
+  const patch = request("PATCH", "service-history/monetary/visit", { workPerformed: "Borrador" });
+  auth.user.update(user => ({ ...user, companyId: "otro" }));
+  auth.contextUpdated.next();
+  assert.equal(patch.cancelled, true);
+  assert.equal(page.order(), null);
+  assert.equal(page.draft(), "");
+  assert.equal(page.editing(), false);
+  request("GET", "service-history/visit").flush(null, { status: 404, statusText: "Not Found" });
 });
 
 test("Historial valida el kilometraje y envía cero y el folio normalizado", (t) => {

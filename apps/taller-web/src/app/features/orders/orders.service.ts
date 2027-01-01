@@ -28,6 +28,8 @@ import {
   WorkerObservationSummary,
 } from "./order.models";
 
+type ServiceChanges = Partial<OrderIntake> & { workPerformed?: string };
+
 @Injectable({ providedIn: "root" })
 export class OrdersService {
   private readonly http = inject(HttpClient);
@@ -94,6 +96,13 @@ export class OrdersService {
     );
   }
 
+  correctServiceVisit(id: string, changes: ServiceChanges) {
+    return this.http.patch<void>(
+      `${environment.apiUrl}/service-history/monetary/${encodeURIComponent(id)}`,
+      changes,
+    );
+  }
+
   historyOrder(id: string) {
     return this.http.get<HistoryOrder>(this.historyUrl + "/" + id);
   }
@@ -122,10 +131,7 @@ export class OrdersService {
       );
   }
 
-  updateHistoryOrder(
-    id: string,
-    changes: Partial<OrderIntake> & { workPerformed?: string },
-  ) {
+  updateHistoryOrder(id: string, changes: ServiceChanges) {
     return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, changes);
   }
 

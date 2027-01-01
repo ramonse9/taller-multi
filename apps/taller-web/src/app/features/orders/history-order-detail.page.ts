@@ -16,7 +16,7 @@ import { formatShortDate } from "../../core/dates/date-format";
 import { formatMileageKm } from "./mileage-format";
 import { RouterLink } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { Observable, takeUntil } from "rxjs";
+import { map, Observable, takeUntil } from "rxjs";
 import { apiErrorMessage } from "../../core/http/api-error";
 import {
   HistoryOrder,
@@ -45,10 +45,16 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
   readonly observations = computed(() => adminObservations(this.auth, this.order()?.observations));
   readonly paymentError = signal("");
   readonly statusError = signal("");
+  readonly workError = signal("");
   readonly intake = new OrderIntakeForm();
   readonly editing = signal(false);
   readonly draft = signal("");
-  readonly validDraft = computed(() => validHistoryWork(this.draft()));
+  // An original service can combine many lines. Validate only a replacement text.
+  readonly validDraft = computed(() => {
+    const order = this.order();
+    return (order?.mode === "monetary" && this.draft() === order.workPerformed) ||
+      validHistoryWork(this.draft());
+  });
   readonly resultsPath = this.auth.hasFeature("history_orders") ? "/orders" : "/history";
   readonly payments = HISTORY_PAYMENT_NAMES;
   readonly statuses = ORDER_STATUS_NAMES;
@@ -75,11 +81,28 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
   readonly showPayment = computed(() => {
     const order = this.order();
     return order?.mode === "monetary"
-      ? this.auth.user()?.subscription?.planCode !== "history" || this.auth.user()?.subscription?.historyTrackPayment === true
+      ? this.auth.user()?.subscription?.planCode !== "history" && this.auth.hasFeature("service_orders")
       : order?.tracking?.paymentEnabled === true;
   });
-  readonly canEdit = computed(() => this.simpleDetail() &&
-    this.order()?.actions?.edit === true && this.auth.hasPermission("orders.edit"));
+  readonly canEdit = computed(() => {
+    const order = this.order();
+    if (order?.actions?.edit !== true || !this.auth.hasPermission("orders.edit")) return false;
+    if (order.mode === "simple") return this.auth.hasFeature("history_orders") || this.auth.hasFeature("service_orders");
+    return order.view === "service_history" && this.auth.hasFeature("history_orders") &&
+      this.auth.user()?.subscription?.planCode === "history" && order.status === "in_progress";
+  });
+  readonly editRestriction = computed(() => {
+    const order = this.order();
+    if (!order || this.canEdit()) return "";
+    if (!this.auth.hasPermission("orders.edit")) return "Tu cuenta no tiene permiso para editar el servicio.";
+    if (this.showStatus()) {
+      if (order.status === "cancelled") return "No se puede editar el servicio de una orden cancelada.";
+      if (order.status === "completed") return "No se puede editar el servicio de una orden terminada.";
+    }
+    if (order.mode === "monetary" && this.auth.hasFeature("service_orders"))
+      return "Para editar el servicio, abre la orden desde Órdenes.";
+    return "Las restricciones de esta orden impiden editar el servicio desde Historial.";
+  });
   readonly canPay = computed(() => this.simpleDetail() && this.showPayment() &&
     this.order()?.actions?.changePayment === true &&
     (this.auth.hasPermission("orders.manage_payment") || this.auth.hasPermission("orders.edit")));
@@ -112,6 +135,7 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
     this.intake.load({ externalFolio: null, mileageKm: null });
     this.paymentError.set("");
     this.statusError.set("");
+    this.workError.set("");
   }
 
   protected override assignmentBlocked(): boolean {
@@ -119,8 +143,9 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
   }
 
   edit() {
-    if (!this.canEdit()) return;
+    if (!this.canEdit() || this.saving() || this.hasDraft()) return;
     const order = this.order()!;
+    this.workError.set("");
     this.intake.load(order);
     this.draft.set(order.workPerformed);
     this.editing.set(true);
@@ -130,14 +155,17 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
     if (!order || !this.editing() || !this.canEdit() || !this.validDraft() || this.intake.invalid) return;
     const changes = this.intake.changes();
     const workPerformed = this.draft().trim();
-    if (workPerformed === order.workPerformed && !Object.keys(changes).length) {
+    const workChanged = workPerformed !== order.workPerformed.trim();
+    if (!workChanged && !Object.keys(changes).length) {
       this.editing.set(false);
       return;
     }
-    this.update(order, this.orders.updateHistoryOrder(order.id, {
-      ...changes,
-      ...(workPerformed !== order.workPerformed ? { workPerformed } : {}),
-    }));
+    const correction = { ...changes, ...(workChanged ? { workPerformed } : {}) };
+    const request = order.mode === "simple"
+      ? this.orders.updateHistoryOrder(order.id, correction)
+      // A 204 confirms the correction even if a pending draft defers the refresh.
+      : this.orders.correctServiceVisit(order.id, correction).pipe(map(() => ({ ...order, ...correction })));
+    this.update(order, request, this.workError);
   }
   pay(payment: HistoryPaymentStatus) {
     const order = this.order();
@@ -179,11 +207,13 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
   }
   private update(
     current: HistoryOrder | ServiceVisit,
-    request: Observable<HistoryOrder>,
+    request: Observable<HistoryOrder | ServiceVisit>,
     errorTarget = this.error,
   ) {
-    if (this.saving() || current.mode !== "simple") return;
+    if (this.saving()) return;
+    const correcting = this.editing();
     this.beginSaving();
+    this.notice.set("");
     errorTarget.set("");
     request.pipe(takeUntil(this.orderChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (order) => {
@@ -192,10 +222,16 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
         this.dismissCancellation();
         this.saving.set(false);
         this.editing.set(false);
+        if (correcting) {
+          this.showNotice("Servicio actualizado.");
+          if (current.mode === "monetary") this.refresh();
+        }
       },
       error: (err: unknown) => {
         if (this.order() !== current) return;
-        errorTarget.set(apiErrorMessage(err, "No pudimos actualizar la orden."));
+        errorTarget.set(current.mode === "monetary"
+          ? "No pudimos guardar los cambios. Vuelve a intentarlo o descarta los cambios y actualiza la orden."
+          : apiErrorMessage(err, "No pudimos actualizar la orden."));
         this.saving.set(false);
       },
     });

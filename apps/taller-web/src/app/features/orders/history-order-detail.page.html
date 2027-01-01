@@ -133,8 +133,11 @@
       <button type="button" class="client-action min-h-11 cursor-pointer disabled:cursor-wait" (click)="edit()" [disabled]="saving()">Editar servicio</button>
       }
     </div>
-    @if (editing()) {
-    <fieldset [disabled]="saving()"><app-order-intake-fields [form]="intake" /></fieldset>
+    @if (editRestriction()) {
+    <p class="text-sm text-[var(--muted)]">{{ editRestriction() }}</p>
+    }
+    @if (editing() && canEdit()) {
+    <fieldset class="min-w-0" [disabled]="saving()"><app-order-intake-fields [form]="intake" /></fieldset>
     <label for="edit-work">Corregir trabajo realizado</label>
     <textarea
       id="edit-work"
@@ -143,12 +146,17 @@
       rows="5"
       [value]="draft()"
       (input)="draft.set(work.value)"
+      [attr.aria-invalid]="!validDraft()"
+      [attr.aria-describedby]="validDraft() ? null : 'edit-work-error'"
       [disabled]="saving()"
     ></textarea>
     @if (!validDraft()) {
-    <p role="alert">
+    <p class="field-error" id="edit-work-error" role="alert">
       Escribe un trabajo de entre 1 y 4000 caracteres con contenido.
     </p>
+    }
+    @if (workError()) {
+    <p class="field-error" role="alert">{{ workError() }}</p>
     }
     <div class="flex flex-wrap gap-2">
       <button
