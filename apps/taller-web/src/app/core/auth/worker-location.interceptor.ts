@@ -4,6 +4,7 @@ import { catchError, from, map, of, switchMap, throwError } from "rxjs";
 import { environment } from "../../../environments/environment";
 import { canAccessWorkerOrders } from "./auth.models";
 import { AuthService } from "./auth.service";
+import { PhoneDeviceService } from "./phone-device.service";
 import {
   LocationReadError,
   WorkerLocationService,
@@ -47,11 +48,14 @@ export const workerLocationInterceptor: HttpInterceptorFn = (request, next) => {
   if (!isWorkerRequest(request.method, request.url)) return next(request);
   const auth = inject(AuthService);
   if (!canAccessWorkerOrders(auth.user())) return next(request);
+  const devices = inject(PhoneDeviceService);
   const locations = inject(WorkerLocationService);
 
   return auth.reloadWorkerContext().pipe(
     switchMap((user) => {
-      if (user.subscription?.workerLocationRequired !== true) return of(request);
+      if (user.subscription?.workerLocationRequired !== true)
+        return of(request);
+      if (!devices.isPhone()) return locationFailure(new LocationReadError());
       return from(locations.read(user)).pipe(
         catchError(locationFailure),
         map((reading) => {

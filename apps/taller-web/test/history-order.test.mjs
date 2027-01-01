@@ -2879,7 +2879,7 @@ async function locationFixture(t) {
       orderAssignment: { enabled: true, workerAccessEnabled: true } },
   };
   const auth = {
-    user: signal(worker), token: "original",
+    user: signal(worker), token: "original", contextUpdated: new Subject(),
     reloadWorkerContext() { return of(this.user()); },
     refreshAccessToken() { this.token = "nuevo"; return of(this.token); },
   };
@@ -2887,6 +2887,10 @@ async function locationFixture(t) {
     ...provideHttpClientTesting(),
     { provide: DOCUMENT, useValue: { defaultView: view } },
     { provide: AuthService, useValue: auth },
+    { provide: ActivatedRoute, useValue: {
+      snapshot: {}, paramMap: of(convertToParamMap({ id: "visit" })),
+    } },
+    { provide: Router, useValue: { navigate() {} } },
     { provide: PhoneDeviceService, useFactory: () => new PhoneDeviceService() },
     { provide: WorkerLocationService, useFactory: () => new WorkerLocationService() },
     { provide: HttpClient, useFactory: () => {
@@ -2906,7 +2910,9 @@ async function locationFixture(t) {
   });
   return {
     http, auth, readings, fix, navigator, view, worker, api: environment.apiUrl,
+    component: Type => runInInjectionContext(injector, () => new Type()),
     devices: injector.get(PhoneDeviceService),
+    locations: injector.get(WorkerLocationService),
     orders: injector.get(OrdersService), client: injector.get(HttpClient),
     settle: () => new Promise(resolve => setImmediate(resolve)),
   };
@@ -2972,7 +2978,8 @@ test("comprueba el soporte táctil y solo usa el lado corto como apoyo en navega
 });
 
 test("el dispositivo rechazado no solicita ubicación ni envía órdenes u observaciones", async t => {
-  const { navigator, orders, readings, settle, http, auth, worker } = await locationFixture(t);
+  const { navigator, orders, readings, settle, http, auth, worker, locations } = await locationFixture(t);
+  const read = t.mock.method(locations, "read");
   navigator.platform = "Win32";
   const errors = [];
   for (const request of [
@@ -2981,6 +2988,7 @@ test("el dispositivo rechazado no solicita ubicación ni envía órdenes u obser
   ]) request.subscribe({ error: error => errors.push(error) });
   await settle();
   assert.equal(readings.length, 0);
+  assert.equal(read.mock.callCount(), 0);
   http.expectNone(() => true);
   assert.equal(errors.length, 4);
   for (const error of errors) {
@@ -3053,7 +3061,8 @@ test("ubicación comparte solo una lectura pendiente entre órdenes y observacio
 });
 
 test("ubicación excluye otros roles, sesiones sin restricción, autenticación y destinos externos", async t => {
-  const { client, http, auth, worker, readings, api } = await locationFixture(t);
+  const { client, http, auth, worker, readings, api, devices } = await locationFixture(t);
+  const detect = t.mock.method(devices, "isPhone");
   for (const path of ["/auth/login", "/auth/me", "/auth/refresh", "/auth/logout", "/users/me/password",
     "/worker-orders-extra", "/worker-orders/../auth/me", "/orders", "/worker-orders/id/pdf"]) {
     client.get(api + path).subscribe();
@@ -3070,6 +3079,7 @@ test("ubicación excluye otros roles, sesiones sin restricción, autenticación 
     auth.user.set(user);
     client.get(api + "/worker-orders").subscribe();
   }
+  assert.equal(detect.mock.callCount(), 0);
   assert.equal(readings.length, 0);
   for (const req of http.match(() => true)) {
     assert.ok(!req.request.headers.keys().some(key => /^x-worker-/i.test(key)));
@@ -3692,6 +3702,75 @@ test("el diálogo consulta bajo demanda, cancela al cerrar y limpia los datos al
   assert.equal(dialog.order(), null);
   assert.deepEqual(dialog.groups(), []);
   assert.equal(dialog.lastCapture(), "");
+});
+
+test("el interceptor oculta el detalle al bloquear el dispositivo y recupera el borrador sin enviarlo", async t => {
+  const f = await locationFixture(t);
+  const page = f.component(WorkerOrderDetailPage);
+  const get = () => f.http.expectOne(r => r.method === "GET" && r.url.endsWith("/worker-orders/visit"));
+  const detail = {
+    id: "visit", mode: "simple", canAddObservations: true,
+    observations: [{ id: "prev", observation: "Privada" }],
+  };
+  f.readings[0].success(f.fix());
+  await f.settle();
+  get().flush(detail);
+  page.edit();
+  page.rows.at(0).setValue("  Texto pendiente\nsegunda línea  ");
+  page.form.markAsDirty();
+  const draft = page.rows.getRawValue();
+
+  const platform = f.navigator.platform;
+  f.navigator.platform = "Win32";
+  page.save();
+  assert.equal(page.order(), null);
+  assert.equal(page.saving(), false);
+  assert.equal(page.restriction(), "Información no disponible");
+  page.load();
+  assert.equal(f.readings.length, 1);
+  f.http.expectNone(() => true);
+
+  f.navigator.platform = platform;
+  page.load();
+  f.readings[1].success(f.fix());
+  await f.settle();
+  assert.equal(page.order(), null);
+  assert.equal(page.restriction(), "Información no disponible");
+  get().flush({ ...detail, observations: [] });
+  assert.equal(page.restriction(), null);
+  assert.deepEqual(page.order().observations, []);
+  assert.equal(page.editing(), true);
+  assert.ok(page.form.dirty);
+  assert.deepEqual(page.rows.getRawValue(), draft);
+  f.http.expectNone(() => true);
+});
+
+test("el bloqueo del dispositivo cierra el diálogo y oculta Mis órdenes hasta revalidar el acceso", async t => {
+  const f = await locationFixture(t);
+  const page = f.component(WorkerOrdersPage);
+  const dialog = f.component(ObservationDialogComponent);
+  dialog.workerAccessDenied.subscribe(error => page.handleError(error));
+  const list = () => f.http.expectOne(r => r.url.endsWith("/worker-orders"));
+  const row = { id: "visit", observationCount: 1 };
+  f.readings[0].success(f.fix());
+  await f.settle();
+  list().flush({ items: [row], hasNextPage: false });
+  f.navigator.platform = "Win32";
+  dialog.open(row);
+  assert.equal(dialog.order(), null);
+  assert.equal(dialog.summary(), null);
+  assert.equal(page.result(), null);
+  assert.equal(page.restriction(), "Información no disponible");
+  f.http.expectNone(() => true);
+
+  f.auth.user.update(user => ({
+    ...user, subscription: { ...user.subscription, workerLocationRequired: false },
+  }));
+  page.load(page.page());
+  list().flush({ items: [row], hasNextPage: false });
+  assert.equal(page.restriction(), null);
+  assert.deepEqual(page.result().items, [row]);
+  assert.equal(f.readings.length, 1);
 });
 
 test("ubicación cierra el diálogo y oculta el listado hasta revalidar la búsqueda y la página", t => {
