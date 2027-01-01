@@ -2317,6 +2317,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await request('GET', summary, { token: eva.token })).status).toBe(403);
       expect((await submit(finished.id, eva.token)).status).toBe(403);
       const headers = {
+        'User-Agent':
+          'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1',
         'X-Worker-Latitude': '15',
         'X-Worker-Longitude': '-100',
         'X-Worker-Accuracy': '5',
@@ -3089,7 +3091,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
   });
 
   it.each(['history', 'essential'] as const)(
-    'verifica la ubicación en cada petición de Mis órdenes y observaciones en %s',
+    'verifica el teléfono y la ubicación en cada petición de Mis órdenes y observaciones en %s',
     async (planCode) => {
       const { workshop, path } = await workerOrderSetup(planCode, 'Validación geográfica');
       const local = await workshop('radio' + planCode);
@@ -3108,11 +3110,22 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const detail = list + '/' + own.id;
       const observations = detail + '/observations';
       const body = { items: [{ observation: 'Prueba de acceso' }] };
-      const headers = () => ({
+      const desktop = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0.0.0 Safari/537.36',
+        'Sec-CH-UA-Mobile': '?0',
+      };
+      const location = () => ({
         'X-Worker-Latitude': String(point.latitude),
         'X-Worker-Longitude': String(point.longitude),
         'X-Worker-Accuracy': '50',
         'X-Worker-Timestamp': String(Date.now()),
+      });
+      const headers = () => ({
+        ...location(),
+        'User-Agent':
+          'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+        'Sec-CH-UA-Mobile': '?1',
       });
       const north = (meters: number, accuracy = 50) => ({
         ...headers(),
@@ -3131,7 +3144,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       };
 
       const token = ana.token;
-      expect((await request('GET', list, { token })).status).toBe(200);
+      expect((await request('GET', list, { token, headers: desktop })).status).toBe(200);
       await configure({ enabled: true, ...point });
       // This helper logs in, changes the temporary password and logs in again without location.
       const eva = await local.worker('eva');
@@ -3154,16 +3167,23 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         for (const meters of [79, 80]) {
           expect((await request('GET', url, { token, headers: north(meters) })).status).toBe(200);
         }
+        denied(await request('GET', url, { token, headers: { ...location(), ...desktop } }), url);
+        denied(await request('GET', url, { token, headers: location() }), url);
         denied(await request('GET', url, { token, headers: north(81) }), url);
         denied(await request('GET', url, { token, headers: north(79, 50.01) }), url);
         denied(await request('GET', url, { token }), url);
       }
-      for (const missing of Object.keys(headers())) {
+      for (const missing of Object.keys(location())) {
         const incomplete: Record<string, string> = headers();
         delete incomplete[missing];
         denied(await request('GET', detail, { token, headers: incomplete }), detail);
       }
-      for (const invalid of [
+      const invalidHeaders: Record<string, string>[] = [
+        desktop,
+        { 'User-Agent': 'Mozilla/5.0 (Android 14; Tablet; rv:133.0) Gecko/133.0 Firefox/133.0' },
+        { 'User-Agent': '' },
+        { 'Sec-CH-UA-Mobile': '?0' },
+        { 'Sec-CH-UA-Platform': '"Windows"' },
         { 'X-Worker-Latitude': '' },
         { 'X-Worker-Latitude': '12.3456, 12.3456' },
         { 'X-Worker-Longitude': '-103.4567x' },
@@ -3172,7 +3192,8 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         { 'X-Worker-Accuracy': '50.01' },
         { 'X-Worker-Timestamp': String(Date.now() - 61_000) },
         { 'X-Worker-Timestamp': String(Date.now() + 60_000) },
-      ]) {
+      ];
+      for (const invalid of invalidHeaders) {
         denied(
           await request('POST', observations, {
             token,
@@ -3183,13 +3204,24 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         );
       }
       denied(await request('POST', observations, { token, body }), observations);
-      denied(await request('POST', observations, { token, headers: north(81), body }), observations);
+      denied(
+        await request('POST', observations, { token, headers: north(81), body }),
+        observations,
+      );
       expect((await request('GET', observations, { token, headers: headers() })).body).toEqual({
         observations: [],
       });
       expect(
         (await request('POST', observations, { token, headers: north(80), body })).status,
       ).toBe(201);
+      denied(
+        await request('POST', observations, {
+          token,
+          headers: { ...location(), ...desktop },
+          body,
+        }),
+        observations,
+      );
       denied(await request('GET', observations, { token }), observations);
       for (const url of [list + '/' + outside.id, detail]) {
         const actor = url === detail ? eva.token : token;
@@ -3236,7 +3268,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
         ).status,
       ).toBe(204);
       await configure({ enabled: false });
-      expect((await request('GET', list, { token })).status).toBe(200);
+      expect((await request('GET', list, { token, headers: desktop })).status).toBe(200);
     },
   );
 

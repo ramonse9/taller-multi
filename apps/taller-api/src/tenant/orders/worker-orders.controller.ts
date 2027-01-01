@@ -44,7 +44,7 @@ import { WorkerOrdersService } from './worker-orders.service';
 ])
 @ApiForbiddenResponse({
   description:
-    'Si la sesión requiere ubicación, envía los cuatro encabezados en cada petición. Si falla la validación se devuelve WORKER_LOCATION_DENIED.',
+    'Si el taller restringe el acceso por ubicación, cada petición requiere un teléfono celular y los cuatro encabezados de ubicación. Si falla la validación se devuelve WORKER_LOCATION_DENIED.',
 })
 @UseGuards(JwtAuthGuard, RolesGuard, WorkerLocationGuard)
 @Roles(PlatformRole.Worker)

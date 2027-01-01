@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { AuthenticatedUser } from '../common/types/authenticated-user';
 import { PlatformRole } from '../platform-users/entities/platform-user.entity';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { PhoneDeviceService } from './phone-device.service';
 import { WORKER_LOCATION_HEADERS, WorkerLocationDeniedException } from './worker-location.http';
 import { WorkerLocationService } from './worker-location.service';
 
@@ -17,6 +18,7 @@ export class WorkerLocationGuard implements CanActivate {
   constructor(
     private readonly subscriptions: SubscriptionsService,
     private readonly locations: WorkerLocationService,
+    private readonly devices: PhoneDeviceService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -31,7 +33,9 @@ export class WorkerLocationGuard implements CanActivate {
 
     const workshop = await this.subscriptions.workerLocationSettings(user.companyId);
     if (workshop?.enabled === false) return true;
-    if (!workshop?.enabled) throw new WorkerLocationDeniedException();
+    if (!workshop?.enabled || !this.devices.isPhone(headers)) {
+      throw new WorkerLocationDeniedException();
+    }
 
     const allowed = this.locations.isAllowed(workshop, {
       latitude: numberHeader(headers[WORKER_LOCATION_HEADERS.latitude]),
