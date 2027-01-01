@@ -2524,6 +2524,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
     }
     expect(await snapshot()).toEqual(before);
     await changePlan('essential');
+    expect(await snapshot()).toEqual(before);
     const restored = await request<OrderResponse>('GET', path, { token });
     expect(restored.body.items).toEqual(original.body.items);
     expect(restored.body.total).toEqual(original.body.total);
@@ -2642,6 +2643,7 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       expect((await assign(null)).status).toBe(204);
       expect(await snapshot()).toEqual({ ...completed, assignee: null });
       await switchPlan(planCode);
+      expect(await snapshot()).toEqual({ ...completed, assignee: null });
       expect((await request('GET', detail, { token })).body).toMatchObject({
         assignee: null,
         status: 'completed',
@@ -7170,9 +7172,10 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       historyTrackOperationalStatus: false,
       historyTrackPayment: false,
     });
-    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual(
-      unknownDisabled.body,
-    );
+    expect((await request('GET', `/history-orders/${untracked.body.id}`, { token })).body).toEqual({
+      ...unknownDisabled.body,
+      workshopTime,
+    });
     expect((await request('GET', `/history-orders/${paidId}`, { token })).body).toMatchObject({
       status: 'completed',
       paymentStatus: 'paid',
