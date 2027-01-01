@@ -1,5 +1,10 @@
 <main class="mx-auto grid max-w-5xl gap-4 px-4 py-6 sm:px-8 sm:py-8">
   <a class="client-action w-fit" [routerLink]="resultsPath" queryParamsHandling="preserve">← Volver a resultados</a>
+  @if (notice()) {
+    <p role="status" class="bg-[#cfe9da] px-4 py-3 text-sm text-[#245b3b] dark:bg-[#294e42] dark:text-[#c9f0df]">
+      ✓ {{ notice() }}
+    </p>
+  }
   @if (error()) {
   <p class="form-error" role="alert">
     {{ error() }}
@@ -23,9 +28,9 @@
   </header>
     @if (assignment(); as settings) {
       <section class="form-card-tw min-w-0 p-5">
-        @if (canEdit()) {
+        @if (canAssign()) {
           <app-order-assignee-select [value]="visit.assignee?.id ?? ''" [confirm]="true"
-            [required]="settings.assigneeRequired && !!visit.assignee" [busy]="saving() || editing()" (selected)="setAssignee($event)" />
+            [required]="settings.assigneeRequired && !!visit.assignee" [busy]="saving() || assignmentBlocked()" (selected)="setAssignee($event)" />
         } @else {
           <span class="detail-label">Responsable</span>
           <strong class="break-words">{{ visit.assignee?.fullName ?? 'Sin asignar' }}</strong>

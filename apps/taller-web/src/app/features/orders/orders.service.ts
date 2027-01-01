@@ -81,6 +81,13 @@ export class OrdersService {
     );
   }
 
+  assignResponsible(mode: "simple" | "monetary", id: string, assigneeId: string | null) {
+    return this.http.patch<void>(
+      `${environment.apiUrl}/service-history/${mode}/${encodeURIComponent(id)}/assignee`,
+      { assigneeId },
+    );
+  }
+
   serviceVisit(id: string) {
     return this.http.get<ServiceVisit>(
       environment.apiUrl + "/service-history/" + id,
@@ -117,7 +124,7 @@ export class OrdersService {
 
   updateHistoryOrder(
     id: string,
-    changes: Partial<OrderIntake> & { workPerformed?: string; assigneeId?: string | null },
+    changes: Partial<OrderIntake> & { workPerformed?: string },
   ) {
     return this.http.patch<HistoryOrder>(this.historyUrl + "/" + id, changes);
   }

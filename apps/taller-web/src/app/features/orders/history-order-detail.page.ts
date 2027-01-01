@@ -1,5 +1,5 @@
 import { OrderRefreshComponent } from "./order-refresh.component";
-import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
+import { OrderAssigneeSelectComponent } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { Client } from "../clients/client.models";
@@ -42,7 +42,6 @@ import { OrderRemindersPanelComponent } from './order-reminders-panel.component'
 export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | ServiceVisit> {
   @ViewChild("cancelDialog") private cancelDialog?: ElementRef<HTMLDialogElement>;
   readonly confirmingCancellation = signal(false);
-  readonly assignment = workshopAssignment(this.auth);
   readonly observations = computed(() => adminObservations(this.auth, this.order()?.observations));
   readonly paymentError = signal("");
   readonly statusError = signal("");
@@ -115,11 +114,8 @@ export class HistoryOrderDetailPage extends OrderDetailBase<HistoryOrder | Servi
     this.statusError.set("");
   }
 
-  setAssignee(value: string) {
-    const order = this.order();
-    if (!order || !this.assignment() || !this.canEdit() || this.editing() || value === (order.assignee?.id ?? "") ||
-        (!value && this.assignment()?.assigneeRequired)) return;
-    this.update(order, this.orders.updateHistoryOrder(order.id, { assigneeId: value || null }));
+  protected override assignmentBlocked(): boolean {
+    return this.hasDraft();
   }
 
   edit() {

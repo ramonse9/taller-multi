@@ -28,14 +28,15 @@ import {
 } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { apiErrorMessage } from "../../core/http/api-error";
-import { OrderAssigneeSelectComponent } from "./order-assignee-select.component";
+import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
+import type { ServiceVisit } from "./order.models";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { OrderRemindersPanelComponent } from "./order-reminders-panel.component";
 import { OrdersService } from "./orders.service";
 
 @Directive()
 export abstract class OrderDetailBase<
-  T extends { id: string; workshopTime?: string },
+  T extends Pick<ServiceVisit, "id" | "mode" | "status" | "assignee" | "workshopTime">,
 > {
   protected readonly route = inject(ActivatedRoute);
   protected readonly orders = inject(OrdersService);
@@ -46,6 +47,15 @@ export abstract class OrderDetailBase<
   private readFailed = false;
   readonly auth = inject(AuthService);
   readonly order = signal<T | null>(null);
+  readonly assignment = workshopAssignment(this.auth);
+  readonly canAssign = computed(() => {
+    const order = this.order();
+    return !!order && order.status !== "cancelled" && !!this.assignment() &&
+      this.auth.hasPermission("orders.edit") &&
+      (this.auth.hasFeature("history_orders") || this.auth.hasFeature("service_orders"));
+  });
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+  readonly notice = signal("");
   readonly error = signal("");
   readonly saving = signal(false);
   readonly updatedAt = signal("");
@@ -67,9 +77,11 @@ export abstract class OrderDetailBase<
   protected abstract fetchOrder(id: string): Observable<T>;
   protected abstract resetDetail(): void;
   protected abstract hasDraft(): boolean;
+  protected assignmentBlocked(): boolean { return false; }
   protected onLoaded(_order: T): void {}
 
   protected watchOrder(): void {
+    this.destroyRef.onDestroy(() => clearTimeout(this.noticeTimer));
     this.watchReturn();
     let context = this.accessContext();
     this.route.paramMap
@@ -130,6 +142,8 @@ export abstract class OrderDetailBase<
     this.orderChanged.next();
     this.readFailed = false;
     this.order.set(null);
+    clearTimeout(this.noticeTimer);
+    this.notice.set("");
     this.updatedAt.set("");
     this.error.set("");
     this.saving.set(false);
@@ -140,7 +154,7 @@ export abstract class OrderDetailBase<
     return !!(
       this.saving() ||
       this.hasDraft() ||
-      this.assignee?.draft() !== this.assignee?.value() ||
+      (this.assignee && this.assignee.draft() !== (this.order()?.assignee?.id ?? "")) ||
       this.contacts?.some(
         (c) => c.loading() || !!c.editingClient() || !!c.editingVehicle(),
       ) ||
@@ -154,6 +168,44 @@ export abstract class OrderDetailBase<
     this.read?.unsubscribe();
     this.readFailed = false;
     this.saving.set(true);
+  }
+
+  protected showNotice(message: string): void {
+    clearTimeout(this.noticeTimer);
+    this.notice.set(message);
+    this.noticeTimer = setTimeout(() => this.notice.set(""), 3000);
+  }
+
+  setAssignee(value: string): void {
+    const order = this.order();
+    if (
+      !order || !this.canAssign() || this.saving() || this.assignmentBlocked() ||
+      value === (order.assignee?.id ?? "") ||
+      (!value && this.assignment()?.assigneeRequired)
+    ) return;
+    const selected = value
+      ? this.assignee?.options().find(person => person.id === value && person.isActive)
+      : null;
+    if (this.assignee && value && !selected) return;
+    this.beginSaving();
+    this.notice.set("");
+    this.error.set("");
+    this.orders.assignResponsible(order.mode, order.id, value || null).pipe(
+      takeUntil(this.orderChanged),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.saving.set(false)),
+    ).subscribe({
+      next: () => {
+        // The API returns 204. Reflect the confirmed choice even if a draft defers the GET.
+        if (selected !== undefined) {
+          this.order.update(current => current && { ...current, assignee: selected });
+        }
+        this.saving.set(false);
+        this.showNotice("Responsable actualizado.");
+        this.refresh();
+      },
+      error: err => this.error.set(apiErrorMessage(err, "No pudimos actualizar el responsable.")),
+    });
   }
 
   refresh(background = false): void {

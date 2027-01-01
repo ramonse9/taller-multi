@@ -1,5 +1,5 @@
 import { OrderRefreshComponent } from "./order-refresh.component";
-import { OrderAssigneeSelectComponent, workshopAssignment } from "./order-assignee-select.component";
+import { OrderAssigneeSelectComponent } from "./order-assignee-select.component";
 import { OrderContactEditorComponent } from "./order-contact-editor.component";
 import { formatCustomerPhone } from "./order-list-customer.component";
 import { Client } from "../clients/client.models";
@@ -52,9 +52,7 @@ import { OrderRemindersPanelComponent } from './order-reminders-panel.component'
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
-  private noticeTimer?: ReturnType<typeof setTimeout>;
   readonly theme = inject(ThemeService);
-  readonly assignment = workshopAssignment(this.auth);
   readonly observations = computed(() => adminObservations(this.auth, this.order()?.observations));
   readonly formatShortDate = formatShortDate;
   readonly formatCustomerPhone = formatCustomerPhone;
@@ -65,7 +63,6 @@ export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
     this.order.update(order => order?.vehicle.id === vehicle.id ? { ...order, vehicle: { ...order.vehicle, ...vehicle } } : order);
   }
   readonly formatMileageKm = formatMileageKm;
-  readonly notice = signal("");
   readonly statusSelection = new FormControl<OrderStatus>("in_progress", {
     nonNullable: true,
   });
@@ -112,7 +109,6 @@ export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
 
   ngOnInit(): void {
     this.watchOrder();
-    this.destroyRef.onDestroy(() => clearTimeout(this.noticeTimer));
   }
 
   protected fetchOrder(id: string) {
@@ -126,29 +122,10 @@ export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
   protected resetDetail() {
     this.note.reset();
     this.statusSelection.reset();
-    clearTimeout(this.noticeTimer);
-    this.notice.set("");
   }
 
   protected override onLoaded(order: Order) {
     this.statusSelection.setValue(order.status, { emitEvent: false });
-  }
-
-  readonly canAssign = computed(() => !!this.assignment() && this.auth.hasPermission("orders.edit") &&
-    this.order()?.status === "in_progress" && !this.order()?.isPaid);
-
-  setAssignee(value: string) {
-    const order = this.order();
-    if (!order || !this.canAssign() || this.saving() || value === (order.assignee?.id ?? "") ||
-        (!value && this.assignment()?.assigneeRequired)) return;
-    this.beginSaving();
-    this.error.set("");
-    this.orders.update(order.id, { assigneeId: value || null }).pipe(
-      finalize(() => this.saving.set(false)), takeUntil(this.orderChanged), takeUntilDestroyed(this.destroyRef),
-    ).subscribe({
-      next: updated => { this.order.set(updated); this.showNotice("Responsable actualizado."); },
-      error: err => this.error.set(apiErrorMessage(err, "No pudimos actualizar el responsable.")),
-    });
   }
 
   changeStatus(): void {
@@ -318,11 +295,5 @@ export class OrderDetailPage extends OrderDetailBase<Order> implements OnInit {
       return "Costo real FIFO";
     }
     return item.productServiceId ? "Costo de referencia" : "Costo capturado";
-  }
-
-  private showNotice(message: string): void {
-    clearTimeout(this.noticeTimer);
-    this.notice.set(message);
-    this.noticeTimer = setTimeout(() => this.notice.set(""), 3000);
   }
 }

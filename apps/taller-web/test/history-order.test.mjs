@@ -609,7 +609,7 @@ for (const [Page, path, mode] of [
   test(path + " una lectura automática no oculta un fallo al guardar el responsable", t => {
     const { document, page, request, initial } = detail(t);
     page.setAssignee("eva");
-    request("PATCH", path, { assigneeId: "eva" }).flush(
+    request("PATCH", "service-history/" + mode + "/visit/assignee", { assigneeId: "eva" }).flush(
       { message: "No se pudo asignar al responsable." },
       { status: 409, statusText: "Conflict" },
     );
@@ -740,6 +740,39 @@ for (const [Page, path, mode] of [
     page.contacts = [{ loading: () => false, editingClient: () => ({ id: "c" }) }];
     page.refresh();
     http.expectNone(() => true);
+  });
+
+  test(path + " confirma solo el responsable sin descartar borradores ni aplicar lecturas anteriores", t => {
+    const { page, request, http, initial } = detail(t);
+    const eva = { id: "eva", fullName: "Eva", isActive: true };
+    page.refresh(true);
+    const stale = request("GET", path);
+    page.assignee = { draft: () => eva.id, options: () => [eva] };
+    if (mode === "simple") page.reminders = { editor: signal({ message: "Revisar frenos" }) };
+    else page.note.setValue("Nota pendiente");
+    page.setAssignee(eva.id);
+    assert.equal(stale.cancelled, true);
+    request("PATCH", "service-history/" + mode + "/visit/assignee", { assigneeId: eva.id })
+      .flush(null, { status: 204, statusText: "No Content" });
+    assert.deepEqual(page.order(), { ...initial, assignee: eva });
+    if (mode === "simple") assert.equal(page.reminders.editor().message, "Revisar frenos");
+    else assert.equal(page.note.value, "Nota pendiente");
+    http.expectNone(() => true);
+  });
+
+  test(path + " descarta una asignación en curso si se retira la función de la suscripción", t => {
+    const { page, request, user, auth, initial } = detail(t);
+    const eva = { id: "eva", fullName: "Eva", isActive: true };
+    page.assignee = { draft: () => eva.id, options: () => [eva] };
+    page.setAssignee(eva.id);
+    const pending = request("PATCH", "service-history/" + mode + "/visit/assignee", { assigneeId: eva.id });
+    user.set({ ...user(), subscription: { usable: true, orderAssignment: { enabled: false } } });
+    auth.contextUpdated.next();
+    assert.equal(pending.cancelled, true);
+    request("GET", path).flush({ ...initial, assignee: null });
+    assert.equal(page.canAssign(), false);
+    assert.equal(page.notice(), "");
+    assert.equal(page.saving(), false);
   });
 
   test(path + " prioriza guardar y cancela operaciones al cambiar de taller", t => {
@@ -1081,6 +1114,81 @@ test("el permiso de cobro permite corregir solo el pago de una orden terminada",
   }).flush({ ...order, status: "completed", paymentStatus: "deposit" });
   assert.equal(page.order().status, "completed");
 });
+
+for (const [Page, path, mode, feature] of [
+  [OrderDetailPage, "orders/visit", "monetary", "service_orders"],
+  [HistoryOrderDetailPage, "history-orders/visit", "simple", "history_orders"],
+  [HistoryOrderDetailPage, "history-orders/visit", "simple", "service_orders"],
+  [HistoryOrderDetailPage, "service-history/visit", "monetary", "history_orders"],
+]) {
+  const context = path + " en " + feature;
+  const endpoint = "service-history/" + mode + "/visit/assignee";
+  const ana = { id: "ana", fullName: "Ana", isActive: true };
+  const eva = { id: "eva", fullName: "Eva", isActive: true };
+
+  function assignedDetail(t, { permission = true, enabled = true, required = false } = {}) {
+    const projection = path.startsWith("service-history/");
+    const f = fixture(t, permission ? ["orders.view", "orders.edit"] : ["orders.view"],
+      feature, { serviceProjection: projection });
+    f.auth.user = signal({
+      id: "admin", companyId: "taller-a", role: "admin",
+      subscription: { usable: true, orderAssignment: { enabled, assigneeRequired: required } },
+    });
+    const page = f.component(Page);
+    page.ngOnInit?.();
+    const initial = {
+      ...order, mode, status: "completed", assignee: null,
+      ...(projection ? { view: "service_history", paymentStatus: null, actions: undefined }
+        : mode === "simple" ? { paymentStatus: "paid", actions: { ...order.actions, edit: false } }
+        : { isPaid: true }),
+    };
+    f.request("GET", path).flush(initial);
+    return { ...f, page, initial };
+  }
+
+  test(context + " asigna, reemplaza y quita al responsable sin editar una orden cerrada", t => {
+    const { page, request, initial, http } = assignedDetail(t);
+    assert.equal(page.canAssign(), true);
+    assert.equal(page.canEdit?.() ?? page.editable(), false);
+    for (const person of [ana, eva, null]) {
+      const value = person?.id ?? "";
+      page.assignee = { draft: () => value, options: () => [ana, eva], load() {} };
+      page.setAssignee(value);
+      page.setAssignee(value);
+      const patch = request("PATCH", endpoint, { assigneeId: person?.id ?? null });
+      assert.equal(page.saving(), true);
+      patch.flush(null, { status: 204, statusText: "No Content" });
+      assert.equal(page.order().assignee, person);
+      assert.equal(page.notice(), "Responsable actualizado.");
+      assert.equal(page.saving(), false);
+      request("GET", path).flush({ ...initial, assignee: person });
+      assert.deepEqual(page.order(), { ...initial, assignee: person });
+      page.setAssignee(value);
+      http.expectNone(() => true);
+    }
+  });
+
+  test(context + " bloquea canceladas, falta de permiso, suscripción deshabilitada y retiro obligatorio", t => {
+    for (const settings of [{ permission: false }, { enabled: false }]) {
+      const { page, http } = assignedDetail(t, settings);
+      assert.equal(page.canAssign(), false);
+      page.setAssignee("ana");
+      http.expectNone(() => true);
+    }
+    const { page, initial, http, request } = assignedDetail(t, { required: true });
+    page.order.set({ ...initial, status: "cancelled" });
+    assert.equal(page.canAssign(), false);
+    page.setAssignee("ana");
+    page.order.set({ ...initial, status: "in_progress", assignee: ana });
+    assert.equal(page.canAssign(), true);
+    page.setAssignee("");
+    http.expectNone(() => true);
+    page.setAssignee("eva");
+    request("PATCH", endpoint, { assigneeId: "eva" }).flush(null, { status: 204, statusText: "No Content" });
+    request("GET", path).flush({ ...initial, assignee: eva });
+    assert.equal(page.order().assignee.id, "eva");
+  });
+}
 
 test("una visita monetaria anterior usa únicamente la proyección de servicio", (t) => {
   const f = fixture(
