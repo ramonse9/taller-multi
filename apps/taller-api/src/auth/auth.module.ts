@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard, RolesGuard } from './roles';
 import { AllowedOriginGuard } from './allowed-origin.guard';
+import { PhoneDeviceService } from './phone-device.service';
 import { WorkerLocationService } from './worker-location.service';
 import { WorkerLocationGuard } from './worker-location.guard';
 
@@ -25,9 +26,17 @@ import { WorkerLocationGuard } from './worker-location.guard';
     JwtAuthGuard,
     RolesGuard,
     AllowedOriginGuard,
+    PhoneDeviceService,
     WorkerLocationService,
     WorkerLocationGuard,
   ],
-  exports: [JwtModule, JwtAuthGuard, RolesGuard, WorkerLocationService, WorkerLocationGuard],
+  exports: [
+    JwtModule,
+    JwtAuthGuard,
+    RolesGuard,
+    PhoneDeviceService,
+    WorkerLocationService,
+    WorkerLocationGuard,
+  ],
 })
 export class AuthModule {}
