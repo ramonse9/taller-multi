@@ -278,15 +278,19 @@
                     type="checkbox"
                     [checked]="location.enabled"
                     [disabled]="company.saving || !preview.workerAccessEnabled"
+                    [attr.aria-describedby]="'location-restriction-help-' + company.companyId"
                     (change)="setLocation(company.companyId, restrictLocation.checked)"
                   />
                   Restringir acceso de colaboradores por ubicación
                 </label>
-                @if (!preview.workerAccessEnabled) {
-                <p class="text-xs text-[#63717d] dark:text-[#afbed0]">
+                <p [id]="'location-restriction-help-' + company.companyId" class="text-xs text-[#63717d] dark:text-[#afbed0]">
+                  @if (preview.workerAccessEnabled) {
+                  Si activas esta opción, los colaboradores solo podrán acceder a Mis órdenes desde un teléfono celular a un máximo de {{ locationRadiusMeters }} metros del taller.
+                  } @else {
                   Habilita el acceso de colaboradores para usar esta opción.
+                  }
                 </p>
-                } @else if (location.enabled) {
+                @if (location.enabled) {
                 <label class="grid min-w-0 gap-1.5 text-sm font-semibold">
                   Ubicación del taller
                   <textarea
@@ -305,7 +309,7 @@
                 </label>
                 <div [id]="'location-help-' + company.companyId" class="grid gap-1 text-xs">
                   <p class="text-[#63717d] dark:text-[#afbed0]">
-                    Pega la latitud y la longitud del taller. El radio permitido es de {{ locationRadiusMeters }} metros.
+                    Pega la latitud y la longitud del taller, separadas por una coma.
                   </p>
                   @if (location.error) {
                   <p class="font-semibold text-[#a83e19] dark:text-[#ffbba5]" role="alert">{{ location.error }}</p>
@@ -324,11 +328,14 @@
                 @if (location.error) {
                 <p>Falta una ubicación válida para guardar los cambios.</p>
                 } @else if (location.enabled) {
-                <p>El acceso se limitará a {{ locationRadiusMeters }} metros del taller.</p>
-                } @else if (company.workerLocation.enabled) {
+                <p>Solo se permitirá el acceso desde un teléfono celular dentro de un radio de {{ locationRadiusMeters }} metros del taller.</p>
+                } @else {
+                @if (preview.workerAccessEnabled) {
+                <p>Podrán acceder desde cualquier dispositivo sin compartir su ubicación.</p>
+                }
+                @if (company.workerLocation.enabled) {
                 <p>Se desactivará la restricción y se conservará la ubicación del taller.</p>
-                } @else if (preview.workerAccessEnabled) {
-                <p>El acceso no tendrá restricción por ubicación.</p>
+                }
                 }
                 @if (company.draftStatus !== 'active' && preview.workerAccessEnabled) {
                 <p>El acceso requiere una suscripción activa.</p>
