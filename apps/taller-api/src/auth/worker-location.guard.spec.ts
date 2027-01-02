@@ -26,10 +26,14 @@ describe('WorkerLocationGuard', () => {
       new WorkerLocationService(),
       new PhoneDeviceService(),
     );
-    const check = (user?: object, headers: Record<string, string> = {}) =>
-      guard.canActivate({
-        switchToHttp: () => ({ getRequest: () => ({ user, headers }) }),
+    const check = (user?: object, headers: Record<string, string> = {}) => {
+      const headersDistinct = Object.fromEntries(
+        Object.entries(headers).map(([key, value]) => [key, [value]]),
+      );
+      return guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => ({ user, headers, headersDistinct }) }),
       } as unknown as ExecutionContext);
+    };
     return { check, workerLocationSettings };
   }
 

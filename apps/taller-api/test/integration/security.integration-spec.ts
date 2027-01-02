@@ -38,6 +38,7 @@ import { Test } from '@nestjs/testing';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as argon2 from 'argon2';
 import { Workbook } from 'exceljs';
+import { get as httpGet } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { DataSource } from 'typeorm';
 import { ExpensesService } from '../../src/tenant/expenses/expenses.service';
@@ -3156,6 +3157,23 @@ describe('Integracion y seguridad multi-tenant con PostgreSQL real', () => {
       const admin = await request('GET', list, { token: local.token, headers: headers() });
       expect(admin.status).toBe(403);
       expect(admin.body).not.toHaveProperty('code');
+
+      // Use node:http to send separate header lines, without fetch merging them.
+      const withAgents = (agents: string[]) =>
+        new Promise<number | undefined>((resolve, reject) => {
+          const options = {
+            headers: { Authorization: 'Bearer ' + token, ...location(), 'User-Agent': agents },
+          };
+          httpGet(baseUrl + list, options, (response) => {
+            response.resume();
+            resolve(response.statusCode);
+          }).on('error', reject);
+        });
+      const iphone =
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 Version/18.3 Mobile/15E148 Safari/604.1';
+      expect(await withAgents([iphone])).toBe(200);
+      expect(await withAgents([])).toBe(403);
+      expect(await withAgents([iphone, desktop['User-Agent']])).toBe(403);
 
       for (const url of [
         list,

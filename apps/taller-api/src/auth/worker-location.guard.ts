@@ -22,9 +22,8 @@ export class WorkerLocationGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const { user, headers } = context
-      .switchToHttp()
-      .getRequest<Request & { user?: AuthenticatedUser }>();
+    const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
+    const { user, headers } = request;
     if (!user) throw new UnauthorizedException('Sesión requerida');
     if (user.role !== PlatformRole.Worker) return true;
     if (!user.companyId || user.subscription?.companyId !== user.companyId) {
@@ -33,7 +32,12 @@ export class WorkerLocationGuard implements CanActivate {
 
     const workshop = await this.subscriptions.workerLocationSettings(user.companyId);
     if (workshop?.enabled === false) return true;
-    if (!workshop?.enabled || !this.devices.isPhone(headers)) {
+    // Node keeps only the first User-Agent in headers, even if a second one contradicts it.
+    if (
+      !workshop?.enabled ||
+      request.headersDistinct['user-agent']?.length !== 1 ||
+      !this.devices.isPhone(headers)
+    ) {
       throw new WorkerLocationDeniedException();
     }
 
